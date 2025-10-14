@@ -30,7 +30,7 @@
             access_log /dev/stdout;
             
             server {
-              listen 8080;
+              listen 80;
               server_name eae.localhost;
 
               location / {
@@ -195,7 +195,7 @@
         '';
 
         run-nginx = pkgs.writeShellScriptBin "run-nginx" ''
-          echo "Starting nginx on port 8080..."
+          echo "Starting nginx on port 80..."
           ${pkgs.nginx}/bin/nginx -c ${nginxConf} -g "daemon off;" &
           NGINX_PID=$!
           
@@ -301,7 +301,7 @@
           echo "All services started successfully!"
           echo "- PostgreSQL: Database server running"
           echo "- PostgREST: API server running" 
-          echo "- Nginx: http://eae.localhost:8080 (serving website and tool)"
+          echo "- Nginx: http://eae.localhost:80 (serving website and tool)"
           echo "- File watcher: monitoring tool/src/ for changes"
           echo ""
           echo "Services running with PIDs: $PIDS"
