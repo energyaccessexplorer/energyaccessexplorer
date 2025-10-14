@@ -1,0 +1,9 @@
+[submodule "database"]
+	path = database
+	url = https://github.com/energyaccessexplorer/database.git
+[submodule "tool"]
+	path = tool
+	url = https://github.com/energyaccessexplorer/tool.git
+[submodule "website"]
+	path = website
+	url = https://github.com/energyaccessexplorer/website.git
