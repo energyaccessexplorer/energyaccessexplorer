@@ -50,6 +50,11 @@
                   expires -1;
                 }
               }
+
+              location /admin/ {
+                alias /Users/maca/Code/eae/admin/dist/;
+                add_header Access-Control-Allow-Origin '*';
+              }
             }
           }
         '';
@@ -215,24 +220,37 @@
         '';
 
         run-watcher = pkgs.writeShellScriptBin "run-watcher" ''
+          echo "Starting file watchers..."
+          
+          # Start tool watcher
           echo "Starting file watcher for tool/src/ files..."
           find tool/src/ -type f | \
             ${pkgs.entr}/bin/entr -n -r sh -c 'cd tool && bmake' &
-          WATCHER_PID=$!
+          TOOL_WATCHER_PID=$!
+          
+          # Start admin watcher
+          echo "Starting file watcher for admin/src/ files..."
+          find admin/src/ -type f | \
+            ${pkgs.entr}/bin/entr -n -r sh -c 'cd admin && bmake' &
+          ADMIN_WATCHER_PID=$!
           
           cleanup() {
-            echo "Stopping file watcher..."
-            if kill -0 "$WATCHER_PID" 2>/dev/null; then
-              kill "$WATCHER_PID" 2>/dev/null
+            echo "Stopping file watchers..."
+            if kill -0 "$TOOL_WATCHER_PID" 2>/dev/null; then
+              kill "$TOOL_WATCHER_PID" 2>/dev/null
+            fi
+            if kill -0 "$ADMIN_WATCHER_PID" 2>/dev/null; then
+              kill "$ADMIN_WATCHER_PID" 2>/dev/null
             fi
             pkill -f "entr.*tool/src" 2>/dev/null || true
+            pkill -f "entr.*admin/src" 2>/dev/null || true
             exit
           }
           
           trap cleanup INT TERM
           
-          echo "File watcher started with PID: $WATCHER_PID"
-          wait $WATCHER_PID
+          echo "File watchers started - Tool PID: $TOOL_WATCHER_PID, Admin PID: $ADMIN_WATCHER_PID"
+          wait
         '';
 
         run = pkgs.writeShellScriptBin "run" ''
@@ -264,8 +282,8 @@
           PIDS="$PIDS $NGINX_PID"
           sleep 1
           
-          # Start file watcher in background
-          echo "Starting file watcher service..."
+          # Start file watchers in background
+          echo "Starting file watcher services..."
           { run-watcher 2>&1 1>&3 | sed 's/.*/\x1b[31mMAKE: &\x1b[0m/' >&2; } 3>&1 | sed 's/.*/\x1b[36mMAKE: &\x1b[0m/' &
           WATCHER_PID=$!
           PIDS="$PIDS $WATCHER_PID"
@@ -301,8 +319,8 @@
           echo "All services started successfully!"
           echo "- PostgreSQL: Database server running"
           echo "- PostgREST: API server running" 
-          echo "- Nginx: http://eae.localhost:80 (serving website and tool)"
-          echo "- File watcher: monitoring tool/src/ for changes"
+          echo "- Nginx: http://eae.localhost:80 (serving website, tool, and admin)"
+          echo "- File watchers: monitoring tool/src/ and admin/src/ for changes"
           echo ""
           echo "Services running with PIDs: $PIDS"
           echo "Press Ctrl+C to stop all services."
@@ -350,6 +368,7 @@
           
           # Kill any remaining entr processes
           pkill -f "entr.*tool/src" 2>/dev/null || true
+          pkill -f "entr.*admin/src" 2>/dev/null || true
           
           echo "All services stopped"
         '';
@@ -394,6 +413,12 @@
             if [ ! -d "tool/node_modules" ]; then
               echo "Installing tool dependencies..."
               cd tool && npm install && cd .. 2>&1 | sed 's/.*/\x1b[36m&\x1b[0m/'
+            fi
+            
+            # Install admin dependencies if needed
+            if [ ! -d "admin/node_modules" ]; then
+              echo "Installing admin dependencies..."
+              cd admin && npm install && cd .. 2>&1 | sed 's/.*/\x1b[36m&\x1b[0m/'
             fi
             
             echo "Development environment loaded"

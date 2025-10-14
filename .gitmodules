@@ -7,3 +7,6 @@
 [submodule "website"]
 	path = website
 	url = https://github.com/energyaccessexplorer/website.git
+[submodule "admin"]
+	path = admin
+	url = https://github.com/energyaccessexplorer/admin.git
