@@ -197,6 +197,7 @@ const adminWatcher = chokidar.watch([
   ignoreInitial: true,
   usePolling: false,
   cwd: __dirname,
+  ignored: ['**/config-extras.js'], // Ignore build-generated file to prevent infinite loop
   awaitWriteFinish: {
     stabilityThreshold: 300,
     pollInterval: 100
