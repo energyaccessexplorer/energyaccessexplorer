@@ -221,10 +221,10 @@
 
         run-watcher = pkgs.writeShellScriptBin "run-watcher" ''
           echo "Starting file watchers..."
-          
+
           # Start tool watcher
-          echo "Starting file watcher for tool/src/ files..."
-          find tool/src/ -type f | \
+          echo "Starting file watcher for tool/src/, tool/stylesheets/, and tool/views/ files..."
+          find tool/src/ tool/stylesheets/ tool/views/ -type f | \
             ${pkgs.entr}/bin/entr -n -r sh -c 'cd tool && bmake' &
           TOOL_WATCHER_PID=$!
           
