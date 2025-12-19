@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 
 const http = require('http');
+const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const { createProxyServer } = require('http-proxy');
 const { exec } = require('child_process');
 const chokidar = require('chokidar');
+const crypto = require('crypto');
 
 const PORT = 80;
 const PGREST_SOCKET = '/tmp/eae-pgrest.sock';
+const CACHE_DIR = path.join(__dirname, 'cache/s3-proxy');
 
 // WebSocket clients for live reload (using Server-Sent Events)
 const clients = new Set();
@@ -17,6 +20,86 @@ const clients = new Set();
 const proxy = createProxyServer({
   target: { socketPath: PGREST_SOCKET }
 });
+
+// Ensure cache directory exists
+if (!fs.existsSync(CACHE_DIR)) {
+  fs.mkdirSync(CACHE_DIR, { recursive: true });
+  console.log(`[CACHE] Created cache directory: ${CACHE_DIR}`);
+}
+
+// S3 caching proxy function
+function proxyCachedS3File(s3Url, res) {
+  // Create a hash of the URL to use as filename
+  const urlHash = crypto.createHash('md5').update(s3Url).digest('hex');
+  const cacheFile = path.join(CACHE_DIR, urlHash);
+  const metaFile = cacheFile + '.meta';
+
+  // Check if file exists in cache
+  if (fs.existsSync(cacheFile) && fs.existsSync(metaFile)) {
+    console.log(`[CACHE HIT] ${s3Url}`);
+    const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+
+    res.writeHead(200, {
+      'Content-Type': meta.contentType || 'application/octet-stream',
+      'Content-Length': meta.contentLength,
+      'Cache-Control': 'public, max-age=31536000',
+      'X-Cache': 'HIT'
+    });
+
+    const readStream = fs.createReadStream(cacheFile);
+    readStream.pipe(res);
+    return;
+  }
+
+  // Cache miss - fetch from S3
+  console.log(`[CACHE MISS] Fetching ${s3Url}`);
+
+  https.get(s3Url, (s3Res) => {
+    if (s3Res.statusCode !== 200) {
+      res.writeHead(s3Res.statusCode, s3Res.headers);
+      s3Res.pipe(res);
+      return;
+    }
+
+    const contentType = s3Res.headers['content-type'] || 'application/octet-stream';
+    const contentLength = s3Res.headers['content-length'];
+
+    // Save metadata
+    fs.writeFileSync(metaFile, JSON.stringify({
+      url: s3Url,
+      contentType,
+      contentLength,
+      cachedAt: new Date().toISOString()
+    }));
+
+    // Stream to both cache file and response
+    const writeStream = fs.createWriteStream(cacheFile);
+
+    res.writeHead(200, {
+      'Content-Type': contentType,
+      'Content-Length': contentLength,
+      'Cache-Control': 'public, max-age=31536000',
+      'X-Cache': 'MISS'
+    });
+
+    s3Res.pipe(writeStream);
+    s3Res.pipe(res);
+
+    writeStream.on('finish', () => {
+      console.log(`[CACHE] Saved ${s3Url} to cache`);
+    });
+
+    writeStream.on('error', (err) => {
+      console.error(`[CACHE ERROR] Failed to cache ${s3Url}:`, err.message);
+      fs.unlinkSync(cacheFile).catch(() => {});
+      fs.unlinkSync(metaFile).catch(() => {});
+    });
+  }).on('error', (err) => {
+    console.error(`[S3 FETCH ERROR] ${s3Url}:`, err.message);
+    res.writeHead(502, { 'Content-Type': 'text/plain' });
+    res.end('Bad Gateway: Failed to fetch from S3');
+  });
+}
 
 // Watch source files and trigger rebuilds
 console.log('[DEV-SERVER] Starting file watcher for source files...');
@@ -142,6 +225,23 @@ adminWatcher.on('error', (error) => {
   console.error('[WATCHER ERROR] admin:', error);
 });
 
+// S3 proxy fetch interceptor
+const S3_PROXY_SCRIPT = `
+<script>
+(function() {
+  const originalFetch = window.fetch;
+  window.fetch = function(url, options) {
+    if (typeof url === 'string' && url.includes('wri-public-data.s3.amazonaws.com')) {
+      url = url.replace('https://wri-public-data.s3.amazonaws.com/', '/s3-proxy/');
+      console.log('[S3 Proxy] Redirected to:', url);
+    }
+    return originalFetch.call(this, url, options);
+  };
+  console.log('[S3 Proxy] Fetch interceptor installed');
+})();
+</script>
+`;
+
 // Live reload client script
 const RELOAD_SCRIPT = `
 <script>
@@ -203,11 +303,11 @@ function serveStatic(filePath, res) {
   const contentType = contentTypes[ext] || 'application/octet-stream';
   let content = fs.readFileSync(filePath);
 
-  // Inject live reload script into HTML files
+  // Inject S3 proxy and live reload scripts into HTML files
   if (ext === '.html') {
     let html = content.toString();
     if (html.includes('</head>')) {
-      html = html.replace('</head>', `${RELOAD_SCRIPT}</head>`);
+      html = html.replace('</head>', `${S3_PROXY_SCRIPT}${RELOAD_SCRIPT}</head>`);
       content = Buffer.from(html);
     }
   }
@@ -241,6 +341,14 @@ const server = http.createServer((req, res) => {
     req.on('close', () => clients.delete(res));
 
     res.write('data: {"action":"connected"}\n\n');
+    return;
+  }
+
+  // S3 caching proxy for wri-public-data
+  if (url.startsWith('/s3-proxy/')) {
+    const s3Path = url.replace('/s3-proxy/', '');
+    const s3Url = `https://wri-public-data.s3.amazonaws.com/${s3Path}`;
+    proxyCachedS3File(s3Url, res);
     return;
   }
 
@@ -279,8 +387,11 @@ server.listen(PORT, () => {
   console.log('  /tool/ -> tool/dist/');
   console.log('  /admin/ -> admin/dist/');
   console.log('  /api/ -> PostgREST (unix socket)');
+  console.log('  /s3-proxy/ -> wri-public-data.s3.amazonaws.com (cached)');
   console.log('  /__live_reload__ -> SSE endpoint');
   console.log('');
+  console.log(`S3 Cache directory: ${CACHE_DIR}`);
+  console.log('');
   console.log('Watching for changes:');
-  console.log('  tool/dist/**/*.{css,js}');
+  console.log('  tool/src/, tool/stylesheets/, tool/views/, admin/src/');
 });
