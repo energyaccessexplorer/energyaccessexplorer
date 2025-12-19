@@ -85,7 +85,7 @@
             echo "Starting PostgreSQL..."
             ${postgresql}/bin/pg_ctl \
               -D "$PGDATA" \
-              -o "-k $PGHOST -p 5432 -h \"\"" \
+              -o "-k $PGHOST -p 5432 -h '*'" \
               -l "$PGDATA/postgresql.log" \
               start
             sleep 3
@@ -107,16 +107,16 @@
             echo "Creating eae database..."
             ${postgresql}/bin/createdb eae --host="$PGHOST"
             
-            echo "Creating database roles..."
-            ${postgresql}/bin/psql \
-              --host="$PGHOST" \
-              -d eae \
-              -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'guest') THEN CREATE ROLE guest; END IF; END \$\$;"
+            # echo "Creating database roles..."
+            # ${postgresql}/bin/psql \
+            #   --host="$PGHOST" \
+            #   -d eae \
+            #   -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'guest') THEN CREATE ROLE guest; END IF; END \$\$;"
             
-            ${postgresql}/bin/psql \
-              --host="$PGHOST" \
-              -d eae \
-              -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'admin') THEN CREATE ROLE admin; END IF; END \$\$;"
+            # ${postgresql}/bin/psql \
+            #   --host="$PGHOST" \
+            #   -d eae \
+            #   -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'admin') THEN CREATE ROLE admin; END IF; END \$\$;"
             
             echo "Installing pgjwt extension..."
             ${postgresql}/bin/psql \
@@ -372,6 +372,15 @@
           
           echo "All services stopped"
         '';
+
+        database = pkgs.writeShellScriptBin "database" ''
+          export PGDATA=$PWD/data/postgres
+          export PGHOST=$PWD/data/postgres
+          export PGDATABASE=eae
+          
+          echo "Connecting to database: eae"
+          exec ${postgresql}/bin/psql --host="$PGHOST" -d eae
+        '';
       in
       {
         devShells.default = pkgs.mkShell {
@@ -396,6 +405,7 @@
             run-nginx
             run-watcher
             stop
+            database
           ];
 
           shellHook = ''
@@ -434,6 +444,7 @@
             echo "  run-nginx       - Start nginx service only"
             echo "  run-watcher     - Start file watcher service only"
             echo "  stop            - Stop all services"
+            echo "  database        - Open database shell (psql)"
             
             # Launch zsh if not already in the Nix zsh environment and in interactive mode
             if [ -z "$NIX_ZSH_LAUNCHED" ] && [ -t 0 ]; then
