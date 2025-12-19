@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "chokidar": "^5.0.0",
+    "http-proxy": "^1.18.1"
+  }
+}

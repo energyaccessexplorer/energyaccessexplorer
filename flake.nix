@@ -16,49 +16,6 @@
           ps.pgjwt
         ]);
 
-        nginxConf = pkgs.writeText "nginx.conf" ''
-          error_log stderr warn;
-          pid /tmp/nginx.pid;
-          
-          events {
-            worker_connections 1024;
-          }
-          
-          http {
-            include ${pkgs.nginx}/conf/mime.types;
-            default_type application/octet-stream;
-            access_log /dev/stdout;
-            
-            server {
-              listen 80;
-              server_name eae.localhost;
-
-              location / {
-                alias /Users/maca/Code/eae/website/dist/;
-                add_header Access-Control-Allow-Origin '*';
-              }
-
-              location /api/ {
-                proxy_pass http://unix:/tmp/eae-pgrest.sock:/;
-              }
-
-              location /tool/ {
-                alias /Users/maca/Code/eae/tool/dist/;
-
-                location ~ /tool/([a-z])/main.(js|css) {
-                  add_header Cache-Control "no-cache";
-                  expires -1;
-                }
-              }
-
-              location /admin/ {
-                alias /Users/maca/Code/eae/admin/dist/;
-                add_header Access-Control-Allow-Origin '*';
-              }
-            }
-          }
-        '';
-
         run-postgres = pkgs.writeShellScriptBin "run-postgres" ''
           echo "Starting PostgreSQL..."
           
@@ -199,58 +156,29 @@
           wait $POSTGREST_PID
         '';
 
-        run-nginx = pkgs.writeShellScriptBin "run-nginx" ''
-          echo "Starting nginx on port 80..."
-          ${pkgs.nginx}/bin/nginx -c ${nginxConf} -g "daemon off;" &
-          NGINX_PID=$!
-          
+        run-dev-server = pkgs.writeShellScriptBin "run-dev-server" ''
+          echo "Starting development server on port 80..."
+
+          cd /Users/maca/Code/eae
+
+          # Start custom dev server with live reload
+          node dev-server.js &
+
+          DEV_SERVER_PID=$!
+
           cleanup() {
-            echo "Stopping nginx..."
-            if kill -0 "$NGINX_PID" 2>/dev/null; then
-              kill "$NGINX_PID" 2>/dev/null
+            echo "Stopping development server..."
+            if kill -0 "$DEV_SERVER_PID" 2>/dev/null; then
+              kill "$DEV_SERVER_PID" 2>/dev/null
             fi
-            rm -f /tmp/nginx.pid
+            pkill -f "node.*dev-server" 2>/dev/null || true
             exit
           }
-          
-          trap cleanup INT TERM
-          
-          echo "Nginx started with PID: $NGINX_PID"
-          wait $NGINX_PID
-        '';
 
-        run-watcher = pkgs.writeShellScriptBin "run-watcher" ''
-          echo "Starting file watchers..."
-
-          # Start tool watcher
-          echo "Starting file watcher for tool/src/, tool/stylesheets/, and tool/views/ files..."
-          find tool/src/ tool/stylesheets/ tool/views/ -type f | \
-            ${pkgs.entr}/bin/entr -n -r sh -c 'cd tool && bmake' &
-          TOOL_WATCHER_PID=$!
-          
-          # Start admin watcher
-          echo "Starting file watcher for admin/src/ files..."
-          find admin/src/ -type f | \
-            ${pkgs.entr}/bin/entr -n -r sh -c 'cd admin && bmake' &
-          ADMIN_WATCHER_PID=$!
-          
-          cleanup() {
-            echo "Stopping file watchers..."
-            if kill -0 "$TOOL_WATCHER_PID" 2>/dev/null; then
-              kill "$TOOL_WATCHER_PID" 2>/dev/null
-            fi
-            if kill -0 "$ADMIN_WATCHER_PID" 2>/dev/null; then
-              kill "$ADMIN_WATCHER_PID" 2>/dev/null
-            fi
-            pkill -f "entr.*tool/src" 2>/dev/null || true
-            pkill -f "entr.*admin/src" 2>/dev/null || true
-            exit
-          }
-          
           trap cleanup INT TERM
-          
-          echo "File watchers started - Tool PID: $TOOL_WATCHER_PID, Admin PID: $ADMIN_WATCHER_PID"
-          wait
+
+          echo "Development server started with PID: $DEV_SERVER_PID"
+          wait $DEV_SERVER_PID
         '';
 
         run = pkgs.writeShellScriptBin "run" ''
@@ -275,18 +203,12 @@
           PIDS="$PIDS $POSTGREST_PID"
           sleep 2
           
-          # Start nginx in background
-          echo "Starting nginx service..."
-          { run-nginx 2>&1 1>&3 | sed 's/.*/\x1b[31mNGINX: &\x1b[0m/' >&2; } 3>&1 | sed 's/.*/\x1b[35mNGINX: &\x1b[0m/' &
-          NGINX_PID=$!
-          PIDS="$PIDS $NGINX_PID"
-          sleep 1
-          
-          # Start file watchers in background
-          echo "Starting file watcher services..."
-          { run-watcher 2>&1 1>&3 | sed 's/.*/\x1b[31mMAKE: &\x1b[0m/' >&2; } 3>&1 | sed 's/.*/\x1b[36mMAKE: &\x1b[0m/' &
-          WATCHER_PID=$!
-          PIDS="$PIDS $WATCHER_PID"
+          # Start development server in background (handles file watching and building)
+          echo "Starting development server service..."
+          { run-dev-server 2>&1 1>&3 | sed 's/.*/\x1b[31mDEV-SERVER: &\x1b[0m/' >&2; } 3>&1 | sed 's/.*/\x1b[35mDEV-SERVER: &\x1b[0m/' &
+          DEV_SERVER_PID=$!
+          PIDS="$PIDS $DEV_SERVER_PID"
+          sleep 2
           
           # Trap to cleanup all services on exit
           cleanup() {
@@ -318,9 +240,11 @@
           echo ""
           echo "All services started successfully!"
           echo "- PostgreSQL: Database server running"
-          echo "- PostgREST: API server running" 
-          echo "- Nginx: http://eae.localhost:80 (serving website, tool, and admin)"
-          echo "- File watchers: monitoring tool/src/ and admin/src/ for changes"
+          echo "- PostgREST: API server running"
+          echo "- Dev Server: http://eae.localhost:80"
+          echo "  * Live CSS reload enabled"
+          echo "  * Auto-rebuild on file changes (tool/src, tool/stylesheets, tool/views, admin/src)"
+          echo "  * Routes: / → website, /tool/ → tool, /admin/ → admin, /api/ → PostgREST"
           echo ""
           echo "Services running with PIDs: $PIDS"
           echo "Press Ctrl+C to stop all services."
@@ -345,17 +269,15 @@
             echo "PostgreSQL is not running"
           fi
           
-          # Stop nginx if running
-          if [ -f "/tmp/nginx.pid" ] && \
-             kill -0 $(cat /tmp/nginx.pid) 2>/dev/null; then
-            echo "Stopping nginx..." | sed 's/.*/\x1b[35m&\x1b[0m/'
-            kill $(cat /tmp/nginx.pid)
-            rm -f /tmp/nginx.pid
-            echo "Nginx stopped successfully" | sed 's/.*/\x1b[35m&\x1b[0m/'
+          # Stop dev server if running
+          if pgrep -f "node.*dev-server" > /dev/null; then
+            echo "Stopping development server..." | sed 's/.*/\x1b[35m&\x1b[0m/'
+            pkill -f "node.*dev-server"
+            echo "Development server stopped successfully" | sed 's/.*/\x1b[35m&\x1b[0m/'
           else
-            echo "Nginx is not running" | sed 's/.*/\x1b[35m&\x1b[0m/'
+            echo "Development server is not running" | sed 's/.*/\x1b[35m&\x1b[0m/'
           fi
-          
+
           # Stop PostgREST if running
           if pgrep -f "postgrest.*pgrest-conf" > /dev/null; then
             echo "Stopping PostgREST..." | sed 's/.*/\x1b[33m&\x1b[0m/'
@@ -365,11 +287,7 @@
           else
             echo "PostgREST is not running" | sed 's/.*/\x1b[33m&\x1b[0m/'
           fi
-          
-          # Kill any remaining entr processes
-          pkill -f "entr.*tool/src" 2>/dev/null || true
-          pkill -f "entr.*admin/src" 2>/dev/null || true
-          
+
           echo "All services stopped"
         '';
 
@@ -390,20 +308,17 @@
             curl
             postgresql
             postgrest
-            nginx
             nodejs
             eslint
             jq
             patch
             gnused
             diffutils
-            entr
             zsh
             run
             run-postgres
             run-postgrest
-            run-nginx
-            run-watcher
+            run-dev-server
             stop
             database
           ];
@@ -419,12 +334,18 @@
             export PGLIB="${postgresql}/lib"
             export PG_CONFIG="${postgresql}/bin/pg_config"
             
+            # Install root dev server dependencies if needed
+            if [ ! -d "node_modules" ]; then
+              echo "Installing dev server dependencies..."
+              npm install http-proxy chokidar 2>&1 | sed 's/.*/\x1b[36m&\x1b[0m/'
+            fi
+
             # Install tool dependencies if needed
             if [ ! -d "tool/node_modules" ]; then
               echo "Installing tool dependencies..."
               cd tool && npm install && cd .. 2>&1 | sed 's/.*/\x1b[36m&\x1b[0m/'
             fi
-            
+
             # Install admin dependencies if needed
             if [ ! -d "admin/node_modules" ]; then
               echo "Installing admin dependencies..."
@@ -438,11 +359,10 @@
             echo "PostgreSQL data dir: $PGDATA"
             echo ""
             echo "Available commands:"
-            echo "  run             - Start all services (PostgreSQL + PostgREST + nginx + file watcher)"
+            echo "  run             - Start all services (PostgreSQL + PostgREST + dev server)"
             echo "  run-postgres    - Start PostgreSQL service only"
             echo "  run-postgrest   - Start PostgREST service only"
-            echo "  run-nginx       - Start nginx service only"
-            echo "  run-watcher     - Start file watcher service only"
+            echo "  run-dev-server  - Start development server only"
             echo "  stop            - Stop all services"
             echo "  database        - Open database shell (psql)"
             
