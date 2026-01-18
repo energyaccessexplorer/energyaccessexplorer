@@ -264,7 +264,7 @@ const RELOAD_SCRIPT = `
 </script>
 `;
 
-function serveStatic(filePath, res) {
+function serveStatic(filePath, res, url, fullUrl) {
   if (!fs.existsSync(filePath)) {
     res.writeHead(404, { 'Content-Type': 'text/plain' });
     res.end('Not Found');
@@ -273,8 +273,15 @@ function serveStatic(filePath, res) {
 
   const stat = fs.statSync(filePath);
 
-  // If directory, try index.html
+  // If directory, redirect to URL with trailing slash to fix relative paths
   if (stat.isDirectory()) {
+    if (url && !url.endsWith('/')) {
+      // Preserve query string in redirect
+      const queryString = fullUrl && fullUrl.includes('?') ? fullUrl.substring(fullUrl.indexOf('?')) : '';
+      res.writeHead(301, { 'Location': url + '/' + queryString });
+      res.end();
+      return;
+    }
     filePath = path.join(filePath, 'index.html');
     if (!fs.existsSync(filePath)) {
       res.writeHead(404, { 'Content-Type': 'text/plain' });
@@ -361,24 +368,24 @@ const server = http.createServer((req, res) => {
   }
 
   // Serve /tool/ from tool/dist (nginx: alias /path/to/tool/dist/)
-  if (url.startsWith('/tool/')) {
-    const urlPath = url.replace('/tool/', '');
+  if (url.startsWith('/tool/') || url === '/tool') {
+    const urlPath = url.replace(/^\/tool\/?/, '');
     const filePath = path.join(__dirname, 'tool/dist', urlPath);
-    serveStatic(filePath, res);
+    serveStatic(filePath, res, url, fullUrl);
     return;
   }
 
   // Serve /admin/ from admin/dist (nginx: alias /path/to/admin/dist/)
-  if (url.startsWith('/admin/')) {
-    const urlPath = url.replace('/admin/', '');
+  if (url.startsWith('/admin/') || url === '/admin') {
+    const urlPath = url.replace(/^\/admin\/?/, '');
     const filePath = path.join(__dirname, 'admin/dist', urlPath);
-    serveStatic(filePath, res);
+    serveStatic(filePath, res, url, fullUrl);
     return;
   }
 
   // Serve / from website/dist (nginx: alias /path/to/website/dist/)
   const filePath = path.join(__dirname, 'website/dist', url === '/' ? '/index.html' : url);
-  serveStatic(filePath, res);
+  serveStatic(filePath, res, url, fullUrl);
 });
 
 server.listen(PORT, () => {
