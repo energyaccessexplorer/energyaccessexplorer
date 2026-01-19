@@ -1,0 +1,22 @@
+<form bind-attr-id="id"
+      style="text-align: right;">
+  <div class="input-group">
+    <label>attribute</label>
+
+    <input name="attr"
+           type="text"
+           value="rwi"
+           required />
+  </div>
+
+  <div class="input-group">
+    <label>lng/lat columns</label>
+
+    <input name="lnglat"
+           type="text"
+           placeholder="longitude,latitude"
+           pattern="^[a-zA-Z]+,[a-zA-Z]+$"
+           value="longitude,latitude"
+           required>
+  </div>
+</form>
