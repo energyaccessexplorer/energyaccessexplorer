@@ -6,3 +6,12 @@ node_modules
 package-lock.json
 cache
 notes
+
+# Co-located service projects (mirrors of private gitlab.com/noop.nu repos).
+# Contain secrets (paver/paver-buckets.json, offroad/.env) and large build
+# artifacts; managed separately, not tracked by the eae repo.
+/paver
+/departer
+/offroad
+ea-public.pem
+ea.jwk

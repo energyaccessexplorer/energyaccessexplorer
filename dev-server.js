@@ -11,6 +11,9 @@ const crypto = require('crypto');
 
 const PORT = 80;
 const PGREST_SOCKET = '/tmp/eae-pgrest.sock';
+const PAVER_SOCKET = '/tmp/paver-server.sock';
+const DEPARTER_SOCKET = '/tmp/departer-server.sock';
+const DEPARTER_BUILDS = path.join(__dirname, 'data/departer-builds');
 const CACHE_DIR = path.join(__dirname, 'cache/s3-proxy');
 
 // WebSocket clients for live reload (using Server-Sent Events)
@@ -20,6 +23,21 @@ const clients = new Set();
 const proxy = createProxyServer({
   target: { socketPath: PGREST_SOCKET }
 });
+
+// Proxies for the paver and departer unix-socket services (mirrors prod nginx)
+const paverProxy = createProxyServer({ target: { socketPath: PAVER_SOCKET } });
+const departerProxy = createProxyServer({ target: { socketPath: DEPARTER_SOCKET } });
+
+// Don't let a service hiccup take down the dev server
+for (const p of [proxy, paverProxy, departerProxy]) {
+  p.on('error', (err, req, res) => {
+    console.error(`[PROXY] ${err.code || err.message}`);
+    if (res && res.writeHead && !res.headersSent) {
+      res.writeHead(502, { 'Content-Type': 'text/plain' });
+      res.end('Bad Gateway: upstream service not reachable');
+    }
+  });
+}
 
 // Ensure cache directory exists
 if (!fs.existsSync(CACHE_DIR)) {
@@ -305,7 +323,9 @@ function serveStatic(filePath, res, url, fullUrl) {
     '.woff': 'font/woff',
     '.woff2': 'font/woff2',
     '.ttf': 'font/ttf',
-    '.eot': 'application/vnd.ms-fontobject'
+    '.eot': 'application/vnd.ms-fontobject',
+    '.log': 'text/plain; charset=UTF-8',
+    '.zip': 'application/zip'
   };
 
   const contentType = contentTypes[ext] || 'application/octet-stream';
@@ -367,6 +387,28 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // Serve finished departer offline builds + logs (nginx: alias /var/www/departer/)
+  // Must come before the /departer proxy below.
+  if (url.startsWith('/departer/builds')) {
+    const buildPath = url.replace(/^\/departer\/builds\/?/, '');
+    serveStatic(path.join(DEPARTER_BUILDS, buildPath), res, url, fullUrl);
+    return;
+  }
+
+  // Proxy /departer/ to the departer service (nginx: rewrite ^/departer/(.*) /$1)
+  if (url.startsWith('/departer/') || url === '/departer') {
+    req.url = fullUrl.replace('/departer', '') || '/';
+    departerProxy.web(req, res);
+    return;
+  }
+
+  // Proxy /paver/ to the paver service (nginx: proxy_pass unix:.../)
+  if (url.startsWith('/paver/') || url === '/paver') {
+    req.url = fullUrl.replace('/paver', '') || '/';
+    paverProxy.web(req, res);
+    return;
+  }
+
   // Serve /tool/ from tool/dist (nginx: alias /path/to/tool/dist/)
   if (url.startsWith('/tool/') || url === '/tool') {
     const urlPath = url.replace(/^\/tool\/?/, '');
@@ -388,6 +430,16 @@ const server = http.createServer((req, res) => {
   serveStatic(filePath, res, url, fullUrl);
 });
 
+// Proxy websocket upgrades for paver's progress socket (/paver/socket)
+server.on('upgrade', (req, socket, head) => {
+  if (req.url.startsWith('/paver/') || req.url === '/paver') {
+    req.url = req.url.replace('/paver', '') || '/';
+    paverProxy.ws(req, socket, head);
+  } else {
+    socket.destroy();
+  }
+});
+
 server.listen(PORT, () => {
   console.log(`Development server running on http://localhost:${PORT}`);
   console.log('Routes:');
@@ -395,6 +447,9 @@ server.listen(PORT, () => {
   console.log('  /tool/ -> tool/dist/');
   console.log('  /admin/ -> admin/dist/');
   console.log('  /api/ -> PostgREST (unix socket)');
+  console.log('  /paver/ -> Paver (unix socket, +ws /paver/socket)');
+  console.log('  /departer/ -> Departer (unix socket)');
+  console.log('  /departer/builds/ -> data/departer-builds/ (offline zips + logs)');
   console.log('  /s3-proxy/ -> wri-public-data.s3.amazonaws.com (cached)');
   console.log('  /__live_reload__ -> SSE endpoint');
   console.log('');

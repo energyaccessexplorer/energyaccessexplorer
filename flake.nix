@@ -64,16 +64,11 @@
             echo "Creating eae database..."
             ${postgresql}/bin/createdb eae --host="$PGHOST"
             
-            # echo "Creating database roles..."
-            # ${postgresql}/bin/psql \
-            #   --host="$PGHOST" \
-            #   -d eae \
-            #   -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'guest') THEN CREATE ROLE guest; END IF; END \$\$;"
-            
-            # ${postgresql}/bin/psql \
-            #   --host="$PGHOST" \
-            #   -d eae \
-            #   -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'admin') THEN CREATE ROLE admin; END IF; END \$\$;"
+            echo "Creating database roles..."
+            ${postgresql}/bin/psql \
+              --host="$PGHOST" \
+              -d eae \
+              -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'guest') THEN CREATE ROLE guest; END IF; END \$\$;"
             
             echo "Installing pgjwt extension..."
             ${postgresql}/bin/psql \
@@ -82,16 +77,16 @@
               -c "CREATE EXTENSION IF NOT EXISTS pgjwt CASCADE;"
             
             # Run schema build if schema file exists and no tables exist yet
-            if [ -f "./database/tmp/schema-join-2025-10-13--22:29:28.sql" ]; then
+            if [ -f "./database/dumps/schema-latest" ]; then
               TABLE_COUNT=$(${postgresql}/bin/psql \
                 --host="$PGHOST" \
                 -d eae \
                 -tAc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public';")
-              
+
               if [ "$TABLE_COUNT" = "0" ]; then
-                echo "Loading schema from ./database/tmp/schema-join-2025-10-13--22:29:28.sql"
+                echo "Loading schema from ./database/dumps/schema-latest..."
                 cd database && \
-                ${pkgs.bmake}/bin/bmake build schema=./tmp/schema-join-2025-10-13--22:29:28.sql && \
+                ${pkgs.bmake}/bin/bmake build schema=./dumps/schema-latest && \
                 cd ..
               else
                 echo "Schema already loaded (found $TABLE_COUNT tables)"
@@ -159,10 +154,9 @@
         run-dev-server = pkgs.writeShellScriptBin "run-dev-server" ''
           echo "Starting development server on port 80..."
 
-          cd /Users/maca/Code/eae
-
+          # Run from the repo root (where dev-server.js lives), as with the other services.
           # Start custom dev server with live reload
-          node dev-server.js &
+          node "$PWD/dev-server.js" &
 
           DEV_SERVER_PID=$!
 
@@ -181,35 +175,123 @@
           wait $DEV_SERVER_PID
         '';
 
+        run-paver = pkgs.writeShellScriptBin "run-paver" ''
+          echo "Starting Paver..."
+          echo "(first launch is slow: macOS validates GDAL's dylib signatures)"
+
+          # REPO is the repo root (run from there, as with the other services).
+          REPO="$PWD"
+
+          rm -f /tmp/paver-server.sock
+          mkdir -p "$REPO/data/paver"
+
+          "$REPO/paver/paver" \
+            -pubkey "$REPO/ea-public.pem" \
+            -socket /tmp/paver-server.sock \
+            -tmpdir "$REPO/data/paver" \
+            -buckets "$REPO/paver/paver-buckets.json" \
+            -log "$REPO/data/paver/paver.log" &
+
+          PAVER_PID=$!
+
+          cleanup() {
+            echo "Stopping Paver..."
+            if kill -0 "$PAVER_PID" 2>/dev/null; then
+              kill "$PAVER_PID" 2>/dev/null
+            fi
+            rm -f /tmp/paver-server.sock
+            exit
+          }
+
+          trap cleanup INT TERM
+
+          echo "Paver started with PID: $PAVER_PID"
+          wait $PAVER_PID
+        '';
+
+        run-departer = pkgs.writeShellScriptBin "run-departer" ''
+          echo "Starting Departer..."
+
+          # REPO is the repo root (run from there, as with the other services).
+          REPO="$PWD"
+
+          # Exported so the spawned departer.sh (the offroad build) can locate things
+          # without any absolute paths baked in. Mirrors the prod departer.sh-tmpl vars.
+          export OFFROAD_WORKSPACE="$REPO/offroad"
+          export DEPARTER_TMPDIR="$REPO/data/departer-builds"
+          export DEPARTER_STATIC="/departer/builds"
+
+          rm -f /tmp/departer-server.sock
+          mkdir -p "$DEPARTER_TMPDIR"
+
+          "$REPO/departer/departer" \
+            -script "$REPO/departer/departer.local.sh" \
+            -tmpdir "$DEPARTER_TMPDIR" \
+            -role master -role root -role leader \
+            -pubkey "$REPO/ea-public.pem" \
+            -socket /tmp/departer-server.sock &
+
+          DEPARTER_PID=$!
+
+          cleanup() {
+            echo "Stopping Departer..."
+            if kill -0 "$DEPARTER_PID" 2>/dev/null; then
+              kill "$DEPARTER_PID" 2>/dev/null
+            fi
+            rm -f /tmp/departer-server.sock
+            exit
+          }
+
+          trap cleanup INT TERM
+
+          echo "Departer started with PID: $DEPARTER_PID"
+          wait $DEPARTER_PID
+        '';
+
         run = pkgs.writeShellScriptBin "run" ''
           echo "Starting all services..."
-          
+
           # Initialize service PIDs
           PIDS=""
-          
+
           # Start PostgreSQL in background
           echo "Starting PostgreSQL service..."
-          { run-postgres 2>&1 1>&3 | sed 's/.*/\x1b[31mPOSTGRES: &\x1b[0m/' >&2; } 3>&1 | sed 's/.*/\x1b[34mPOSTGRES: &\x1b[0m/' &
+          { ${run-postgres}/bin/run-postgres 2>&1 1>&3 | sed 's/.*/\x1b[31mPOSTGRES: &\x1b[0m/' >&2; } 3>&1 | sed 's/.*/\x1b[34mPOSTGRES: &\x1b[0m/' &
           POSTGRES_PID=$!
           PIDS="$PIDS $POSTGRES_PID"
-          
+
+          # Start Paver first: its first-launch GDAL dylib validation on macOS can take
+          # a minute or more, so kick it off now and let it warm up while everything else
+          # boots. (A readiness gate below waits for its socket before reporting ready.)
+          echo "Starting Paver service..."
+          { ${run-paver}/bin/run-paver 2>&1 1>&3 | sed 's/.*/\x1b[31mPAVER: &\x1b[0m/' >&2; } 3>&1 | sed 's/.*/\x1b[36mPAVER: &\x1b[0m/' &
+          PAVER_PID=$!
+          PIDS="$PIDS $PAVER_PID"
+
           # Give PostgreSQL time to start
           sleep 5
-          
+
           # Start PostgREST in background
           echo "Starting PostgREST service..."
-          { run-postgrest 2>&1 1>&3 | sed 's/.*/\x1b[31mPGREST: &\x1b[0m/' >&2; } 3>&1 | sed 's/.*/\x1b[33mPGREST: &\x1b[0m/' &
+          { ${run-postgrest}/bin/run-postgrest 2>&1 1>&3 | sed 's/.*/\x1b[31mPGREST: &\x1b[0m/' >&2; } 3>&1 | sed 's/.*/\x1b[33mPGREST: &\x1b[0m/' &
           POSTGREST_PID=$!
           PIDS="$PIDS $POSTGREST_PID"
           sleep 2
-          
+
           # Start development server in background (handles file watching and building)
           echo "Starting development server service..."
-          { run-dev-server 2>&1 1>&3 | sed 's/.*/\x1b[31mDEV-SERVER: &\x1b[0m/' >&2; } 3>&1 | sed 's/.*/\x1b[35mDEV-SERVER: &\x1b[0m/' &
+          { ${run-dev-server}/bin/run-dev-server 2>&1 1>&3 | sed 's/.*/\x1b[31mDEV-SERVER: &\x1b[0m/' >&2; } 3>&1 | sed 's/.*/\x1b[35mDEV-SERVER: &\x1b[0m/' &
           DEV_SERVER_PID=$!
           PIDS="$PIDS $DEV_SERVER_PID"
           sleep 2
-          
+
+          # Start Departer in background
+          echo "Starting Departer service..."
+          { ${run-departer}/bin/run-departer 2>&1 1>&3 | sed 's/.*/\x1b[31mDEPARTER: &\x1b[0m/' >&2; } 3>&1 | sed 's/.*/\x1b[32mDEPARTER: &\x1b[0m/' &
+          DEPARTER_PID=$!
+          PIDS="$PIDS $DEPARTER_PID"
+          sleep 2
+
           # Trap to cleanup all services on exit
           cleanup() {
             echo ""
@@ -236,15 +318,39 @@
           }
           
           trap cleanup INT TERM
-          
+
+          # Readiness gate: wait for each service's socket before reporting ready, so we
+          # never advertise the stack while Paver is still validating GDAL dylibs.
+          echo ""
+          echo "Waiting for services to become ready..."
+          wait_for_socket() {
+            name=$1; sock=$2; timeout=$3; i=0
+            while [ ! -S "$sock" ]; do
+              i=$((i+1))
+              if [ "$i" -gt "$timeout" ]; then
+                echo "  ! $name not ready after ''${timeout}s ($sock) — continuing anyway"
+                return 1
+              fi
+              if [ $((i % 10)) -eq 0 ]; then echo "  ... still waiting for $name (''${i}s)"; fi
+              sleep 1
+            done
+            echo "  ✓ $name ready ($sock)"
+          }
+          wait_for_socket "PostgREST" /tmp/eae-pgrest.sock 30
+          wait_for_socket "Departer"  /tmp/departer-server.sock 30
+          wait_for_socket "Paver"     /tmp/paver-server.sock 180
+
           echo ""
           echo "All services started successfully!"
           echo "- PostgreSQL: Database server running"
           echo "- PostgREST: API server running"
+          echo "- Paver: Geoprocessing service (/tmp/paver-server.sock)"
+          echo "- Departer: Offline-build service (/tmp/departer-server.sock)"
           echo "- Dev Server: http://eae.localhost:80"
           echo "  * Live CSS reload enabled"
           echo "  * Auto-rebuild on file changes (tool/src, tool/stylesheets, tool/views, admin/src)"
           echo "  * Routes: / → website, /tool/ → tool, /admin/ → admin, /api/ → PostgREST"
+          echo "  *         /paver/ → Paver, /departer/ → Departer"
           echo ""
           echo "Services running with PIDs: $PIDS"
           echo "Press Ctrl+C to stop all services."
@@ -288,6 +394,26 @@
             echo "PostgREST is not running" | sed 's/.*/\x1b[33m&\x1b[0m/'
           fi
 
+          # Stop Paver if running
+          if pgrep -f "Code/paver/paver" > /dev/null; then
+            echo "Stopping Paver..." | sed 's/.*/\x1b[36m&\x1b[0m/'
+            pkill -f "Code/paver/paver"
+            rm -f /tmp/paver-server.sock
+            echo "Paver stopped successfully" | sed 's/.*/\x1b[36m&\x1b[0m/'
+          else
+            echo "Paver is not running" | sed 's/.*/\x1b[36m&\x1b[0m/'
+          fi
+
+          # Stop Departer if running
+          if pgrep -f "Code/departer/departer" > /dev/null; then
+            echo "Stopping Departer..." | sed 's/.*/\x1b[32m&\x1b[0m/'
+            pkill -f "Code/departer/departer"
+            rm -f /tmp/departer-server.sock
+            echo "Departer stopped successfully" | sed 's/.*/\x1b[32m&\x1b[0m/'
+          else
+            echo "Departer is not running" | sed 's/.*/\x1b[32m&\x1b[0m/'
+          fi
+
           echo "All services stopped"
         '';
 
@@ -295,9 +421,136 @@
           export PGDATA=$PWD/data/postgres
           export PGHOST=$PWD/data/postgres
           export PGDATABASE=eae
-          
+
           echo "Connecting to database: eae"
           exec ${postgresql}/bin/psql --host="$PGHOST" -d eae
+        '';
+
+        prod-database = pkgs.writeShellScriptBin "prod-database" ''
+          echo "Connecting to production database via eae-prod..."
+          exec ssh -t eae-prod psql
+        '';
+
+        prod-pull = pkgs.writeShellScriptBin "prod-pull" ''
+          set -e
+
+          export PGDATA=$PWD/data/postgres
+          export PGHOST=$PWD/data/postgres
+          LOCAL_DB="postgres://maca@/eae?host=$PGHOST"
+
+          echo "Rebuilding local schema from sql/ source files..."
+          (cd database && ${pkgs.bmake}/bin/bmake drop create)
+          ${postgresql}/bin/psql "$LOCAL_DB" -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'guest') THEN CREATE ROLE guest; END IF; END \$\$;"
+          (cd database && ${pkgs.bmake}/bin/bmake join && ${pkgs.bmake}/bin/bmake build schema="$(ls -t tmp/schema-join-*.sql | head -1)")
+
+          echo "Streaming production data via SSH tunnel..."
+          PROD_URI=$(ssh eae-prod "awk -F'\"' '/^db-uri/{print \$2}' /etc/postgrest/ea.conf")
+          TUNNEL_URI=$(echo "$PROD_URI" | sed 's|@[^/]*/|@localhost:15432/|')
+
+          ssh -f -N -L 15432:70.34.195.147:5432 eae-prod
+          trap 'pkill -f "ssh.*-L 15432"' EXIT
+
+          (
+            echo "SET session_replication_role = replica;"
+            ${postgresql}/bin/pg_dump "$TUNNEL_URI" --no-owner --data-only --enable-row-security \
+              --exclude-table=users \
+              --exclude-table=access \
+              --exclude-table=datasets_permissions \
+              --exclude-table=follows \
+              --exclude-table=snapshots \
+              --exclude-table=events_queue
+          ) | ${postgresql}/bin/psql "$LOCAL_DB"
+
+          pkill -f "ssh.*-L 15432" || true
+
+          echo "Reloading PostgREST..."
+          ${postgresql}/bin/psql "$LOCAL_DB" --quiet --command "NOTIFY pgrst, 'reload schema';"
+
+          echo "Done. Local database loaded with production data."
+        '';
+
+        worktree = pkgs.writeShellScriptBin "worktree" ''
+          set -euo pipefail
+
+          WORKTREE_NAME="''${1:-}"
+
+          if [ -z "$WORKTREE_NAME" ]; then
+            echo "Usage: worktree <worktree-name>"
+            echo ""
+            echo "Creates an isolated worktree using APFS copy-on-write (COW)."
+            echo "The worktree gets its own .git, branch, and a 'local' remote"
+            echo "pointing back to the original repository."
+            exit 1
+          fi
+
+          # Validate worktree name: only word characters, hyphens, and underscores
+          if ! [[ "$WORKTREE_NAME" =~ ^[A-Za-z0-9_-]+$ ]]; then
+            echo "Error: worktree name must contain only letters, numbers, hyphens, and underscores"
+            exit 1
+          fi
+
+          # Determine original repo root (absolute path)
+          ORIGIN_ROOT=$(cd "$(git rev-parse --show-toplevel)" && pwd)
+          ORIGIN_NAME=$(basename "$ORIGIN_ROOT")
+          WORKTREE_ROOT="''${ORIGIN_ROOT}/worktrees"
+          WORKTREE_PATH="''${WORKTREE_ROOT}/''${WORKTREE_NAME}"
+
+          mkdir -p "$WORKTREE_ROOT"
+
+          if [ -d "$WORKTREE_PATH" ]; then
+            echo "Error: worktree already exists: $WORKTREE_PATH"
+            exit 1
+          fi
+
+          echo "Creating COW worktree: $WORKTREE_NAME"
+          echo "  Source: $ORIGIN_ROOT"
+          echo "  Target: $WORKTREE_PATH"
+
+          # Clone using APFS COW (cp -Rc). The trailing slash on source avoids
+          # creating an extra nested directory.
+          if ! cp -Rc "$ORIGIN_ROOT/" "$WORKTREE_PATH" 2>/dev/null; then
+            echo "  COW clone failed, falling back to regular copy..."
+            cp -R "$ORIGIN_ROOT/" "$WORKTREE_PATH"
+          fi
+
+          cd "$WORKTREE_PATH"
+
+          # Remove any Unix domain sockets / FIFOs that were copied
+          find "$WORKTREE_PATH" -type s -delete 2>/dev/null || true
+
+          # Re-initialize git as an independent repository
+          ORIGIN_URL=$(git remote get-url origin 2>/dev/null || echo "")
+          rm -rf .git
+          git init
+
+          # Add remotes: 'origin' if known, and 'local' pointing back to original repo
+          if [ -n "$ORIGIN_URL" ]; then
+            git remote add origin "$ORIGIN_URL"
+          fi
+          git remote add local "$ORIGIN_ROOT"
+
+          # Create and checkout the branch (fetch from local remote first if it exists there)
+          git fetch local "$WORKTREE_NAME" 2>/dev/null || true
+          if git show-ref --verify --quiet "refs/remotes/local/''${WORKTREE_NAME}"; then
+            git checkout -b "$WORKTREE_NAME" "local/''${WORKTREE_NAME}"
+          else
+            git checkout -b "$WORKTREE_NAME"
+          fi
+
+          # Ensure worktrees directory is gitignored in the original repo
+          if ! grep -qx "worktrees/" "$ORIGIN_ROOT/.gitignore" 2>/dev/null; then
+            echo "worktrees/" >> "$ORIGIN_ROOT/.gitignore"
+            echo "  Added 'worktrees/' to $ORIGIN_ROOT/.gitignore"
+          fi
+
+          echo ""
+          echo "Worktree '$WORKTREE_NAME' ready at: $WORKTREE_PATH"
+          echo "  Branch:  $(git branch --show-current)"
+          echo "  Remotes:"
+          git remote -v | sed 's/^/    /'
+          echo ""
+          echo "  Push changes back to the original repo with:"
+          echo "    git push local $WORKTREE_NAME"
         '';
       in
       {
@@ -315,12 +568,20 @@
             gnused
             diffutils
             zsh
+            pkg-config
+            gdal
+            zip
             run
             run-postgres
             run-postgrest
             run-dev-server
+            run-paver
+            run-departer
             stop
             database
+            prod-database
+            prod-pull
+            worktree
           ];
 
           shellHook = ''
@@ -363,8 +624,12 @@
             echo "  run-postgres    - Start PostgreSQL service only"
             echo "  run-postgrest   - Start PostgREST service only"
             echo "  run-dev-server  - Start development server only"
+            echo "  run-paver       - Start Paver service only"
+            echo "  run-departer    - Start Departer service only"
             echo "  stop            - Stop all services"
             echo "  database        - Open database shell (psql)"
+            echo "  prod-database   - Open production database shell via eae-prod (SSH)"
+            echo "  worktree        - Create an isolated COW worktree for agentic coding"
             
             # Launch zsh if not already in the Nix zsh environment and in interactive mode
             if [ -z "$NIX_ZSH_LAUNCHED" ] && [ -t 0 ]; then
