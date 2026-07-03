@@ -10,3 +10,12 @@
 [submodule "admin"]
 	path = admin
 	url = https://github.com/energyaccessexplorer/admin.git
+[submodule "paver"]
+	path = paver
+	url = git@github.com:energyaccessexplorer/paver.git
+[submodule "departer"]
+	path = departer
+	url = git@github.com:energyaccessexplorer/departer.git
+[submodule "offroad"]
+	path = offroad
+	url = git@github.com:energyaccessexplorer/offroad.git

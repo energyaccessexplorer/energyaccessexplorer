@@ -10,11 +10,83 @@ const chokidar = require('chokidar');
 const crypto = require('crypto');
 
 const PORT = 80;
+
+// Mock auth — private key for signing dev JWTs (RS256)
+let MOCK_AUTH_PRIVATE_KEY = null;
+try {
+  const jwk = JSON.parse(fs.readFileSync(path.join(__dirname, 'ea-private.jwk'), 'utf8'));
+  MOCK_AUTH_PRIVATE_KEY = crypto.createPrivateKey({ key: jwk, format: 'jwk' });
+  console.log('[AUTH] Mock auth enabled (ea-private.jwk loaded)');
+} catch (_) {
+  console.warn('[AUTH] ea-private.jwk not found — mock auth disabled');
+}
+
+function generateJWT(claims) {
+  const header  = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify(claims)).toString('base64url');
+  const input   = `${header}.${payload}`;
+  const sig     = crypto.sign('RSA-SHA256', Buffer.from(input), MOCK_AUTH_PRIVATE_KEY).toString('base64url');
+  return `${input}.${sig}`;
+}
+
+function lookupUserId(email) {
+  const dbHost = path.join(__dirname, 'data/postgres');
+  const query  = `SELECT id FROM users WHERE email='${email.replace(/'/g, "''")}' LIMIT 1`;
+  return new Promise(resolve => {
+    exec(`psql -h "${dbHost}" -U maca -d eae -t -c "${query}"`, (err, stdout) => {
+      resolve(err ? null : stdout.trim() || null);
+    });
+  });
+}
+
+// AWS SigV4 pre-signed S3 PUT URL (mirrors what noop.nu/auth/s3-signed-url does in prod)
+function s3PresignedPut(objectKey, contentType) {
+  const now      = new Date();
+  const dateStr  = now.toISOString().slice(0, 10).replace(/-/g, '');
+  const dtStr    = now.toISOString().replace(/[-:.]/g, '').slice(0, 15) + 'Z';
+  const host     = `${S3_BUCKET}.s3.amazonaws.com`;
+  const scope    = `${dateStr}/${S3_REGION}/s3/aws4_request`;
+  const signedHeaders = 'content-type;host;x-amz-acl';
+
+  const params = [
+    ['X-Amz-Algorithm',    'AWS4-HMAC-SHA256'],
+    ['X-Amz-Credential',   `${S3_KEY}/${scope}`],
+    ['X-Amz-Date',         dtStr],
+    ['X-Amz-Expires',      '3600'],
+    ['X-Amz-SignedHeaders', signedHeaders],
+  ].sort(([a], [b]) => a < b ? -1 : 1);
+
+  const qs = params.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
+  const canonicalUri = `/${objectKey}`;
+  const canonicalHeaders = `content-type:${contentType}\nhost:${host}\nx-amz-acl:public-read\n`;
+  const canonicalRequest = ['PUT', canonicalUri, qs, canonicalHeaders, signedHeaders, 'UNSIGNED-PAYLOAD'].join('\n');
+  const reqHash = crypto.createHash('sha256').update(canonicalRequest).digest('hex');
+  const stringToSign = `AWS4-HMAC-SHA256\n${dtStr}\n${scope}\n${reqHash}`;
+
+  const hmac = (k, d) => crypto.createHmac('sha256', k).update(d).digest();
+  const signingKey = hmac(hmac(hmac(hmac(`AWS4${S3_SECRET}`, dateStr), S3_REGION), 's3'), 'aws4_request');
+  const sig = crypto.createHmac('sha256', signingKey).update(stringToSign).digest('hex');
+
+  return `https://${host}${canonicalUri}?${qs}&X-Amz-Signature=${sig}`;
+}
+
 const PGREST_SOCKET = '/tmp/eae-pgrest.sock';
 const PAVER_SOCKET = '/tmp/paver-server.sock';
 const DEPARTER_SOCKET = '/tmp/departer-server.sock';
 const DEPARTER_BUILDS = path.join(__dirname, 'data/departer-builds');
 const CACHE_DIR = path.join(__dirname, 'cache/s3-proxy');
+
+// Temporary store for presigned URLs so the proxy handler can forward to S3
+const presignCache = new Map(); // fileId → { presignedUrl, contentType }
+
+// S3 credentials from paver-buckets.json (same bucket used by paver + maas)
+const paverBuckets = JSON.parse(fs.readFileSync(path.join(__dirname, 'paver/paver-buckets.json'), 'utf8'));
+const s3WorldBucket = paverBuckets.find(b => b.name === 'world');
+const S3_KEY    = s3WorldBucket?.key;
+const S3_SECRET = s3WorldBucket?.secret;
+const S3_REGION = s3WorldBucket?.region || 'us-east-1';
+const S3_BUCKET = s3WorldBucket?.bucket || 'wri-public-data';
+const S3_UPLOADS_DIR = 'EnergyAccess/uploads';
 
 // WebSocket clients for live reload (using Server-Sent Events)
 const clients = new Set();
@@ -340,8 +412,22 @@ function serveStatic(filePath, res, url, fullUrl) {
     }
   }
 
-  // Add cache control for main.css and main.js
-  const headers = { 'Content-Type': contentType };
+  // Rewrite production auth server URL to local mock for .html and .js files
+  if (ext === '.html' || ext === '.js') {
+    let text = content.toString();
+    // Plain URL (used in config.js) and base64-encoded URL (used in login.html)
+    if (text.includes('noop.nu/auth') || text.includes('aHR0cHM6Ly9ub29wLm51L2F1dGg=')) {
+      text = text.replaceAll('https://noop.nu/auth', 'http://eae.localhost/auth');
+      text = text.replaceAll('aHR0cHM6Ly9ub29wLm51L2F1dGg=', Buffer.from('http://eae.localhost/auth').toString('base64'));
+      content = Buffer.from(text);
+    }
+  }
+
+  const headers = {
+    'Content-Type': contentType,
+    'Content-Length': content.length,
+    'ETag': `"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`,
+  };
   if (filePath.includes('main.css') || filePath.includes('main.js')) {
     headers['Cache-Control'] = 'no-cache';
     headers['Expires'] = '-1';
@@ -355,6 +441,98 @@ const server = http.createServer((req, res) => {
   const fullUrl = req.url;
   // Strip query string for static file serving (but preserve for API)
   const url = fullUrl.split('?')[0];
+
+  // Mock auth service — handles login requests locally instead of noop.nu
+  if (url === '/auth/login') {
+    res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+
+    if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+
+    if (!MOCK_AUTH_PRIVATE_KEY) {
+      res.writeHead(503); res.end('Mock auth not configured (ea-private.jwk missing)'); return;
+    }
+
+    let body = '';
+    req.on('data', chunk => body += chunk);
+    req.on('end', async () => {
+      try {
+        const { email } = JSON.parse(body);
+        const userId = await lookupUserId(email);
+        if (!userId) { res.writeHead(401); res.end('Unknown user'); return; }
+        const now   = Math.floor(Date.now() / 1000);
+        const token = generateJWT({ id: userId, iat: now, exp: now + 86400 });
+        res.writeHead(200, { 'Content-Type': 'text/plain' });
+        res.end(token);
+        console.log(`[AUTH] Mock token issued for ${email}`);
+      } catch (e) {
+        res.writeHead(400); res.end('Bad request');
+      }
+    });
+    return;
+  }
+
+  // S3 pre-signed URL — mirrors noop.nu/auth/s3-signed-url used in production
+  if (url === '/auth/s3-signed-url') {
+    res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+
+    if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+
+    let body = '';
+    req.on('data', c => body += c);
+    req.on('end', () => {
+      try {
+        const { path: fileId, 'content-type': contentType } = JSON.parse(body);
+        const objectKey = `${S3_UPLOADS_DIR}/${fileId}`;
+        const presignedUrl = s3PresignedPut(objectKey, contentType);
+        presignCache.set(fileId, { presignedUrl, contentType });
+        setTimeout(() => presignCache.delete(fileId), 7200000); // expire after 2h
+        // Return a local proxy URL — browser PUTs here (same origin, no CORS),
+        // and the dev-server forwards to S3 server-side.
+        const proxyUrl = `http://${req.headers.host}/s3-proxy-put/${fileId}`;
+        console.log(`[S3-PRESIGN] ${objectKey} → proxy ${proxyUrl}`);
+        res.writeHead(200, { 'Content-Type': 'text/plain' });
+        res.end(proxyUrl);
+      } catch (e) {
+        console.error('[S3-PRESIGN ERROR]', e.message);
+        res.writeHead(400); res.end('Bad request');
+      }
+    });
+    return;
+  }
+
+  // S3 upload proxy — browser PUTs here (same origin), we forward to S3 (no CORS needed)
+  if (url.startsWith('/s3-proxy-put/') && req.method === 'PUT') {
+    const fileId = url.replace('/s3-proxy-put/', '');
+    const cached = presignCache.get(fileId);
+    if (!cached) { res.writeHead(404); res.end('Unknown upload ID'); return; }
+
+    const { presignedUrl, contentType } = cached;
+    const s3Url = new URL(presignedUrl);
+    const s3Req = https.request({
+      hostname: s3Url.hostname,
+      path:     s3Url.pathname + s3Url.search,
+      method:   'PUT',
+      headers:  {
+        'content-type':   contentType,
+        'x-amz-acl':      'public-read',
+        'content-length': req.headers['content-length'],
+      },
+    }, (s3Res) => {
+      console.log(`[S3-PROXY-PUT] ${fileId} → S3 ${s3Res.statusCode}`);
+      res.writeHead(s3Res.statusCode === 200 ? 200 : s3Res.statusCode);
+      s3Res.pipe(res);
+    });
+
+    s3Req.on('error', (e) => {
+      console.error('[S3-PROXY-PUT ERROR]', e.message);
+      if (!res.headersSent) { res.writeHead(502); res.end('S3 upload failed'); }
+    });
+
+    req.pipe(s3Req);
+    return;
+  }
 
   // Live reload event stream
   if (url === '/__live_reload__') {
@@ -451,6 +629,7 @@ server.listen(PORT, () => {
   console.log('  /departer/ -> Departer (unix socket)');
   console.log('  /departer/builds/ -> data/departer-builds/ (offline zips + logs)');
   console.log('  /s3-proxy/ -> wri-public-data.s3.amazonaws.com (cached)');
+  console.log('  /auth/s3-signed-url -> S3 pre-signed PUT URL (mirrors noop.nu/auth)');
   console.log('  /__live_reload__ -> SSE endpoint');
   console.log('');
   console.log(`S3 Cache directory: ${CACHE_DIR}`);

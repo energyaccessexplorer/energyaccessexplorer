@@ -478,6 +478,7 @@
             echo "Usage: worktree <worktree-name>"
             echo ""
             echo "Creates an isolated worktree using APFS copy-on-write (COW)."
+            echo "Only files tracked by git (and untracked files not in .gitignore) are copied."
             echo "The worktree gets its own .git, branch, and a 'local' remote"
             echo "pointing back to the original repository."
             exit 1
@@ -491,36 +492,56 @@
 
           # Determine original repo root (absolute path)
           ORIGIN_ROOT=$(cd "$(git rev-parse --show-toplevel)" && pwd)
-          ORIGIN_NAME=$(basename "$ORIGIN_ROOT")
           WORKTREE_ROOT="''${ORIGIN_ROOT}/worktrees"
           WORKTREE_PATH="''${WORKTREE_ROOT}/''${WORKTREE_NAME}"
 
           mkdir -p "$WORKTREE_ROOT"
 
           if [ -d "$WORKTREE_PATH" ]; then
-            echo "Error: worktree already exists: $WORKTREE_PATH"
-            exit 1
+            echo "Worktree already exists: $WORKTREE_PATH"
+            cd "$WORKTREE_PATH"
+            exit 0
           fi
 
           echo "Creating COW worktree: $WORKTREE_NAME"
           echo "  Source: $ORIGIN_ROOT"
           echo "  Target: $WORKTREE_PATH"
 
-          # Clone using APFS COW (cp -Rc). The trailing slash on source avoids
-          # creating an extra nested directory.
-          if ! cp -Rc "$ORIGIN_ROOT/" "$WORKTREE_PATH" 2>/dev/null; then
-            echo "  COW clone failed, falling back to regular copy..."
-            cp -R "$ORIGIN_ROOT/" "$WORKTREE_PATH"
+          # Create target directory first
+          mkdir -p "$WORKTREE_PATH"
+
+          # Get list of files to copy: tracked + untracked (excluding ignored)
+          # Use null-delimited output to handle filenames with spaces/newlines
+          cd "$ORIGIN_ROOT"
+
+          # Combine tracked and untracked files, copy each with COW
+          # (avoid bash brace group to prevent Nix string escaping issues)
+          git ls-files -z > /tmp/worktree-files-$$.tmp
+          git ls-files --others --exclude-standard -z >> /tmp/worktree-files-$$.tmp
+          NULL=$'\0'
+          sort -zu /tmp/worktree-files-$$.tmp | while IFS= read -r -d "$NULL" file; do
+            [ -n "$file" ] || continue
+            src="$ORIGIN_ROOT/$file"
+            dst="$WORKTREE_PATH/$file"
+            if [ -f "$src" ]; then
+              mkdir -p "$(dirname "$dst")"
+              cp -c "$src" "$dst"
+            elif [ -d "$src" ]; then
+              mkdir -p "$dst"
+            fi
+          done
+          rm -f /tmp/worktree-files-$$.tmp
+
+          # Copy gitignored cache directory with COW if it exists
+          if [ -d "$ORIGIN_ROOT/cache" ]; then
+            echo "  Copying cache/ with COW..."
+            cp -rc "$ORIGIN_ROOT/cache" "$WORKTREE_PATH/cache"
           fi
 
           cd "$WORKTREE_PATH"
 
-          # Remove any Unix domain sockets / FIFOs that were copied
-          find "$WORKTREE_PATH" -type s -delete 2>/dev/null || true
-
           # Re-initialize git as an independent repository
-          ORIGIN_URL=$(git remote get-url origin 2>/dev/null || echo "")
-          rm -rf .git
+          ORIGIN_URL=$(cd "$ORIGIN_ROOT" && git remote get-url origin 2>/dev/null || echo "")
           git init
 
           # Add remotes: 'origin' if known, and 'local' pointing back to original repo
@@ -551,6 +572,8 @@
           echo ""
           echo "  Push changes back to the original repo with:"
           echo "    git push local $WORKTREE_NAME"
+          echo ""
+          cd "$WORKTREE_PATH"
         '';
       in
       {
@@ -559,6 +582,7 @@
             go
             bmake
             curl
+            rsync
             postgresql
             postgrest
             nodejs
@@ -598,7 +622,7 @@
             # Install root dev server dependencies if needed
             if [ ! -d "node_modules" ]; then
               echo "Installing dev server dependencies..."
-              npm install http-proxy chokidar 2>&1 | sed 's/.*/\x1b[36m&\x1b[0m/'
+              npm install 2>&1 | sed 's/.*/\x1b[36m&\x1b[0m/'
             fi
 
             # Install tool dependencies if needed
@@ -632,7 +656,7 @@
             echo "  worktree        - Create an isolated COW worktree for agentic coding"
             
             # Launch zsh if not already in the Nix zsh environment and in interactive mode
-            if [ -z "$NIX_ZSH_LAUNCHED" ] && [ -t 0 ]; then
+            if [ -z "$NIX_ZSH_LAUNCHED" ] && [ -t 0 ] && [[ $- == *i* ]]; then
               export NIX_ZSH_LAUNCHED=1
               exec ${pkgs.zsh}/bin/zsh
             fi
