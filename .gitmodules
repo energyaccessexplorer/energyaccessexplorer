@@ -1,15 +1,15 @@
 [submodule "database"]
 	path = database
-	url = https://github.com/energyaccessexplorer/database.git
+	url = git@github.com:energyaccessexplorer/database.git
 [submodule "tool"]
 	path = tool
-	url = https://github.com/energyaccessexplorer/tool.git
+	url = git@github.com:energyaccessexplorer/tool.git
 [submodule "website"]
 	path = website
-	url = https://github.com/energyaccessexplorer/website.git
+	url = git@github.com:energyaccessexplorer/website.git
 [submodule "admin"]
 	path = admin
-	url = https://github.com/energyaccessexplorer/admin.git
+	url = git@github.com:energyaccessexplorer/admin.git
 [submodule "paver"]
 	path = paver
 	url = git@github.com:energyaccessexplorer/paver.git

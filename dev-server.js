@@ -11,6 +11,10 @@ const crypto = require('crypto');
 
 const PORT = 80;
 
+// Worktree mode: listen on a unix socket instead of port 80. The main
+// instance (no DEV_SOCKET) routes <name>.eae.localhost to /tmp/eae-dev-<name>.sock.
+const DEV_SOCKET = process.env.DEV_SOCKET || null;
+
 // Mock auth — private key for signing dev JWTs (RS256)
 let MOCK_AUTH_PRIVATE_KEY = null;
 try {
@@ -70,7 +74,7 @@ function s3PresignedPut(objectKey, contentType) {
   return `https://${host}${canonicalUri}?${qs}&X-Amz-Signature=${sig}`;
 }
 
-const PGREST_SOCKET = '/tmp/eae-pgrest.sock';
+const PGREST_SOCKET = process.env.PGREST_SOCKET || '/tmp/eae-pgrest.sock';
 const PAVER_SOCKET = '/tmp/paver-server.sock';
 const DEPARTER_SOCKET = '/tmp/departer-server.sock';
 const DEPARTER_BUILDS = path.join(__dirname, 'data/departer-builds');
@@ -79,13 +83,21 @@ const CACHE_DIR = path.join(__dirname, 'cache/s3-proxy');
 // Temporary store for presigned URLs so the proxy handler can forward to S3
 const presignCache = new Map(); // fileId → { presignedUrl, contentType }
 
-// S3 credentials from paver-buckets.json (same bucket used by paver + maas)
-const paverBuckets = JSON.parse(fs.readFileSync(path.join(__dirname, 'paver/paver-buckets.json'), 'utf8'));
-const s3WorldBucket = paverBuckets.find(b => b.name === 'world');
-const S3_KEY    = s3WorldBucket?.key;
-const S3_SECRET = s3WorldBucket?.secret;
-const S3_REGION = s3WorldBucket?.region || 'us-east-1';
-const S3_BUCKET = s3WorldBucket?.bucket || 'wri-public-data';
+// S3 credentials from paver-buckets.json (same bucket used by paver + maas).
+// Optional: worktrees have an empty paver/ dir, so presigned uploads are
+// disabled there (everything else works).
+let S3_KEY, S3_SECRET, S3_REGION = 'us-east-1', S3_BUCKET = 'wri-public-data';
+try {
+  const bucketsPath = process.env.PAVER_BUCKETS || path.join(__dirname, 'paver/paver-buckets.json');
+  const paverBuckets = JSON.parse(fs.readFileSync(bucketsPath, 'utf8'));
+  const s3WorldBucket = paverBuckets.find(b => b.name === 'world');
+  S3_KEY    = s3WorldBucket?.key;
+  S3_SECRET = s3WorldBucket?.secret;
+  S3_REGION = s3WorldBucket?.region || S3_REGION;
+  S3_BUCKET = s3WorldBucket?.bucket || S3_BUCKET;
+} catch (_) {
+  console.warn('[S3] paver-buckets.json not found — presigned S3 uploads disabled');
+}
 const S3_UPLOADS_DIR = 'EnergyAccess/uploads';
 
 // WebSocket clients for live reload (using Server-Sent Events)
@@ -100,8 +112,22 @@ const proxy = createProxyServer({
 const paverProxy = createProxyServer({ target: { socketPath: PAVER_SOCKET } });
 const departerProxy = createProxyServer({ target: { socketPath: DEPARTER_SOCKET } });
 
+// Subdomain router (main instance only): <name>.eae.localhost → the worktree
+// dev-server listening on /tmp/eae-dev-<name>.sock. Socket existence is checked
+// per-request so worktrees can come and go without restarting this server.
+const worktreeProxy = createProxyServer({});
+
+function worktreeSocketFor(hostHeader) {
+  if (DEV_SOCKET) return null; // worktree instances don't route to other worktrees
+  const host = (hostHeader || '').split(':')[0];
+  const m = host.match(/^([A-Za-z0-9_-]+)\.eae\.localhost$/);
+  if (!m) return null;
+  const sock = `/tmp/eae-dev-${m[1]}.sock`;
+  return fs.existsSync(sock) ? sock : { missing: m[1] };
+}
+
 // Don't let a service hiccup take down the dev server
-for (const p of [proxy, paverProxy, departerProxy]) {
+for (const p of [proxy, paverProxy, departerProxy, worktreeProxy]) {
   p.on('error', (err, req, res) => {
     console.error(`[PROXY] ${err.code || err.message}`);
     if (res && res.writeHead && !res.headersSent) {
@@ -354,7 +380,8 @@ const RELOAD_SCRIPT = `
 </script>
 `;
 
-function serveStatic(filePath, res, url, fullUrl) {
+function serveStatic(filePath, res, url, fullUrl, host) {
+  host = host || 'eae.localhost';
   if (!fs.existsSync(filePath)) {
     res.writeHead(404, { 'Content-Type': 'text/plain' });
     res.end('Not Found');
@@ -417,8 +444,8 @@ function serveStatic(filePath, res, url, fullUrl) {
     let text = content.toString();
     // Plain URL (used in config.js) and base64-encoded URL (used in login.html)
     if (text.includes('noop.nu/auth') || text.includes('aHR0cHM6Ly9ub29wLm51L2F1dGg=')) {
-      text = text.replaceAll('https://noop.nu/auth', 'http://eae.localhost/auth');
-      text = text.replaceAll('aHR0cHM6Ly9ub29wLm51L2F1dGg=', Buffer.from('http://eae.localhost/auth').toString('base64'));
+      text = text.replaceAll('https://noop.nu/auth', `http://${host}/auth`);
+      text = text.replaceAll('aHR0cHM6Ly9ub29wLm51L2F1dGg=', Buffer.from(`http://${host}/auth`).toString('base64'));
       content = Buffer.from(text);
     }
   }
@@ -441,6 +468,18 @@ const server = http.createServer((req, res) => {
   const fullUrl = req.url;
   // Strip query string for static file serving (but preserve for API)
   const url = fullUrl.split('?')[0];
+
+  // Route worktree subdomains before anything else
+  const wtSock = worktreeSocketFor(req.headers.host);
+  if (wtSock) {
+    if (wtSock.missing) {
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end(`No dev-server running for worktree '${wtSock.missing}' (expected /tmp/eae-dev-${wtSock.missing}.sock — start it with run-worktree)`);
+      return;
+    }
+    worktreeProxy.web(req, res, { target: { socketPath: wtSock } });
+    return;
+  }
 
   // Mock auth service — handles login requests locally instead of noop.nu
   if (url === '/auth/login') {
@@ -478,6 +517,10 @@ const server = http.createServer((req, res) => {
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
     if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+
+    if (!S3_KEY) {
+      res.writeHead(503); res.end('S3 uploads not configured (paver-buckets.json missing)'); return;
+    }
 
     let body = '';
     req.on('data', c => body += c);
@@ -569,7 +612,7 @@ const server = http.createServer((req, res) => {
   // Must come before the /departer proxy below.
   if (url.startsWith('/departer/builds')) {
     const buildPath = url.replace(/^\/departer\/builds\/?/, '');
-    serveStatic(path.join(DEPARTER_BUILDS, buildPath), res, url, fullUrl);
+    serveStatic(path.join(DEPARTER_BUILDS, buildPath), res, url, fullUrl, req.headers.host);
     return;
   }
 
@@ -591,7 +634,7 @@ const server = http.createServer((req, res) => {
   if (url.startsWith('/tool/') || url === '/tool') {
     const urlPath = url.replace(/^\/tool\/?/, '');
     const filePath = path.join(__dirname, 'tool/dist', urlPath);
-    serveStatic(filePath, res, url, fullUrl);
+    serveStatic(filePath, res, url, fullUrl, req.headers.host);
     return;
   }
 
@@ -599,17 +642,22 @@ const server = http.createServer((req, res) => {
   if (url.startsWith('/admin/') || url === '/admin') {
     const urlPath = url.replace(/^\/admin\/?/, '');
     const filePath = path.join(__dirname, 'admin/dist', urlPath);
-    serveStatic(filePath, res, url, fullUrl);
+    serveStatic(filePath, res, url, fullUrl, req.headers.host);
     return;
   }
 
   // Serve / from website/dist (nginx: alias /path/to/website/dist/)
   const filePath = path.join(__dirname, 'website/dist', url === '/' ? '/index.html' : url);
-  serveStatic(filePath, res, url, fullUrl);
+  serveStatic(filePath, res, url, fullUrl, req.headers.host);
 });
 
 // Proxy websocket upgrades for paver's progress socket (/paver/socket)
 server.on('upgrade', (req, socket, head) => {
+  const wtSock = worktreeSocketFor(req.headers.host);
+  if (wtSock && !wtSock.missing) {
+    worktreeProxy.ws(req, socket, head, { target: { socketPath: wtSock } });
+    return;
+  }
   if (req.url.startsWith('/paver/') || req.url === '/paver') {
     req.url = req.url.replace('/paver', '') || '/';
     paverProxy.ws(req, socket, head);
@@ -618,8 +666,15 @@ server.on('upgrade', (req, socket, head) => {
   }
 });
 
-server.listen(PORT, () => {
-  console.log(`Development server running on http://localhost:${PORT}`);
+if (DEV_SOCKET) {
+  try { fs.unlinkSync(DEV_SOCKET); } catch (_) {}
+  process.on('exit', () => { try { fs.unlinkSync(DEV_SOCKET); } catch (_) {} });
+}
+
+server.listen(DEV_SOCKET || PORT, () => {
+  console.log(DEV_SOCKET
+    ? `Development server (worktree mode) on unix socket ${DEV_SOCKET}`
+    : `Development server running on http://localhost:${PORT}`);
   console.log('Routes:');
   console.log('  / -> website/dist/');
   console.log('  /tool/ -> tool/dist/');

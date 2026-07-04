@@ -4,9 +4,10 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
+    workmux.url = "github:raine/workmux";
   };
 
-  outputs = { self, nixpkgs, flake-utils }:
+  outputs = { self, nixpkgs, flake-utils, workmux }:
     flake-utils.lib.eachDefaultSystem (system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
@@ -249,6 +250,12 @@
         '';
 
         run = pkgs.writeShellScriptBin "run" ''
+          if [ -f .worktree ]; then
+            echo "Error: this is a worktree (.worktree marker present)."
+            echo "The full stack runs only in the main checkout — use 'run-worktree' here."
+            exit 1
+          fi
+
           echo "Starting all services..."
 
           # Initialize service PIDs
@@ -469,114 +476,123 @@
           echo "Done. Local database loaded with production data."
         '';
 
-        worktree = pkgs.writeShellScriptBin "worktree" ''
-          set -euo pipefail
+        worktree-setup = pkgs.writeShellScriptBin "worktree-setup" ''
+          # workmux post_create hook: prepare a fresh worktree for parallel work.
+          # Invoked as `nix run .#worktree-setup` (NOT nix develop --command:
+          # the devShell hook would npm-install before node_modules is COW-copied).
+          #
+          # - Initializes the dev submodules (tool, admin, website) and puts
+          #   tool/admin on a branch named after the worktree, so agent commits
+          #   never land on a detached HEAD.
+          # - COW-copies (APFS clonefile, /bin/cp -c) heavy gitignored assets
+          #   from the main checkout: node_modules, dist builds, S3 cache, JWT
+          #   keys. paver/departer/offroad stay empty — shared via /tmp sockets.
+          # - Writes the .worktree marker used by run-worktree (socket name)
+          #   and by run (to refuse starting the full stack here).
+          #
+          # Env (provided by workmux): WM_HANDLE, WM_WORKTREE_PATH, WM_PROJECT_ROOT
+          set -eu
 
-          WORKTREE_NAME="''${1:-}"
+          : "''${WM_HANDLE:?WM_HANDLE not set — run via workmux}"
+          MAIN="''${WM_PROJECT_ROOT:?WM_PROJECT_ROOT not set — run via workmux}"
+          WT="''${WM_WORKTREE_PATH:-$PWD}"
 
-          if [ -z "$WORKTREE_NAME" ]; then
-            echo "Usage: worktree <worktree-name>"
-            echo ""
-            echo "Creates an isolated worktree using APFS copy-on-write (COW)."
-            echo "Only files tracked by git (and untracked files not in .gitignore) are copied."
-            echo "The worktree gets its own .git, branch, and a 'local' remote"
-            echo "pointing back to the original repository."
-            exit 1
-          fi
+          cd "$WT"
 
-          # Validate worktree name: only word characters, hyphens, and underscores
-          if ! [[ "$WORKTREE_NAME" =~ ^[A-Za-z0-9_-]+$ ]]; then
-            echo "Error: worktree name must contain only letters, numbers, hyphens, and underscores"
-            exit 1
-          fi
+          # Socket/subdomain-safe name
+          NAME=$(printf '%s' "$WM_HANDLE" | tr -c 'A-Za-z0-9_-' '-')
 
-          # Determine original repo root (absolute path)
-          ORIGIN_ROOT=$(cd "$(git rev-parse --show-toplevel)" && pwd)
-          WORKTREE_ROOT="''${ORIGIN_ROOT}/worktrees"
-          WORKTREE_PATH="''${WORKTREE_ROOT}/''${WORKTREE_NAME}"
-
-          mkdir -p "$WORKTREE_ROOT"
-
-          if [ -d "$WORKTREE_PATH" ]; then
-            echo "Worktree already exists: $WORKTREE_PATH"
-            cd "$WORKTREE_PATH"
-            exit 0
-          fi
-
-          echo "Creating COW worktree: $WORKTREE_NAME"
-          echo "  Source: $ORIGIN_ROOT"
-          echo "  Target: $WORKTREE_PATH"
-
-          # Create target directory first
-          mkdir -p "$WORKTREE_PATH"
-
-          # Get list of files to copy: tracked + untracked (excluding ignored)
-          # Use null-delimited output to handle filenames with spaces/newlines
-          cd "$ORIGIN_ROOT"
-
-          # Combine tracked and untracked files, copy each with COW
-          # (avoid bash brace group to prevent Nix string escaping issues)
-          git ls-files -z > /tmp/worktree-files-$$.tmp
-          git ls-files --others --exclude-standard -z >> /tmp/worktree-files-$$.tmp
-          NULL=$'\0'
-          sort -zu /tmp/worktree-files-$$.tmp | while IFS= read -r -d "$NULL" file; do
-            [ -n "$file" ] || continue
-            src="$ORIGIN_ROOT/$file"
-            dst="$WORKTREE_PATH/$file"
-            if [ -f "$src" ]; then
-              mkdir -p "$(dirname "$dst")"
-              cp -c "$src" "$dst"
-            elif [ -d "$src" ]; then
-              mkdir -p "$dst"
-            fi
+          echo "[worktree-setup] Initializing submodules (tool, admin, website)..."
+          # --reference borrows objects from the main checkout's submodule
+          # (git alternates), so only refs are fetched from the remote.
+          for sub in tool admin website; do
+            git submodule update --init --reference "$MAIN/$sub" "$sub"
           done
-          rm -f /tmp/worktree-files-$$.tmp
 
-          # Copy gitignored cache directory with COW if it exists
-          if [ -d "$ORIGIN_ROOT/cache" ]; then
-            echo "  Copying cache/ with COW..."
-            cp -rc "$ORIGIN_ROOT/cache" "$WORKTREE_PATH/cache"
-          fi
+          echo "[worktree-setup] Creating branch '$WM_HANDLE' in tool and admin..."
+          git -C tool checkout -B "$WM_HANDLE"
+          git -C admin checkout -B "$WM_HANDLE"
 
-          cd "$WORKTREE_PATH"
+          # COW-copy a file or directory from the main checkout if present
+          # there and absent here. --reflink=auto clones on APFS (macOS) and
+          # btrfs/XFS (Linux) — instant, no extra disk — and falls back to a
+          # plain copy on filesystems without COW support.
+          cow() {
+            src="$MAIN/$1"
+            dst="$WT/$1"
+            [ -e "$src" ] || return 0
+            [ -e "$dst" ] && return 0
+            mkdir -p "$(dirname "$dst")"
+            ${pkgs.coreutils}/bin/cp -R --reflink=auto "$src" "$dst"
+            echo "[worktree-setup] COW-copied $1"
+          }
 
-          # Re-initialize git as an independent repository
-          ORIGIN_URL=$(cd "$ORIGIN_ROOT" && git remote get-url origin 2>/dev/null || echo "")
-          git init
+          cow node_modules
+          cow tool/node_modules
+          cow admin/node_modules
+          cow tool/dist
+          cow admin/dist
+          cow website/dist
+          cow cache
+          cow ea-private.jwk
+          cow ea-public.pem
+          cow ea.jwk
 
-          # Add remotes: 'origin' if known, and 'local' pointing back to original repo
-          if [ -n "$ORIGIN_URL" ]; then
-            git remote add origin "$ORIGIN_URL"
-          fi
-          git remote add local "$ORIGIN_ROOT"
-
-          # Create and checkout the branch (fetch from local remote first if it exists there)
-          git fetch local "$WORKTREE_NAME" 2>/dev/null || true
-          if git show-ref --verify --quiet "refs/remotes/local/''${WORKTREE_NAME}"; then
-            git checkout -b "$WORKTREE_NAME" "local/''${WORKTREE_NAME}"
-          else
-            git checkout -b "$WORKTREE_NAME"
-          fi
-
-          # Ensure worktrees directory is gitignored in the original repo
-          if ! grep -qx "worktrees/" "$ORIGIN_ROOT/.gitignore" 2>/dev/null; then
-            echo "worktrees/" >> "$ORIGIN_ROOT/.gitignore"
-            echo "  Added 'worktrees/' to $ORIGIN_ROOT/.gitignore"
-          fi
+          printf '%s\n' "$NAME" > .worktree
 
           echo ""
-          echo "Worktree '$WORKTREE_NAME' ready at: $WORKTREE_PATH"
-          echo "  Branch:  $(git branch --show-current)"
-          echo "  Remotes:"
-          git remote -v | sed 's/^/    /'
-          echo ""
-          echo "  Push changes back to the original repo with:"
-          echo "    git push local $WORKTREE_NAME"
-          echo ""
-          cd "$WORKTREE_PATH"
+          echo "[worktree-setup] Worktree '$NAME' ready."
+          echo "[worktree-setup]   URL: http://$NAME.eae.localhost"
+        '';
+
+        run-worktree = pkgs.writeShellScriptBin "run-worktree" ''
+          set -eu
+
+          # Worktree mode: only the dev-server runs here, on a unix socket.
+          # Postgres, PostgREST, Paver and Departer are shared with the main
+          # checkout via their fixed /tmp sockets. The main dev-server routes
+          # http://<name>.eae.localhost to this instance.
+          if [ ! -f .worktree ]; then
+            echo "Error: no .worktree marker found."
+            echo "This is the main checkout — use 'run' instead."
+            echo "(Worktrees are created with 'workmux add <name>'.)"
+            exit 1
+          fi
+
+          NAME=$(cat .worktree)
+          export DEV_SOCKET="/tmp/eae-dev-''${NAME}.sock"
+
+          rm -f "$DEV_SOCKET"
+
+          echo "Starting worktree dev server: $NAME"
+          echo "  Socket: $DEV_SOCKET"
+          echo "  URL:    http://''${NAME}.eae.localhost"
+
+          node "$PWD/dev-server.js" &
+          DEV_SERVER_PID=$!
+
+          cleanup() {
+            echo "Stopping worktree dev server..."
+            if kill -0 "$DEV_SERVER_PID" 2>/dev/null; then
+              kill "$DEV_SERVER_PID" 2>/dev/null
+            fi
+            rm -f "$DEV_SOCKET"
+            exit
+          }
+
+          trap cleanup INT TERM
+
+          wait $DEV_SERVER_PID
         '';
       in
       {
+        # Run without entering the devShell (avoids the shellHook's npm
+        # install racing the COW copy): `nix run .#worktree-setup`
+        apps.worktree-setup = {
+          type = "app";
+          program = "${worktree-setup}/bin/worktree-setup";
+        };
+
         devShells.default = pkgs.mkShell {
           buildInputs = with pkgs; [
             go
@@ -601,11 +617,13 @@
             run-dev-server
             run-paver
             run-departer
+            run-worktree
+            worktree-setup
+            workmux.packages.${system}.default
             stop
             database
             prod-database
             prod-pull
-            worktree
           ];
 
           shellHook = ''
@@ -650,10 +668,11 @@
             echo "  run-dev-server  - Start development server only"
             echo "  run-paver       - Start Paver service only"
             echo "  run-departer    - Start Departer service only"
+            echo "  run-worktree    - Start dev server for a workmux worktree (unix socket)"
             echo "  stop            - Stop all services"
             echo "  database        - Open database shell (psql)"
             echo "  prod-database   - Open production database shell via eae-prod (SSH)"
-            echo "  worktree        - Create an isolated COW worktree for agentic coding"
+            echo "  workmux add <n> - Create a worktree + tmux window for parallel agents"
             
             # Launch zsh if not already in the Nix zsh environment and in interactive mode
             if [ -z "$NIX_ZSH_LAUNCHED" ] && [ -t 0 ] && [[ $- == *i* ]]; then
