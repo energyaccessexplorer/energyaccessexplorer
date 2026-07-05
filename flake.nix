@@ -19,12 +19,12 @@
 
         run-postgres = pkgs.writeShellScriptBin "run-postgres" ''
           echo "Starting PostgreSQL..."
-          
-          # Set up PostgreSQL environment variables
+
           export PGDATA=$PWD/data/postgres
-          export PGHOST=$PWD/data/postgres
+          export PGHOST=/tmp/eae-postgres
           export PGDATABASE=eae
-          
+          mkdir -p "$PGHOST"
+
           # Initialize PostgreSQL if it doesn't exist
           if [ ! -d "$PGDATA" ]; then
             echo "First-time setup: Initializing PostgreSQL database..."
@@ -33,7 +33,7 @@
               --auth-local=trust \
               --auth-host=trust
           fi
-          
+
           # Start PostgreSQL if not already running
           if ${postgresql}/bin/pg_ctl -D "$PGDATA" status > /dev/null 2>&1; then
             echo "PostgreSQL is already running"
@@ -402,9 +402,9 @@
           fi
 
           # Stop Paver if running
-          if pgrep -f "Code/paver/paver" > /dev/null; then
+          if pgrep -f "/paver/paver -pubkey" > /dev/null; then
             echo "Stopping Paver..." | sed 's/.*/\x1b[36m&\x1b[0m/'
-            pkill -f "Code/paver/paver"
+            pkill -f "/paver/paver -pubkey"
             rm -f /tmp/paver-server.sock
             echo "Paver stopped successfully" | sed 's/.*/\x1b[36m&\x1b[0m/'
           else
@@ -412,9 +412,9 @@
           fi
 
           # Stop Departer if running
-          if pgrep -f "Code/departer/departer" > /dev/null; then
+          if pgrep -f "/departer/departer -script" > /dev/null; then
             echo "Stopping Departer..." | sed 's/.*/\x1b[32m&\x1b[0m/'
-            pkill -f "Code/departer/departer"
+            pkill -f "/departer/departer -script"
             rm -f /tmp/departer-server.sock
             echo "Departer stopped successfully" | sed 's/.*/\x1b[32m&\x1b[0m/'
           else
@@ -426,7 +426,7 @@
 
         database = pkgs.writeShellScriptBin "database" ''
           export PGDATA=$PWD/data/postgres
-          export PGHOST=$PWD/data/postgres
+          export PGHOST=/tmp/eae-postgres
           export PGDATABASE=eae
 
           echo "Connecting to database: eae"
@@ -442,7 +442,7 @@
           set -e
 
           export PGDATA=$PWD/data/postgres
-          export PGHOST=$PWD/data/postgres
+          export PGHOST=/tmp/eae-postgres
           LOCAL_DB="postgres://maca@/eae?host=$PGHOST"
 
           echo "Rebuilding local schema from sql/ source files..."
@@ -502,16 +502,13 @@
           # Socket/subdomain-safe name
           NAME=$(printf '%s' "$WM_HANDLE" | tr -c 'A-Za-z0-9_-' '-')
 
-          echo "[worktree-setup] Initializing submodules (tool, admin, website)..."
-          # --reference borrows objects from the main checkout's submodule
-          # (git alternates), so only refs are fetched from the remote.
-          for sub in tool admin website; do
-            git submodule update --init --reference "$MAIN/$sub" "$sub"
+          echo "[worktree-setup] Linking submodules from main checkout (tool, admin, website, database)..."
+          for sub in tool admin website database; do
+            [ -e "$sub/.git" ] && continue
+            rmdir "$sub" 2>/dev/null || true
+            git -C "$MAIN/$sub" worktree add -b "$WM_HANDLE" "$WT/$sub" \
+              || git -C "$MAIN/$sub" worktree add "$WT/$sub" "$WM_HANDLE"
           done
-
-          echo "[worktree-setup] Creating branch '$WM_HANDLE' in tool and admin..."
-          git -C tool checkout -B "$WM_HANDLE"
-          git -C admin checkout -B "$WM_HANDLE"
 
           # COW-copy a file or directory from the main checkout if present
           # there and absent here. --reflink=auto clones on APFS (macOS) and
@@ -533,6 +530,9 @@
           cow tool/dist
           cow admin/dist
           cow website/dist
+          cow tool/.env
+          cow admin/.env
+          cow website/.env
           cow cache
           cow ea-private.jwk
           cow ea-public.pem
@@ -540,9 +540,35 @@
 
           printf '%s\n' "$NAME" > .worktree
 
+          cat > WORKTREE.md <<'EOF'
+# Worktree: __NAME__
+
+Your test URL: **http://__NAME__.eae.localhost**
+
+Branch "__NAME__" is checked out in tool, admin, website, and database.
+Postgres/PostgREST/Paver/Departer are shared with the main checkout and
+every other worktree.
+
+Use the `run-eae` skill (`.claude/skills/run-eae/SKILL.md`) for how to
+start the dev-server(s) and open this URL in a real browser (Claude:
+claude-in-chrome; Kimi: kimi-webbridge) — same steps for every worktree,
+just with __NAME__ as your subdomain. See AGENTS.md for the generic
+overview and gotchas.
+EOF
+          sed -i.bak "s/__NAME__/$NAME/g" WORKTREE.md && rm -f WORKTREE.md.bak
+
           echo ""
           echo "[worktree-setup] Worktree '$NAME' ready."
           echo "[worktree-setup]   URL: http://$NAME.eae.localhost"
+        '';
+
+        worktree-teardown = pkgs.writeShellScriptBin "worktree-teardown" ''
+          set -eu
+          MAIN="''${WM_PROJECT_ROOT:?WM_PROJECT_ROOT not set — run via workmux}"
+          WT="''${WM_WORKTREE_PATH:-$PWD}"
+          for sub in tool admin website database; do
+            git -C "$MAIN/$sub" worktree remove --force "$WT/$sub" 2>/dev/null || true
+          done
         '';
 
         run-worktree = pkgs.writeShellScriptBin "run-worktree" ''
@@ -593,6 +619,11 @@
           program = "${worktree-setup}/bin/worktree-setup";
         };
 
+        apps.worktree-teardown = {
+          type = "app";
+          program = "${worktree-teardown}/bin/worktree-teardown";
+        };
+
         devShells.default = pkgs.mkShell {
           buildInputs = with pkgs; [
             go
@@ -619,6 +650,7 @@
             run-departer
             run-worktree
             worktree-setup
+            worktree-teardown
             workmux.packages.${system}.default
             stop
             database
@@ -629,7 +661,7 @@
           shellHook = ''
             export SHELL=${pkgs.zsh}/bin/zsh
             export PGDATA=$PWD/data/postgres
-            export PGHOST=$PWD/data/postgres
+            export PGHOST=/tmp/eae-postgres
             export PGDATABASE=eae
             
             # Ensure pgjwt extension is available

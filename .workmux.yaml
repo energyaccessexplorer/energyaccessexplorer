@@ -8,9 +8,12 @@ worktree_dir: worktrees/
 post_create:
   - nix run .#worktree-setup
 
+pre_remove:
+  - nix run .#worktree-teardown
+
 panes:
+  - command: nix develop --command run-worktree
   - command: claude
     focus: true
-  - command: nix develop --command run-worktree
-    split: horizontal
-    size: 15
+    split: vertical
+    percentage: 80

@@ -33,11 +33,12 @@ function generateJWT(claims) {
   return `${input}.${sig}`;
 }
 
+const PG_SOCKET_DIR = '/tmp/eae-postgres';
+
 function lookupUserId(email) {
-  const dbHost = path.join(__dirname, 'data/postgres');
-  const query  = `SELECT id FROM users WHERE email='${email.replace(/'/g, "''")}' LIMIT 1`;
+  const query = `SELECT id FROM users WHERE email='${email.replace(/'/g, "''")}' LIMIT 1`;
   return new Promise(resolve => {
-    exec(`psql -h "${dbHost}" -U maca -d eae -t -c "${query}"`, (err, stdout) => {
+    exec(`psql -h "${PG_SOCKET_DIR}" -U maca -d eae -t -c "${query}"`, (err, stdout) => {
       resolve(err ? null : stdout.trim() || null);
     });
   });

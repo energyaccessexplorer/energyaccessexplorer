@@ -10,3 +10,5 @@ ea-public.pem
 ea.jwk
 ea-private.jwk
 worktrees/
+/.worktree
+/WORKTREE.md
