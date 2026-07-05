@@ -13,7 +13,7 @@ pre_remove:
 
 panes:
   - command: nix develop --command run-worktree
-  - command: claude
+  - command: nix develop --command claude
     focus: true
     split: vertical
     percentage: 80
