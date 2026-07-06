@@ -654,6 +654,10 @@ const server = http.createServer((req, res) => {
 
 // Proxy websocket upgrades for paver's progress socket (/paver/socket)
 server.on('upgrade', (req, socket, head) => {
+  socket.on('error', (err) => {
+    console.error(`[UPGRADE] ${err.code || err.message}`);
+  });
+
   const wtSock = worktreeSocketFor(req.headers.host);
   if (wtSock && !wtSock.missing) {
     worktreeProxy.ws(req, socket, head, { target: { socketPath: wtSock } });
