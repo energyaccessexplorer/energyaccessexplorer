@@ -127,6 +127,18 @@ function worktreeSocketFor(hostHeader) {
   return fs.existsSync(sock) ? sock : { missing: m[1] };
 }
 
+// Catches the confusing case of a `<name>.localhost` host that's missing the
+// `.eae.` segment (e.g. `subgeographies.localhost` instead of
+// `subgeographies.eae.localhost`): without this it silently falls through
+// and gets served by the main checkout instead of the intended worktree.
+function unqualifiedWorktreeHost(hostHeader) {
+  if (DEV_SOCKET) return null; // only the main instance owns this ambiguity
+  const host = (hostHeader || '').split(':')[0];
+  if (host === 'eae.localhost') return null;
+  const m = host.match(/^([A-Za-z0-9_-]+)\.localhost$/);
+  return m ? m[1] : null;
+}
+
 // Don't let a service hiccup take down the dev server
 for (const p of [proxy, paverProxy, departerProxy, worktreeProxy]) {
   p.on('error', (err, req, res) => {
@@ -479,6 +491,13 @@ const server = http.createServer((req, res) => {
       return;
     }
     worktreeProxy.web(req, res, { target: { socketPath: wtSock } });
+    return;
+  }
+
+  const unqualifiedName = unqualifiedWorktreeHost(req.headers.host);
+  if (unqualifiedName) {
+    res.writeHead(404, { 'Content-Type': 'text/plain' });
+    res.end(`Unrecognized host '${req.headers.host}' — did you mean '${unqualifiedName}.eae.localhost'? (the main checkout serves eae.localhost; worktrees serve <name>.eae.localhost)`);
     return;
   }
 
