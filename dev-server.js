@@ -238,6 +238,16 @@ console.log('[DEV-SERVER] Watching: admin/src/');
 let buildInProgress = false;
 let pendingBuild = false;
 
+// Watch-triggered rebuilds must skip the `lint` target: it runs
+// `eslint --fix` directly on the watched src/ directory, which rewrites
+// files there and re-triggers the watcher, causing an endless
+// build -> lint -> change -> build loop. Linting still runs via the
+// normal `bmake`/`bmake default` entry point outside this dev loop.
+const BUILD_TARGETS = {
+  tool: 'reconfig build',
+  admin: 'build',
+};
+
 function runBuild(project) {
   if (buildInProgress) {
     pendingBuild = project;
@@ -247,7 +257,7 @@ function runBuild(project) {
   buildInProgress = true;
   console.log(`[BUILD] Running bmake for ${project}...`);
 
-  exec(`cd ${path.join(__dirname, project)} && bmake`, (error, stdout, stderr) => {
+  exec(`cd ${path.join(__dirname, project)} && bmake ${BUILD_TARGETS[project]}`, (error, stdout, stderr) => {
     buildInProgress = false;
 
     if (error) {
