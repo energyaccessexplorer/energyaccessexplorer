@@ -84,9 +84,7 @@ const CACHE_DIR = path.join(__dirname, 'cache/s3-proxy');
 // Temporary store for presigned URLs so the proxy handler can forward to S3
 const presignCache = new Map(); // fileId → { presignedUrl, contentType }
 
-// S3 credentials from paver-buckets.json (same bucket used by paver + maas).
-// Optional: worktrees have an empty paver/ dir, so presigned uploads are
-// disabled there (everything else works).
+// S3 credentials from paver-buckets.json (gitignored — absent in worktrees, so presigned uploads are disabled there).
 let S3_KEY, S3_SECRET, S3_REGION = 'us-east-1', S3_BUCKET = 'wri-public-data';
 try {
   const bucketsPath = process.env.PAVER_BUCKETS || path.join(__dirname, 'paver/paver-buckets.json');

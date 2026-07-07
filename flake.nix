@@ -514,20 +514,8 @@
         '';
 
         worktree-setup = pkgs.writeShellScriptBin "worktree-setup" ''
-          # workmux post_create hook: prepare a fresh worktree for parallel work.
-          # Invoked as `nix run .#worktree-setup` (NOT nix develop --command:
-          # the devShell hook would npm-install before node_modules is COW-copied).
-          #
-          # - Initializes the dev submodules (tool, admin, website) and puts
-          #   tool/admin on a branch named after the worktree, so agent commits
-          #   never land on a detached HEAD.
-          # - COW-copies (APFS clonefile, /bin/cp -c) heavy gitignored assets
-          #   from the main checkout: node_modules, dist builds, S3 cache, JWT
-          #   keys. paver/departer/offroad stay empty — shared via /tmp sockets.
-          # - Writes the .worktree marker used by run-worktree (socket name)
-          #   and by run (to refuse starting the full stack here).
-          #
-          # Env (provided by workmux): WM_HANDLE, WM_WORKTREE_PATH, WM_PROJECT_ROOT
+          # workmux post_create hook: via `nix run` (not `nix develop --command`, which
+          # would npm-install before node_modules is COW-copied). Env: WM_HANDLE, WM_WORKTREE_PATH, WM_PROJECT_ROOT
           set -eu
 
           : "''${WM_HANDLE:?WM_HANDLE not set — run via workmux}"
@@ -539,18 +527,15 @@
           # Socket/subdomain-safe name
           NAME=$(printf '%s' "$WM_HANDLE" | tr -c 'A-Za-z0-9_-' '-')
 
-          echo "[worktree-setup] Linking submodules from main checkout (tool, admin, website, database)..."
-          for sub in tool admin website database; do
+          echo "[worktree-setup] Linking submodules from main checkout (tool, admin, website, database, paver, departer, offroad)..."
+          for sub in tool admin website database paver departer offroad; do
             [ -e "$sub/.git" ] && continue
             rmdir "$sub" 2>/dev/null || true
             git -C "$MAIN/$sub" worktree add -b "$WM_HANDLE" "$WT/$sub" \
               || git -C "$MAIN/$sub" worktree add "$WT/$sub" "$WM_HANDLE"
           done
 
-          # COW-copy a file or directory from the main checkout if present
-          # there and absent here. --reflink=auto clones on APFS (macOS) and
-          # btrfs/XFS (Linux) — instant, no extra disk — and falls back to a
-          # plain copy on filesystems without COW support.
+          # COW-copy (--reflink=auto, instant on APFS/btrfs) a path from the main checkout if present there and absent here.
           cow() {
             src="$MAIN/$1"
             dst="$WT/$1"
@@ -582,9 +567,8 @@
 
 Your test URL: **http://__NAME__.eae.localhost**
 
-Branch "__NAME__" is checked out in tool, admin, website, and database.
-Postgres/PostgREST/Paver/Departer are shared with the main checkout and
-every other worktree.
+Branch "__NAME__" is checked out in every submodule. Postgres/PostgREST/Paver/Departer
+services still run shared from the main checkout, used by every worktree.
 
 Use the `run-eae` skill (`.claude/skills/run-eae/SKILL.md`) for how to
 start the dev-server(s) and open this URL in a real browser (Claude:
@@ -603,7 +587,7 @@ EOF
           set -eu
           MAIN="''${WM_PROJECT_ROOT:?WM_PROJECT_ROOT not set — run via workmux}"
           WT="''${WM_WORKTREE_PATH:-$PWD}"
-          for sub in tool admin website database; do
+          for sub in tool admin website database paver departer offroad; do
             git -C "$MAIN/$sub" worktree remove --force "$WT/$sub" 2>/dev/null || true
           done
         '';
