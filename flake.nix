@@ -587,8 +587,20 @@ EOF
           set -eu
           MAIN="''${WM_PROJECT_ROOT:?WM_PROJECT_ROOT not set — run via workmux}"
           WT="''${WM_WORKTREE_PATH:-$PWD}"
+          HANDLE="''${WM_HANDLE:-}"
+
+          # Mirror workmux's own branch cleanup (`rm`, unless --keep-branch)
+          # for the per-submodule branches it doesn't know about.
           for sub in tool admin website database paver departer offroad; do
             git -C "$MAIN/$sub" worktree remove --force "$WT/$sub" 2>/dev/null || true
+
+            [ -n "$HANDLE" ] || continue
+            git -C "$MAIN/$sub" show-ref --verify --quiet "refs/heads/$HANDLE" || continue
+            if git -C "$MAIN/$sub" branch -d "$HANDLE" 2>/dev/null; then
+              echo "[worktree-teardown] Deleted unchanged branch '$HANDLE' in $sub"
+            else
+              echo "[worktree-teardown] Keeping branch '$HANDLE' in $sub (has commits not on its base branch)"
+            fi
           done
         '';
 
