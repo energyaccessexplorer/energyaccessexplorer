@@ -369,9 +369,12 @@ const S3_PROXY_SCRIPT = `
 (function() {
   const originalFetch = window.fetch;
   window.fetch = function(url, options) {
-    if (typeof url === 'string' && url.includes('wri-public-data.s3.amazonaws.com')) {
-      url = url.replace('https://wri-public-data.s3.amazonaws.com/', '/s3-proxy/');
-      console.log('[S3 Proxy] Redirected to:', url);
+    if (typeof url === 'string') {
+      const m = url.match(/^https:\\/\\/([a-z0-9.-]+)\\.s3(?:\\.[a-z0-9-]+)?\\.amazonaws\\.com\\/(.*)$/);
+      if (m) {
+        url = '/s3-proxy/' + m[1] + '/' + m[2];
+        console.log('[S3 Proxy] Redirected to:', url);
+      }
     }
     return originalFetch.call(this, url, options);
   };
@@ -621,10 +624,13 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // S3 caching proxy for wri-public-data
+  // S3 caching proxy (any bucket — path is /s3-proxy/<bucket>/<key>)
   if (url.startsWith('/s3-proxy/')) {
-    const s3Path = url.replace('/s3-proxy/', '');
-    const s3Url = `https://wri-public-data.s3.amazonaws.com/${s3Path}`;
+    const rest = url.replace('/s3-proxy/', '');
+    const slashIdx = rest.indexOf('/');
+    const bucket = rest.slice(0, slashIdx);
+    const s3Path = rest.slice(slashIdx + 1);
+    const s3Url = `https://${bucket}.s3.amazonaws.com/${s3Path}`;
     proxyCachedS3File(s3Url, res);
     return;
   }
@@ -715,7 +721,7 @@ server.listen(DEV_SOCKET || PORT, () => {
   console.log('  /paver/ -> Paver (unix socket, +ws /paver/socket)');
   console.log('  /departer/ -> Departer (unix socket)');
   console.log('  /departer/builds/ -> data/departer-builds/ (offline zips + logs)');
-  console.log('  /s3-proxy/ -> wri-public-data.s3.amazonaws.com (cached)');
+  console.log('  /s3-proxy/<bucket>/ -> <bucket>.s3.amazonaws.com (cached)');
   console.log('  /auth/s3-signed-url -> S3 pre-signed PUT URL (mirrors noop.nu/auth)');
   console.log('  /__live_reload__ -> SSE endpoint');
   console.log('');

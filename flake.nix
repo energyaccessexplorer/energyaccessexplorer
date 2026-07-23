@@ -675,6 +675,7 @@ EOF
             pkg-config
             gdal
             zip
+            awscli2
             run
             run-postgres
             run-postgrest
