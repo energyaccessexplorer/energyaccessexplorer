@@ -76,7 +76,9 @@ function s3PresignedPut(objectKey, contentType) {
 }
 
 const PGREST_SOCKET = process.env.PGREST_SOCKET || '/tmp/eae-pgrest.sock';
-const PAVER_SOCKET = '/tmp/paver-server.sock';
+// Worktree mode gets its own Paver socket (named after the worktree, set by
+// run-worktree); the main instance uses the shared /tmp/paver-server.sock.
+const PAVER_SOCKET = process.env.PAVER_SOCKET || '/tmp/paver-server.sock';
 const DEPARTER_SOCKET = '/tmp/departer-server.sock';
 const DEPARTER_BUILDS = path.join(__dirname, 'data/departer-builds');
 const CACHE_DIR = path.join(__dirname, 'cache/s3-proxy');
