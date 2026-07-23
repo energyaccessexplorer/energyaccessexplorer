@@ -5,6 +5,11 @@
 # subdomain router (dnsmasq resolves *.eae.localhost to 127.0.0.1).
 worktree_dir: worktrees/
 
+# Use the sandboxed Claude Code (nix/sandbox in the ~/nix repo), mapped to
+# the built-in "claude" profile via `agents.claude-sandbox` in the global
+# workmux config (~/.config/workmux/config.yaml).
+agent: claude-sandbox
+
 post_create:
   - nix run .#worktree-setup
 
@@ -13,7 +18,10 @@ pre_remove:
 
 panes:
   - command: nix develop --command run-worktree
-  - command: nix develop --command claude
+  # No `nix develop --command` wrapper here: claude-sandbox loads this
+  # project's flake devShell itself (loadFlakeDevEnv), and workmux only
+  # resolves the <agent> placeholder when it is the whole pane command.
+  - command: <agent>
     focus: true
     split: vertical
     percentage: 80
