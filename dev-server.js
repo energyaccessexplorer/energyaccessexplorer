@@ -11,11 +11,8 @@ const crypto = require('crypto');
 
 const PORT = 80;
 
-// Worktree mode: listen on a unix socket instead of port 80. The main
-// instance (no DEV_SOCKET) routes <name>.eae.localhost to /tmp/eae-dev-<name>.sock.
 const DEV_SOCKET = process.env.DEV_SOCKET || null;
 
-// Mock auth — private key for signing dev JWTs (RS256)
 let MOCK_AUTH_PRIVATE_KEY = null;
 try {
   const jwk = JSON.parse(fs.readFileSync(path.join(__dirname, 'ea-private.jwk'), 'utf8'));
@@ -44,7 +41,6 @@ function lookupUserId(email) {
   });
 }
 
-// AWS SigV4 pre-signed S3 PUT URL (mirrors what noop.nu/auth/s3-signed-url does in prod)
 function s3PresignedPut(objectKey, contentType) {
   const now      = new Date();
   const dateStr  = now.toISOString().slice(0, 10).replace(/-/g, '');
@@ -76,7 +72,7 @@ function s3PresignedPut(objectKey, contentType) {
 }
 
 const PGREST_SOCKET = process.env.PGREST_SOCKET || '/tmp/eae-pgrest.sock';
-const PAVER_SOCKET = '/tmp/paver-server.sock';
+const PAVER_SOCKET = process.env.PAVER_SOCKET || '/tmp/paver-server.sock';
 const DEPARTER_SOCKET = '/tmp/departer-server.sock';
 const DEPARTER_BUILDS = path.join(__dirname, 'data/departer-builds');
 const CACHE_DIR = path.join(__dirname, 'cache/s3-proxy');
@@ -84,7 +80,6 @@ const CACHE_DIR = path.join(__dirname, 'cache/s3-proxy');
 // Temporary store for presigned URLs so the proxy handler can forward to S3
 const presignCache = new Map(); // fileId → { presignedUrl, contentType }
 
-// S3 credentials from paver-buckets.json (gitignored — absent in worktrees, so presigned uploads are disabled there).
 let S3_KEY, S3_SECRET, S3_REGION = 'us-east-1', S3_BUCKET = 'wri-public-data';
 try {
   const bucketsPath = process.env.PAVER_BUCKETS || path.join(__dirname, 'paver/paver-buckets.json');
@@ -99,21 +94,15 @@ try {
 }
 const S3_UPLOADS_DIR = 'EnergyAccess/uploads';
 
-// WebSocket clients for live reload (using Server-Sent Events)
 const clients = new Set();
 
-// Create proxy for PostgREST
 const proxy = createProxyServer({
   target: { socketPath: PGREST_SOCKET }
 });
 
-// Proxies for the paver and departer unix-socket services (mirrors prod nginx)
 const paverProxy = createProxyServer({ target: { socketPath: PAVER_SOCKET } });
 const departerProxy = createProxyServer({ target: { socketPath: DEPARTER_SOCKET } });
 
-// Subdomain router (main instance only): <name>.eae.localhost → the worktree
-// dev-server listening on /tmp/eae-dev-<name>.sock. Socket existence is checked
-// per-request so worktrees can come and go without restarting this server.
 const worktreeProxy = createProxyServer({});
 
 function worktreeSocketFor(hostHeader) {

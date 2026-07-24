@@ -220,12 +220,20 @@
           # REPO is the repo root (run from there, as with the other services).
           REPO="$PWD"
 
-          rm -f /tmp/paver-server.sock
+          # Worktrees get their own socket (named after the worktree) so they
+          # don't steal the main checkout's paver-server.sock out from under it.
+          if [ -f .worktree ]; then
+            SOCKET="/tmp/paver-server-$(cat .worktree).sock"
+          else
+            SOCKET="/tmp/paver-server.sock"
+          fi
+
+          rm -f "$SOCKET"
           mkdir -p "$REPO/data/paver"
 
           "$REPO/paver/paver" \
             -pubkey "$REPO/ea-public.pem" \
-            -socket /tmp/paver-server.sock \
+            -socket "$SOCKET" \
             -tmpdir "$REPO/data/paver" \
             -buckets "$REPO/paver/paver-buckets.json" \
             -log "$REPO/data/paver/paver.log" &
@@ -237,13 +245,17 @@
             if kill -0 "$PAVER_PID" 2>/dev/null; then
               kill "$PAVER_PID" 2>/dev/null
             fi
-            rm -f /tmp/paver-server.sock
+            # $PAVER_PID (from run's `{ run-paver | sed; } | sed &` wrapper)
+            # is actually the color-sed's PID, not paver's — this catches
+            # the real orphaned process by socket instead of relying on it.
+            pkill -f -- "-socket $SOCKET" 2>/dev/null || true
+            rm -f "$SOCKET"
             exit
           }
 
           trap cleanup INT TERM
 
-          echo "Paver started with PID: $PAVER_PID"
+          echo "Paver started with PID: $PAVER_PID (socket: $SOCKET)"
           wait $PAVER_PID
         '';
 
@@ -276,6 +288,9 @@
             if kill -0 "$DEPARTER_PID" 2>/dev/null; then
               kill "$DEPARTER_PID" 2>/dev/null
             fi
+            # Same PID-mismatch issue as Paver's cleanup — catch the real
+            # orphaned process by socket instead of relying on $DEPARTER_PID.
+            pkill -f -- "-socket /tmp/departer-server.sock" 2>/dev/null || true
             rm -f /tmp/departer-server.sock
             exit
           }
@@ -438,11 +453,18 @@
             echo "PostgREST is not running" | sed 's/.*/\x1b[33m&\x1b[0m/'
           fi
 
-          # Stop Paver if running
-          if pgrep -f "/paver/paver -pubkey" > /dev/null; then
+          # Stop Paver if running (only this checkout's own instance — each
+          # worktree runs its own Paver on a socket named after it; a blind
+          # pattern match here would kill every worktree's Paver at once).
+          if [ -f .worktree ]; then
+            PAVER_SOCK="/tmp/paver-server-$(cat .worktree).sock"
+          else
+            PAVER_SOCK="/tmp/paver-server.sock"
+          fi
+          if pgrep -f -- "-socket $PAVER_SOCK" > /dev/null; then
             echo "Stopping Paver..." | sed 's/.*/\x1b[36m&\x1b[0m/'
-            pkill -f "/paver/paver -pubkey"
-            rm -f /tmp/paver-server.sock
+            pkill -f -- "-socket $PAVER_SOCK"
+            rm -f "$PAVER_SOCK"
             echo "Paver stopped successfully" | sed 's/.*/\x1b[36m&\x1b[0m/'
           else
             echo "Paver is not running" | sed 's/.*/\x1b[36m&\x1b[0m/'
@@ -559,6 +581,7 @@
           cow ea-private.jwk
           cow ea-public.pem
           cow ea.jwk
+          cow paver/paver-buckets.json
 
           printf '%s\n' "$NAME" > .worktree
 
@@ -567,8 +590,9 @@
 
 Your test URL: **http://__NAME__.eae.localhost**
 
-Branch "__NAME__" is checked out in every submodule. Postgres/PostgREST/Paver/Departer
-services still run shared from the main checkout, used by every worktree.
+Branch "__NAME__" is checked out in every submodule. Postgres, PostgREST and
+Departer run shared from the main checkout; Paver runs its own dedicated
+instance for this worktree (its own socket, named after the worktree).
 
 Use the `run-eae` skill (`.claude/skills/run-eae/SKILL.md`) for how to
 start the dev-server(s) and open this URL in a real browser (Claude:
@@ -607,8 +631,9 @@ EOF
         run-worktree = pkgs.writeShellScriptBin "run-worktree" ''
           set -eu
 
-          # Worktree mode: only the dev-server runs here, on a unix socket.
-          # Postgres, PostgREST, Paver and Departer are shared with the main
+          # Worktree mode: the dev-server and a dedicated Paver instance run
+          # here, each on their own unix socket (named after the worktree).
+          # Postgres, PostgREST and Departer remain shared with the main
           # checkout via their fixed /tmp sockets. The main dev-server routes
           # http://<name>.eae.localhost to this instance.
           if [ ! -f .worktree ]; then
@@ -620,28 +645,39 @@ EOF
 
           NAME=$(cat .worktree)
           export DEV_SOCKET="/tmp/eae-dev-''${NAME}.sock"
+          export PAVER_SOCKET="/tmp/paver-server-''${NAME}.sock"
 
           rm -f "$DEV_SOCKET"
 
+          # Start Paver first: its first-launch GDAL dylib validation on macOS
+          # can take a minute or more, so let it warm up while the dev server
+          # boots.
+          echo "Starting worktree Paver: $NAME"
+          { ${run-paver}/bin/run-paver 2>&1 1>&3 | sed 's/.*/\x1b[31mPAVER: &\x1b[0m/' >&2; } 3>&1 | sed 's/.*/\x1b[36mPAVER: &\x1b[0m/' &
+          PAVER_PID=$!
+
           echo "Starting worktree dev server: $NAME"
-          echo "  Socket: $DEV_SOCKET"
-          echo "  URL:    http://''${NAME}.eae.localhost"
+          echo "  Dev socket:   $DEV_SOCKET"
+          echo "  Paver socket: $PAVER_SOCKET"
+          echo "  URL:          http://''${NAME}.eae.localhost"
 
           node "$PWD/dev-server.js" &
           DEV_SERVER_PID=$!
 
           cleanup() {
-            echo "Stopping worktree dev server..."
-            if kill -0 "$DEV_SERVER_PID" 2>/dev/null; then
-              kill "$DEV_SERVER_PID" 2>/dev/null
-            fi
-            rm -f "$DEV_SOCKET"
+            echo "Stopping worktree dev server and Paver..."
+            for pid in "$DEV_SERVER_PID" "$PAVER_PID"; do
+              if kill -0 "$pid" 2>/dev/null; then
+                kill "$pid" 2>/dev/null
+              fi
+            done
+            rm -f "$DEV_SOCKET" "$PAVER_SOCKET"
             exit
           }
 
           trap cleanup INT TERM
 
-          wait $DEV_SERVER_PID
+          wait
         '';
       in
       {
