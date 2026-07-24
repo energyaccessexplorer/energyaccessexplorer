@@ -694,6 +694,8 @@ EOF
         };
 
         devShells.default = pkgs.mkShell {
+          SANDBOX_ALLOW_SOCKETS = "/tmp/eae-postgres/.s.PGSQL.5432";
+
           buildInputs = with pkgs; [
             go
             bmake
