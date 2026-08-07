@@ -5,7 +5,7 @@ const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const { createProxyServer } = require('http-proxy');
-const { exec } = require('child_process');
+const { exec, execSync } = require('child_process');
 const chokidar = require('chokidar');
 const crypto = require('crypto');
 
@@ -248,7 +248,67 @@ const BUILD_TARGETS = {
   admin: 'build',
 };
 
+// A single git operation (merge, checkout, rebase --continue) can touch
+// dozens of watched files in one burst, each on its own chokidar timer —
+// without debouncing, that fires a build per file instead of one build for
+// the whole burst. 500ms of quiet after the last change is plenty for a
+// human edit but short enough that it doesn't feel laggy.
+const BUILD_DEBOUNCE_MS = 500;
+const debounceTimers = {};
+let loggedMidMergeSkip = false;
+
+function scheduleBuild(project) {
+  clearTimeout(debounceTimers[project]);
+  debounceTimers[project] = setTimeout(() => runBuild(project), BUILD_DEBOUNCE_MS);
+}
+
+// While a merge/rebase/cherry-pick is unresolved, source files routinely
+// contain conflict markers and git keeps touching files as the user stages
+// resolutions — every one of those touches would otherwise queue a build
+// that's doomed to fail on broken syntax. Skip until the repo is clean.
+function isMidMergeOrRebase() {
+  let gitDir;
+  try {
+    gitDir = execSync('git rev-parse --git-dir', { cwd: __dirname, encoding: 'utf8' }).trim();
+  } catch (e) {
+    return false;
+  }
+  if (!path.isAbsolute(gitDir)) gitDir = path.join(__dirname, gitDir);
+  return ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'rebase-merge', 'rebase-apply']
+    .some((name) => fs.existsSync(path.join(gitDir, name)));
+}
+
+const waitingForMergeResolution = new Set();
+let mergeWatchTimer = null;
+
 function runBuild(project) {
+  if (isMidMergeOrRebase()) {
+    if (!loggedMidMergeSkip) {
+      console.log('[BUILD] Skipping — repo has an unresolved merge/rebase; will resume once it\'s clean');
+      loggedMidMergeSkip = true;
+    }
+    // Resolving a merge doesn't necessarily touch files again (the working
+    // tree already holds the resolved content), so nothing may fire a
+    // 'change' event once MERGE_HEAD goes away — poll instead so the build
+    // actually resumes rather than sitting stale until an unrelated edit.
+    waitingForMergeResolution.add(project);
+    if (!mergeWatchTimer) {
+      mergeWatchTimer = setInterval(() => {
+        if (!isMidMergeOrRebase()) {
+          clearInterval(mergeWatchTimer);
+          mergeWatchTimer = null;
+          loggedMidMergeSkip = false;
+          console.log('[BUILD] Merge/rebase resolved — resuming build');
+          const projects = [...waitingForMergeResolution];
+          waitingForMergeResolution.clear();
+          projects.forEach(runBuild);
+        }
+      }, 2000);
+    }
+    return;
+  }
+  loggedMidMergeSkip = false;
+
   if (buildInProgress) {
     pendingBuild = project;
     return;
@@ -317,7 +377,7 @@ toolWatcher.on('add', (addedPath) => {
 
 toolWatcher.on('change', (changedPath) => {
   console.log(`[CHANGE] ${changedPath}`);
-  runBuild('tool');
+  scheduleBuild('tool');
 });
 
 toolWatcher.on('unlink', (removedPath) => {
@@ -354,7 +414,7 @@ adminWatcher.on('add', (addedPath) => {
 
 adminWatcher.on('change', (changedPath) => {
   console.log(`[CHANGE] ${changedPath}`);
-  runBuild('admin');
+  scheduleBuild('admin');
 });
 
 adminWatcher.on('unlink', (removedPath) => {

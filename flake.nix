@@ -613,19 +613,161 @@ EOF
           WT="''${WM_WORKTREE_PATH:-$PWD}"
           HANDLE="''${WM_HANDLE:-}"
 
-          # Mirror workmux's own branch cleanup (`rm`, unless --keep-branch)
-          # for the per-submodule branches it doesn't know about.
-          for sub in tool admin website database paver departer offroad; do
+          SUBMODULES="tool admin website database paver departer offroad"
+
+          # Every submodule tracks `trunk` except offroad, which tracks `master`.
+          default_branch() {
+            case "$1" in
+              offroad) echo master ;;
+              *) echo trunk ;;
+            esac
+          }
+
+          if [ -z "$HANDLE" ]; then
+            echo "[worktree-teardown] WM_HANDLE not set, skipping submodule merge/cleanup."
+            exit 0
+          fi
+
+          STATE_DIR=$(mktemp -d)
+          trap 'rm -rf "$STATE_DIR"' EXIT
+
+          # Phase 1: classify each submodule (read-only, aborts before any changes).
+          for sub in $SUBMODULES; do
+            if ! git -C "$MAIN/$sub" show-ref --verify --quiet "refs/heads/$HANDLE"; then
+              echo "skip" > "$STATE_DIR/$sub"
+              continue
+            fi
+
+            base=$(default_branch "$sub")
+            repo="energyaccessexplorer/$sub"
+
+            pr_json=$(gh pr list --repo "$repo" --head "$HANDLE" --base "$base" --state all --json number,state,mergeable --limit 1)
+            pr_count=$(echo "$pr_json" | jq 'length')
+
+            if [ "$pr_count" -eq 0 ]; then
+              if git -C "$MAIN/$sub" merge-base --is-ancestor "$HANDLE" "origin/$base"; then
+                echo "skip" > "$STATE_DIR/$sub"
+              else
+                echo "[worktree-teardown] ABORT: $sub has unmerged commits on '$HANDLE' but no PR was ever opened." >&2
+                exit 1
+              fi
+              continue
+            fi
+
+            pr_state=$(echo "$pr_json" | jq -r '.[0].state')
+            pr_number=$(echo "$pr_json" | jq -r '.[0].number')
+            pr_mergeable=$(echo "$pr_json" | jq -r '.[0].mergeable')
+
+            # mergeable is often UNKNOWN briefly; poll instead of trusting the first read.
+            tries=0
+            while [ "$pr_mergeable" = "UNKNOWN" ] && [ "$tries" -lt 5 ]; do
+              sleep 2
+              pr_mergeable=$(gh pr view "$pr_number" --repo "$repo" --json mergeable -q .mergeable)
+              tries=$((tries + 1))
+            done
+
+            case "$pr_state" in
+              MERGED)
+                echo "already-merged" > "$STATE_DIR/$sub"
+                ;;
+              OPEN)
+                if [ "$pr_mergeable" = "UNKNOWN" ]; then
+                  echo "[worktree-teardown] ABORT: $sub PR #$pr_number for '$HANDLE': GitHub hasn't determined mergeability yet, try teardown again shortly." >&2
+                  exit 1
+                fi
+                if [ "$pr_mergeable" != "MERGEABLE" ]; then
+                  echo "[worktree-teardown] ABORT: $sub PR #$pr_number for '$HANDLE' is not cleanly mergeable (mergeable=$pr_mergeable)." >&2
+                  exit 1
+                fi
+                echo "to-merge $pr_number" > "$STATE_DIR/$sub"
+                ;;
+              *)
+                echo "[worktree-teardown] ABORT: $sub PR #$pr_number for '$HANDLE' is $pr_state, not open or merged." >&2
+                exit 1
+                ;;
+            esac
+          done
+
+          # Phase 2: execute, now that every submodule is known-safe.
+          for sub in $SUBMODULES; do
+            state=$(cat "$STATE_DIR/$sub")
+            base=$(default_branch "$sub")
+            repo="energyaccessexplorer/$sub"
+
+            case "$state" in
+              to-merge*)
+                pr_number=$(echo "$state" | cut -d' ' -f2)
+                if ! gh pr merge "$pr_number" --repo "$repo" --squash --delete-branch=false; then
+                  echo "[worktree-teardown] ABORT: failed to squash-merge $sub PR #$pr_number for '$HANDLE'." >&2
+                  exit 1
+                fi
+                echo "[worktree-teardown] Squash-merged $sub PR #$pr_number"
+                ;;
+            esac
+
+            case "$state" in
+              to-merge*|already-merged)
+                git -C "$MAIN/$sub" fetch origin
+                git -C "$MAIN/$sub" checkout "$base"
+                git -C "$MAIN/$sub" pull --ff-only origin "$base"
+                ;;
+            esac
+
             git -C "$MAIN/$sub" worktree remove --force "$WT/$sub" 2>/dev/null || true
 
-            [ -n "$HANDLE" ] || continue
-            git -C "$MAIN/$sub" show-ref --verify --quiet "refs/heads/$HANDLE" || continue
-            if git -C "$MAIN/$sub" branch -d "$HANDLE" 2>/dev/null; then
-              echo "[worktree-teardown] Deleted unchanged branch '$HANDLE' in $sub"
-            else
-              echo "[worktree-teardown] Keeping branch '$HANDLE' in $sub (has commits not on its base branch)"
-            fi
+            case "$state" in
+              to-merge*|already-merged)
+                if git -C "$MAIN/$sub" branch -D "$HANDLE" 2>/dev/null; then
+                  echo "[worktree-teardown] Deleted merged branch '$HANDLE' in $sub"
+                fi
+                ;;
+              skip)
+                if git -C "$MAIN/$sub" show-ref --verify --quiet "refs/heads/$HANDLE"; then
+                  if git -C "$MAIN/$sub" branch -d "$HANDLE" 2>/dev/null; then
+                    echo "[worktree-teardown] Deleted unchanged branch '$HANDLE' in $sub"
+                  else
+                    echo "[worktree-teardown] Keeping branch '$HANDLE' in $sub (has commits not on its base branch)"
+                  fi
+                fi
+                ;;
+            esac
           done
+
+          # Phase 3: bump submodule pointers in the superproject and push.
+          cd "$MAIN"
+          git fetch origin
+          git checkout main
+          git pull --ff-only origin main
+          git add tool admin website database paver departer offroad
+          if git diff --cached --quiet; then
+            echo "[worktree-teardown] No submodule pointers changed, nothing to push."
+          else
+            git commit -m "Update submodule pointers after merging $HANDLE"
+            git push origin main
+            echo "[worktree-teardown] Pushed submodule pointer update to main."
+          fi
+
+          # Phase 4: remove the ticket's staging deploy, if any.
+          TICKET=$(printf '%s' "$HANDLE" | grep -oiE '^eae-[0-9]+' | tr '[:lower:]' '[:upper:]')
+          if [ -n "$TICKET" ]; then
+            if ssh eae-test "if [ -d /var/www/html/pr/$TICKET ]; then rm -rf /var/www/html/pr/$TICKET; echo removed; else echo absent; fi" | grep -q removed; then
+              echo "[worktree-teardown] Removed staging deploy for $TICKET from eae-test"
+            fi
+
+            # Paver has no removal API; kill the process (if any) then clean both dirs.
+            if ssh eae-paver "
+              pkill -TERM -f '^/var/www/paver-tickets/$TICKET/paver ' || true
+              sleep 2
+              pkill -KILL -f '^/var/www/paver-tickets/$TICKET/paver ' || true
+              had=0
+              [ -d /tmp/paver-staging-orchestrator/$TICKET ] && had=1
+              [ -d /var/www/paver-tickets/$TICKET ] && had=1
+              rm -rf /tmp/paver-staging-orchestrator/$TICKET /var/www/paver-tickets/$TICKET
+              [ \"\$had\" = 1 ] && echo removed || echo absent
+            " | grep -q removed; then
+              echo "[worktree-teardown] Removed staging paver instance for $TICKET from eae-paver"
+            fi
+          fi
         '';
 
         run-worktree = pkgs.writeShellScriptBin "run-worktree" ''
