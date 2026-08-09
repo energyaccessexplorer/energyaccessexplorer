@@ -12,3 +12,4 @@ ea-private.jwk
 worktrees/
 /.worktree
 /WORKTREE.md
+/jira-attachments

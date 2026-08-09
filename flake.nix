@@ -583,6 +583,9 @@
           cow ea.jwk
           cow paver/paver-buckets.json
 
+          TICKET=$(printf '%s' "$WM_HANDLE" | grep -oiE '^eae-[0-9]+' | tr '[:lower:]' '[:upper:]')
+          [ -n "$TICKET" ] && cow "jira-attachments/$TICKET"
+
           printf '%s\n' "$NAME" > .worktree
 
           cat > WORKTREE.md <<'EOF'
@@ -767,7 +770,73 @@ EOF
             " | grep -q removed; then
               echo "[worktree-teardown] Removed staging paver instance for $TICKET from eae-paver"
             fi
+
+            if [ -d "$MAIN/jira-attachments/$TICKET" ]; then
+              rm -rf "$MAIN/jira-attachments/$TICKET"
+              echo "[worktree-teardown] Removed attachments for $TICKET"
+            fi
           fi
+        '';
+
+        jira-list = pkgs.writeShellScriptBin "jira-list" ''
+          set -eu
+
+          : "''${JIRA_API_TOKEN:=$(${pkgs.pass}/bin/pass show eae.atlassian.com/jira-token)}"
+          export JIRA_API_TOKEN
+
+          exec ${pkgs.jira-cli-go}/bin/jira issue list \
+            --plain \
+            -p EAE \
+            -q "assignee = currentUser()" \
+            --order-by updated
+        '';
+
+        jira-view = pkgs.writeShellScriptBin "jira-view" ''
+          set -eu
+
+          KEY="''${1:?Usage: jira-view <TICKET-KEY>}"
+          KEY_UPPER=$(printf '%s' "$KEY" | tr '[:lower:]' '[:upper:]')
+
+          : "''${JIRA_API_TOKEN:=$(${pkgs.pass}/bin/pass show eae.atlassian.com/jira-token)}"
+          : "''${JIRA_LOGIN_EMAIL:=$(${pkgs.pass}/bin/pass show eae.atlassian.com/login-email)}"
+          export JIRA_API_TOKEN
+
+          ${pkgs.jira-cli-go}/bin/jira issue view "$KEY_UPPER" --plain --comments 5
+
+          # jira-cli-go has no attachment download command, so pull them
+          # straight from the REST API with the same Basic Auth credentials.
+          ATTACHMENTS=$(${pkgs.curl}/bin/curl -s -u "$JIRA_LOGIN_EMAIL:$JIRA_API_TOKEN" \
+            "https://gfw.atlassian.net/rest/api/3/issue/$KEY_UPPER?fields=attachment" \
+            | ${pkgs.jq}/bin/jq -r '.fields.attachment // [] | .[].content')
+
+          if [ -n "$ATTACHMENTS" ]; then
+            DEST="$PWD/jira-attachments/$KEY_UPPER"
+            mkdir -p "$DEST"
+            echo ""
+            echo "Downloading attachments to $DEST/ ..."
+            printf '%s\n' "$ATTACHMENTS" | while IFS= read -r url; do
+              (cd "$DEST" && ${pkgs.curl}/bin/curl -s -u "$JIRA_LOGIN_EMAIL:$JIRA_API_TOKEN" -O -J "$url")
+            done
+            echo ""
+            echo "Saved attachments:"
+            find "$DEST" -type f
+          fi
+        '';
+
+        jira-work = pkgs.writeShellScriptBin "jira-work" ''
+          set -eu
+
+          KEY="''${1:?Usage: jira-work <TICKET-KEY>}"
+          KEY_UPPER=$(printf '%s' "$KEY" | tr '[:lower:]' '[:upper:]')
+          KEY_LOWER=$(printf '%s' "$KEY" | tr '[:upper:]' '[:lower:]')
+
+          : "''${JIRA_API_TOKEN:=$(${pkgs.pass}/bin/pass show eae.atlassian.com/jira-token)}"
+          export JIRA_API_TOKEN
+
+          TICKET=$(${pkgs.jira-cli-go}/bin/jira issue view "$KEY_UPPER" --plain --comments 0)
+
+          exec ${workmux.packages.${system}.default}/bin/workmux add "$KEY_LOWER" \
+            --prompt "Implement Jira ticket $KEY_UPPER: $TICKET"
         '';
 
         run-worktree = pkgs.writeShellScriptBin "run-worktree" ''
@@ -855,6 +924,7 @@ EOF
             pkg-config
             gdal
             zip
+            jira-cli-go
             run
             run-postgres
             run-postgrest
@@ -865,6 +935,9 @@ EOF
             worktree-setup
             worktree-teardown
             workmux.packages.${system}.default
+            jira-list
+            jira-view
+            jira-work
             stop
             database
             prod-database
@@ -925,6 +998,9 @@ EOF
             echo "  database        - Open database shell (psql)"
             echo "  prod-database   - Open production database shell via eae-prod (SSH)"
             echo "  workmux add <n> - Create a worktree + tmux window for parallel agents"
+            echo "  jira-list       - List EAE tickets assigned to you"
+            echo "  jira-view <KEY> - View a ticket and download its attachments to jira-attachments/<KEY>"
+            echo "  jira-work <KEY> - Pull a Jira ticket and hand it to workmux as an agent prompt"
             
             # Launch zsh if not already in the Nix zsh environment and in interactive mode
             if [ -z "$NIX_ZSH_LAUNCHED" ] && [ -t 0 ] && [[ $- == *i* ]]; then
