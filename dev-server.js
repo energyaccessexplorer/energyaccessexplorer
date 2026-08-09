@@ -463,6 +463,18 @@ const RELOAD_SCRIPT = `
 </script>
 `;
 
+function safeJoin(root, urlPath) {
+  let decoded;
+  try {
+    decoded = decodeURIComponent(urlPath);
+  } catch {
+    return null;
+  }
+  const filePath = path.join(root, decoded);
+  if (filePath !== root && !filePath.startsWith(root + path.sep)) return null;
+  return filePath;
+}
+
 function serveStatic(filePath, res, url, fullUrl, host) {
   host = host || 'eae.localhost';
   if (!fs.existsSync(filePath)) {
@@ -537,11 +549,9 @@ function serveStatic(filePath, res, url, fullUrl, host) {
     'Content-Type': contentType,
     'Content-Length': content.length,
     'ETag': `"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`,
+    'Cache-Control': 'no-cache',
+    'Expires': '-1',
   };
-  if (filePath.includes('main.css') || filePath.includes('main.js')) {
-    headers['Cache-Control'] = 'no-cache';
-    headers['Expires'] = '-1';
-  }
 
   res.writeHead(200, headers);
   res.end(content);
@@ -723,7 +733,8 @@ const server = http.createServer((req, res) => {
   // Serve /tool/ from tool/dist (nginx: alias /path/to/tool/dist/)
   if (url.startsWith('/tool/') || url === '/tool') {
     const urlPath = url.replace(/^\/tool\/?/, '');
-    const filePath = path.join(__dirname, 'tool/dist', urlPath);
+    const filePath = safeJoin(path.join(__dirname, 'tool/dist'), urlPath);
+    if (!filePath) { res.writeHead(404); res.end('Not Found'); return; }
     serveStatic(filePath, res, url, fullUrl, req.headers.host);
     return;
   }
@@ -731,13 +742,15 @@ const server = http.createServer((req, res) => {
   // Serve /admin/ from admin/dist (nginx: alias /path/to/admin/dist/)
   if (url.startsWith('/admin/') || url === '/admin') {
     const urlPath = url.replace(/^\/admin\/?/, '');
-    const filePath = path.join(__dirname, 'admin/dist', urlPath);
+    const filePath = safeJoin(path.join(__dirname, 'admin/dist'), urlPath);
+    if (!filePath) { res.writeHead(404); res.end('Not Found'); return; }
     serveStatic(filePath, res, url, fullUrl, req.headers.host);
     return;
   }
 
   // Serve / from website/dist (nginx: alias /path/to/website/dist/)
-  const filePath = path.join(__dirname, 'website/dist', url === '/' ? '/index.html' : url);
+  const filePath = safeJoin(path.join(__dirname, 'website/dist'), url === '/' ? '/index.html' : url);
+  if (!filePath) { res.writeHead(404); res.end('Not Found'); return; }
   serveStatic(filePath, res, url, fullUrl, req.headers.host);
 });
 

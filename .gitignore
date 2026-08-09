@@ -13,3 +13,6 @@ worktrees/
 /.worktree
 /WORKTREE.md
 /jira-attachments
+__pycache__
+.backfill-translations-cache.json
+.nix-cache

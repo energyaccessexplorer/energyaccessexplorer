@@ -157,3 +157,125 @@ the wrappers fall back to `pass show eae.atlassian.com/jira-token` / `pass
 show eae.atlassian.com/login-email` for a human in their own terminal. The
 token must be a **classic** API token — the "with scopes" variant fails
 Basic Auth against `gfw.atlassian.net/rest/api/*` with a generic 401.
+
+# Backfill translations
+
+Translate every missing French (`fr`) and Simplified Chinese (`zh`) string
+in the EAE database, reusing existing DB translations as a cache so identical
+English text is never translated twice.
+
+## Database schema to process
+
+Process one `(table, source expression, translations column, locale)`
+combination at a time, in this order:
+
+1. `datasets` — `coalesce(name_long, name)` → `name_long_translations`
+2. `datasets` — `metadata->>'description'` → `description_translations`
+3. `datasets` — `metadata->>'cautions'` → `cautions_translations`
+4. `datasets` — `metadata->>'sources'` → `sources_translations`
+5. `datasets` — `metadata->>'license'` → `license_translations`
+6. `datasets` — `metadata->>'suggested_citation'` → `suggested_citation_translations`
+7. `categories` — `name_long` → `name_long_translations`
+8. `categories` — `description` → `description_translations`
+
+For each combination, process both `fr` and `zh`.
+
+## Tools
+
+All tools are `python3 scripts/translation_backfill_tools.py ...` run from the
+project root. The script expects `PGPASSWORD` to be available in the
+environment. Example DSN:
+`host=127.0.0.1 port=5433 dbname=eae user=eae`.
+
+### List missing rows
+
+```bash
+python3 scripts/translation_backfill_tools.py missing \
+  --dsn "host=127.0.0.1 port=5433 dbname=eae user=eae" \
+  --table datasets \
+  --source-expr "coalesce(name_long, name)" \
+  --translations-col name_long_translations \
+  --locale zh
+```
+
+Output: `[{"id": "...", "source_text": "..."}, ...]`
+
+### Query an existing translation (cache lookup)
+
+```bash
+python3 scripts/translation_backfill_tools.py query \
+  --dsn "host=127.0.0.1 port=5433 dbname=eae user=eae" \
+  --table datasets \
+  --source-expr "coalesce(name_long, name)" \
+  --translations-col name_long_translations \
+  --source-text "Wind speed at 100 meters" \
+  --locale zh
+```
+
+Output: `{"found": true, "translation": "..."}` or
+`{"found": false, "translation": null}`.
+
+### Persist one translation
+
+```bash
+python3 scripts/translation_backfill_tools.py persist \
+  --dsn "host=127.0.0.1 port=5433 dbname=eae user=eae" \
+  --table datasets \
+  --translations-col name_long_translations \
+  --id <uuid> \
+  --locale zh \
+  --translated "翻译文本"
+```
+
+Output: `{"ok": true}` or `{"ok": false, "error": "..."}`.
+
+### Persist a batch
+
+```bash
+printf '%s' '[{"id": "...", "translated": "..."}, ...]' | \
+python3 scripts/translation_backfill_tools.py persist-batch \
+  --dsn "host=127.0.0.1 port=5433 dbname=eae user=eae" \
+  --table datasets \
+  --translations-col name_long_translations \
+  --locale zh
+```
+
+Output: `{"ok": N, "failed": [...], "total": N}`.
+
+## Workflow
+
+1. **List missing rows** with `missing` for one combination.
+2. **Translate and persist.** For small batches, translate each row yourself:
+   check `query` first, then translate if not cached, then `persist` or
+   `persist-batch`. For large batches, delegate to coding sub-agents in
+   chunks of up to 50 rows; give each sub-agent this exact workflow.
+3. **Verify.** Re-run `missing` for the same combination. If rows remain,
+   repeat.
+
+## Translation rules
+
+- `fr` = French; `zh` = Simplified Chinese.
+- Preserve formatting (line breaks, lists, numbering).
+- Translate the complete text; do not summarize, shorten, or omit anything.
+- Keep proper nouns, place names, acronyms, and brand names untranslated.
+- Use domain-appropriate terminology (e.g. "nighttime lights" means
+  satellite imagery, not lamps).
+- Output only the translation, with no commentary or preamble.
+
+## Dry-run mode
+
+To preview translations without writing to the database, add `--dry-run` to
+any `persist` or `persist-batch` call. In this mode no `UPDATE` is executed.
+Use dry-run for the first few rows of any new checkout or after workflow
+changes; rerun without `--dry-run` once the translations look good.
+
+## Safety and progress
+
+- This workflow writes to the database. On the first run in any checkout, do
+  a small dry-run (e.g. `--limit 5`), review the translations, then persist.
+- If a tool returns JSON with an `error` key, stop and report it; do not
+  retry blindly. A common cause is the DB tunnel being down.
+- Each `persist` is a single-row UPDATE, so partial failures leave
+  already-committed rows intact.
+- After each batch finishes, print a one-line summary such as:
+  `datasets.name_long_translations [zh]: 200 done, 0 failed, 1069 remaining`.
