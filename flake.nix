@@ -803,11 +803,35 @@ EOF
 
           ${pkgs.jira-cli-go}/bin/jira issue view "$KEY_UPPER" --plain --comments 5
 
+          # jira-cli-go's --plain view only prints the standard description
+          # field, but ticket content (e.g. "Acceptance Criteria") often
+          # lives in custom fields instead. Pull the full issue once and
+          # surface every other populated rich-text custom field by name,
+          # plus attachments, from the same response.
+          ISSUE_JSON=$(${pkgs.curl}/bin/curl -s -u "$JIRA_LOGIN_EMAIL:$JIRA_API_TOKEN" \
+            "https://gfw.atlassian.net/rest/api/3/issue/$KEY_UPPER?fields=*all&expand=names")
+
+          EXTRA_FIELDS=$(printf '%s' "$ISSUE_JSON" | ${pkgs.jq}/bin/jq -r '
+            .names as $names
+            | .fields
+            | to_entries[]
+            | select(.key | startswith("customfield_"))
+            | select(.value != null and (.value | type) == "object" and .value.type == "doc")
+            | ($names[.key] // .key) as $label
+            | ([.value | .. | .text? // empty] | join(" ")) as $text
+            | select($text != "")
+            | "\($label):\n\($text)\n"
+          ')
+
+          if [ -n "$EXTRA_FIELDS" ]; then
+            echo ""
+            echo "$EXTRA_FIELDS"
+          fi
+
           # jira-cli-go has no attachment download command, so pull them
           # straight from the REST API with the same Basic Auth credentials.
-          ATTACHMENTS=$(${pkgs.curl}/bin/curl -s -u "$JIRA_LOGIN_EMAIL:$JIRA_API_TOKEN" \
-            "https://gfw.atlassian.net/rest/api/3/issue/$KEY_UPPER?fields=attachment" \
-            | ${pkgs.jq}/bin/jq -r '.fields.attachment // [] | .[].content')
+          # -L is required: the content endpoint 303-redirects to the file.
+          ATTACHMENTS=$(printf '%s' "$ISSUE_JSON" | ${pkgs.jq}/bin/jq -r '.fields.attachment // [] | .[].content')
 
           if [ -n "$ATTACHMENTS" ]; then
             DEST="$PWD/jira-attachments/$KEY_UPPER"
@@ -815,7 +839,7 @@ EOF
             echo ""
             echo "Downloading attachments to $DEST/ ..."
             printf '%s\n' "$ATTACHMENTS" | while IFS= read -r url; do
-              (cd "$DEST" && ${pkgs.curl}/bin/curl -s -u "$JIRA_LOGIN_EMAIL:$JIRA_API_TOKEN" -O -J "$url")
+              (cd "$DEST" && ${pkgs.curl}/bin/curl -s -L -u "$JIRA_LOGIN_EMAIL:$JIRA_API_TOKEN" -O -J "$url")
             done
             echo ""
             echo "Saved attachments:"
@@ -831,9 +855,33 @@ EOF
           KEY_LOWER=$(printf '%s' "$KEY" | tr '[:upper:]' '[:lower:]')
 
           : "''${JIRA_API_TOKEN:=$(${pkgs.pass}/bin/pass show eae.atlassian.com/jira-token)}"
+          : "''${JIRA_LOGIN_EMAIL:=$(${pkgs.pass}/bin/pass show eae.atlassian.com/login-email)}"
           export JIRA_API_TOKEN
 
           TICKET=$(${pkgs.jira-cli-go}/bin/jira issue view "$KEY_UPPER" --plain --comments 0)
+
+          # Ticket content (e.g. "Acceptance Criteria") often lives in custom
+          # fields rather than the standard description, so append every
+          # other populated rich-text custom field to the agent's prompt.
+          EXTRA_FIELDS=$(${pkgs.curl}/bin/curl -s -u "$JIRA_LOGIN_EMAIL:$JIRA_API_TOKEN" \
+            "https://gfw.atlassian.net/rest/api/3/issue/$KEY_UPPER?fields=*all&expand=names" \
+            | ${pkgs.jq}/bin/jq -r '
+                .names as $names
+                | .fields
+                | to_entries[]
+                | select(.key | startswith("customfield_"))
+                | select(.value != null and (.value | type) == "object" and .value.type == "doc")
+                | ($names[.key] // .key) as $label
+                | ([.value | .. | .text? // empty] | join(" ")) as $text
+                | select($text != "")
+                | "\($label): \($text)"
+              ')
+
+          if [ -n "$EXTRA_FIELDS" ]; then
+            TICKET="$TICKET
+
+$EXTRA_FIELDS"
+          fi
 
           exec ${workmux.packages.${system}.default}/bin/workmux add "$KEY_LOWER" \
             --prompt "Implement Jira ticket $KEY_UPPER: $TICKET"
