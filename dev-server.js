@@ -232,7 +232,7 @@ function proxyCachedS3File(s3Url, res) {
 
 // Watch source files and trigger rebuilds
 console.log('[DEV-SERVER] Starting file watcher for source files...');
-console.log('[DEV-SERVER] Watching: tool/src/, tool/stylesheets/, tool/views/');
+console.log('[DEV-SERVER] Watching: tool/src/, tool/stylesheets/, tool/views/, tool/locales/');
 console.log('[DEV-SERVER] Watching: admin/src/');
 
 let buildInProgress = false;
@@ -354,7 +354,8 @@ function runBuild(project) {
 const toolWatcher = chokidar.watch([
   'tool/src',
   'tool/stylesheets',
-  'tool/views'
+  'tool/views',
+  'tool/locales'
 ], {
   persistent: true,
   ignoreInitial: true,
