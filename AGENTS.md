@@ -52,7 +52,17 @@ nix develop --command run   # run_in_background: true
 - Worktree: `nix develop --command run-worktree` (also long-running — run in
   background; refuses to run outside a worktree; listens on
   `/tmp/eae-dev-<name>.sock`; also starts this worktree's own Paver on
-  `/tmp/paver-server-<name>.sock`).
+  `/tmp/paver-server-<name>.sock`). **Paver needs its binary built once per
+  worktree** — `paver/paver` is gitignored, and `worktree-setup` only links
+  the submodule, it never builds it. Check first (`ls paver/paver`); only
+  build if it's missing:
+  ```sh
+  nix develop ../.. --command make -C paver build
+  ```
+  (run from the worktree root; ignore a trailing `envsubst: command not
+  found` error — that's the unrelated `paver.service` templating step, the
+  binary is already built by then). Skip this entirely if `paver/paver`
+  already exists — no need to rebuild on every run.
 
 ```sh
 ls /tmp/eae-dev-*.sock /tmp/paver-server-*.sock 2>&1   # confirms which worktree dev-servers (and their Pavers) are up
@@ -118,6 +128,7 @@ locate a link element, clicked it, and confirmed the resulting page.
 | `/tmp/paver-server.sock` missing | `nix develop --command run` (background) in the **main checkout** |
 | `/tmp/eae-dev-<name>.sock` or `/tmp/paver-server-<name>.sock` missing | `nix develop --command run-worktree` (background) in that worktree — starts both |
 | Subdomain 404 with "no dev-server running for worktree" | that worktree's `run-worktree` isn't up yet |
+| Paver-backed action fails immediately ("Paver socket connection failed"), even though the log said "Paver started with PID: ..." | `paver/paver` binary doesn't exist in this worktree (gitignored, never built by `worktree-setup`) — build it once: `nix develop ../.. --command make -C paver build`, then restart `run-worktree` |
 | Links doubled (`/tool/tool/...`) | see `window.BASE` gotcha above |
 
 ## Database access
