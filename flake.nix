@@ -847,6 +847,67 @@ EOF
           fi
         '';
 
+        jira-figma = pkgs.writeShellScriptBin "jira-figma" ''
+          set -eu
+
+          KEY="''${1:?Usage: jira-figma <TICKET-KEY>}"
+          KEY_UPPER=$(printf '%s' "$KEY" | tr '[:lower:]' '[:upper:]')
+
+          : "''${JIRA_API_TOKEN:=$(${pkgs.pass}/bin/pass show eae.atlassian.com/jira-token)}"
+          : "''${JIRA_LOGIN_EMAIL:=$(${pkgs.pass}/bin/pass show eae.atlassian.com/login-email)}"
+          : "''${FIGMA_API_TOKEN:=$(${pkgs.pass}/bin/pass show figma.com/eae@macario.fastmail.com/token)}"
+
+          LINKS=$(${pkgs.curl}/bin/curl -s -u "$JIRA_LOGIN_EMAIL:$JIRA_API_TOKEN" \
+            "https://gfw.atlassian.net/rest/api/3/issue/$KEY_UPPER/remotelink" \
+            | ${pkgs.jq}/bin/jq -r '.[] | .object.url' \
+            | grep -i 'figma\.com' || true)
+
+          if [ -z "$LINKS" ]; then
+            echo "No Figma links found on $KEY_UPPER."
+            exit 0
+          fi
+
+          echo "Figma links on $KEY_UPPER:"
+          printf '%s\n' "$LINKS"
+          echo ""
+
+          DEST="$PWD/jira-attachments/$KEY_UPPER/figma"
+          mkdir -p "$DEST"
+
+          printf '%s\n' "$LINKS" | sort -u | while IFS= read -r url; do
+            FILE_KEY=$(printf '%s' "$url" | ${pkgs.gnused}/bin/sed -nE 's#.*figma\.com/(file|design)/([^/?]+).*#\2#p')
+            NODE_ID_DASH=$(printf '%s' "$url" | ${pkgs.gnused}/bin/sed -nE 's/.*[?&]node-id=([^&]+).*/\1/p')
+
+            if [ -z "$FILE_KEY" ] || [ -z "$NODE_ID_DASH" ]; then
+              echo "Skipping unparseable Figma URL: $url"
+              continue
+            fi
+
+            NODE_ID=$(printf '%s' "$NODE_ID_DASH" | ${pkgs.gnused}/bin/sed -E 's/-/:/')
+            SLUG=$(printf '%s' "$NODE_ID" | tr ':' '-')
+
+            echo "Fetching node $NODE_ID from file $FILE_KEY ..."
+
+            ${pkgs.curl}/bin/curl -s -H "X-Figma-Token: $FIGMA_API_TOKEN" \
+              "https://api.figma.com/v1/files/$FILE_KEY/nodes?ids=$NODE_ID" \
+              -o "$DEST/$SLUG.json"
+
+            IMAGE_URL=$(${pkgs.curl}/bin/curl -s -H "X-Figma-Token: $FIGMA_API_TOKEN" \
+              "https://api.figma.com/v1/images/$FILE_KEY?ids=$NODE_ID&format=png&scale=2" \
+              | ${pkgs.jq}/bin/jq -r --arg id "$NODE_ID" '.images[$id] // empty')
+
+            if [ -n "$IMAGE_URL" ]; then
+              ${pkgs.curl}/bin/curl -s -L "$IMAGE_URL" -o "$DEST/$SLUG.png"
+            else
+              echo "No rendered image returned for node $NODE_ID (check token scope/permissions)."
+            fi
+          done
+
+          echo ""
+          echo "Saved Figma assets:"
+          find "$DEST" -type f
+        '';
+
         jira-work = pkgs.writeShellScriptBin "jira-work" ''
           set -eu
 
@@ -985,6 +1046,7 @@ $EXTRA_FIELDS"
             workmux.packages.${system}.default
             jira-list
             jira-view
+            jira-figma
             jira-work
             stop
             database
@@ -1048,6 +1110,7 @@ $EXTRA_FIELDS"
             echo "  workmux add <n> - Create a worktree + tmux window for parallel agents"
             echo "  jira-list       - List EAE tickets assigned to you"
             echo "  jira-view <KEY> - View a ticket and download its attachments to jira-attachments/<KEY>"
+            echo "  jira-figma <KEY> - Download Figma design renders/metadata linked on a ticket"
             echo "  jira-work <KEY> - Pull a Jira ticket and hand it to workmux as an agent prompt"
             
             # Launch zsh if not already in the Nix zsh environment and in interactive mode

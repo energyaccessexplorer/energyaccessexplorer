@@ -156,6 +156,12 @@ Look up tickets (project EAE, https://gfw.atlassian.net) from the terminal:
 - `jira-work <TICKET-KEY>` — pulls the ticket and hands it to
   `workmux add <lowercased-key> --prompt "..."` to start a worktree + agent
   pane already briefed on it.
+- `jira-figma <TICKET-KEY>` — downloads any Figma designs linked on the
+  ticket to `jira-attachments/<TICKET-KEY>/figma/` (gitignored): a rendered
+  PNG plus the raw node JSON (frame/text layer structure) for each linked
+  node. Figma links live in Jira's separate "remote links" API, not the
+  description or attachments `jira-view` covers, so `jira-view` alone won't
+  show them.
 
 Ticket keys look like `EAE-360`; case doesn't matter. Run these the same way
 as other flake commands — single-shot `nix develop --command jira-list`, not
@@ -168,6 +174,14 @@ the wrappers fall back to `pass show eae.atlassian.com/jira-token` / `pass
 show eae.atlassian.com/login-email` for a human in their own terminal. The
 token must be a **classic** API token — the "with scopes" variant fails
 Basic Auth against `gfw.atlassian.net/rest/api/*` with a generic 401.
+
+`jira-figma` additionally needs `FIGMA_API_TOKEN`, which comes from the
+environment if already set (same pattern as `JIRA_API_TOKEN` above);
+otherwise it falls back to `pass show
+figma.com/eae@macario.fastmail.com/token` for a human in their own
+terminal. It's a personal access token generated at Figma → Settings →
+Security → Personal access tokens (`File content: Read-only` scope is
+enough).
 
 # Backfill translations
 
