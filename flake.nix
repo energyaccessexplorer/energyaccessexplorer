@@ -617,14 +617,7 @@ EOF
           HANDLE="''${WM_HANDLE:-}"
 
           SUBMODULES="tool admin website database paver departer offroad"
-
-          # Every submodule tracks `trunk` except offroad, which tracks `master`.
-          default_branch() {
-            case "$1" in
-              offroad) echo master ;;
-              *) echo trunk ;;
-            esac
-          }
+          BASE_BRANCH="main"
 
           if [ -z "$HANDLE" ]; then
             echo "[worktree-teardown] WM_HANDLE not set, skipping submodule merge/cleanup."
@@ -634,30 +627,26 @@ EOF
           STATE_DIR=$(mktemp -d)
           trap 'rm -rf "$STATE_DIR"' EXIT
 
-          # Phase 1: classify each submodule (read-only, aborts before any changes).
+          # Phase 1: classify each submodule (best-effort — never blocks removal).
+          # Only tries to auto-squash-merge a genuinely open+mergeable PR; everything
+          # else (no PR, closed PR, merged PR, GitHub lookup failure) just skips to
+          # Phase 2, where `git branch -d` (not -D) is the actual safety net: it
+          # refuses to delete a branch with commits unmerged anywhere reachable.
           for sub in $SUBMODULES; do
             if ! git -C "$MAIN/$sub" show-ref --verify --quiet "refs/heads/$HANDLE"; then
               echo "skip" > "$STATE_DIR/$sub"
               continue
             fi
 
-            base=$(default_branch "$sub")
             repo="energyaccessexplorer/$sub"
-
-            pr_json=$(gh pr list --repo "$repo" --head "$HANDLE" --base "$base" --state all --json number,state,mergeable --limit 1)
-            pr_count=$(echo "$pr_json" | jq 'length')
+            pr_json=$(gh pr list --repo "$repo" --head "$HANDLE" --base "$BASE_BRANCH" --state open --json number,mergeable --limit 1 2>/dev/null || echo '[]')
+            pr_count=$(echo "$pr_json" | jq 'length' 2>/dev/null || echo 0)
 
             if [ "$pr_count" -eq 0 ]; then
-              if git -C "$MAIN/$sub" merge-base --is-ancestor "$HANDLE" "origin/$base"; then
-                echo "skip" > "$STATE_DIR/$sub"
-              else
-                echo "[worktree-teardown] ABORT: $sub has unmerged commits on '$HANDLE' but no PR was ever opened." >&2
-                exit 1
-              fi
+              echo "skip" > "$STATE_DIR/$sub"
               continue
             fi
 
-            pr_state=$(echo "$pr_json" | jq -r '.[0].state')
             pr_number=$(echo "$pr_json" | jq -r '.[0].number')
             pr_mergeable=$(echo "$pr_json" | jq -r '.[0].mergeable')
 
@@ -665,75 +654,46 @@ EOF
             tries=0
             while [ "$pr_mergeable" = "UNKNOWN" ] && [ "$tries" -lt 5 ]; do
               sleep 2
-              pr_mergeable=$(gh pr view "$pr_number" --repo "$repo" --json mergeable -q .mergeable)
+              pr_mergeable=$(gh pr view "$pr_number" --repo "$repo" --json mergeable -q .mergeable 2>/dev/null || echo UNKNOWN)
               tries=$((tries + 1))
             done
 
-            case "$pr_state" in
-              MERGED)
-                echo "already-merged" > "$STATE_DIR/$sub"
-                ;;
-              OPEN)
-                if [ "$pr_mergeable" = "UNKNOWN" ]; then
-                  echo "[worktree-teardown] ABORT: $sub PR #$pr_number for '$HANDLE': GitHub hasn't determined mergeability yet, try teardown again shortly." >&2
-                  exit 1
-                fi
-                if [ "$pr_mergeable" != "MERGEABLE" ]; then
-                  echo "[worktree-teardown] ABORT: $sub PR #$pr_number for '$HANDLE' is not cleanly mergeable (mergeable=$pr_mergeable)." >&2
-                  exit 1
-                fi
-                echo "to-merge $pr_number" > "$STATE_DIR/$sub"
-                ;;
-              *)
-                echo "[worktree-teardown] ABORT: $sub PR #$pr_number for '$HANDLE' is $pr_state, not open or merged." >&2
-                exit 1
-                ;;
-            esac
+            if [ "$pr_mergeable" = "MERGEABLE" ]; then
+              echo "to-merge $pr_number" > "$STATE_DIR/$sub"
+            else
+              echo "skip" > "$STATE_DIR/$sub"
+            fi
           done
 
-          # Phase 2: execute, now that every submodule is known-safe.
+          # Phase 2: execute.
           for sub in $SUBMODULES; do
             state=$(cat "$STATE_DIR/$sub")
-            base=$(default_branch "$sub")
+            base="$BASE_BRANCH"
             repo="energyaccessexplorer/$sub"
 
             case "$state" in
               to-merge*)
                 pr_number=$(echo "$state" | cut -d' ' -f2)
-                if ! gh pr merge "$pr_number" --repo "$repo" --squash --delete-branch=false; then
-                  echo "[worktree-teardown] ABORT: failed to squash-merge $sub PR #$pr_number for '$HANDLE'." >&2
-                  exit 1
+                if gh pr merge "$pr_number" --repo "$repo" --squash --delete-branch=false; then
+                  echo "[worktree-teardown] Squash-merged $sub PR #$pr_number"
+                  git -C "$MAIN/$sub" fetch origin
+                  git -C "$MAIN/$sub" checkout "$base"
+                  git -C "$MAIN/$sub" pull --ff-only origin "$base"
+                else
+                  echo "[worktree-teardown] Could not squash-merge $sub PR #$pr_number, leaving branch '$HANDLE' in place." >&2
                 fi
-                echo "[worktree-teardown] Squash-merged $sub PR #$pr_number"
-                ;;
-            esac
-
-            case "$state" in
-              to-merge*|already-merged)
-                git -C "$MAIN/$sub" fetch origin
-                git -C "$MAIN/$sub" checkout "$base"
-                git -C "$MAIN/$sub" pull --ff-only origin "$base"
                 ;;
             esac
 
             git -C "$MAIN/$sub" worktree remove --force "$WT/$sub" 2>/dev/null || true
 
-            case "$state" in
-              to-merge*|already-merged)
-                if git -C "$MAIN/$sub" branch -D "$HANDLE" 2>/dev/null; then
-                  echo "[worktree-teardown] Deleted merged branch '$HANDLE' in $sub"
-                fi
-                ;;
-              skip)
-                if git -C "$MAIN/$sub" show-ref --verify --quiet "refs/heads/$HANDLE"; then
-                  if git -C "$MAIN/$sub" branch -d "$HANDLE" 2>/dev/null; then
-                    echo "[worktree-teardown] Deleted unchanged branch '$HANDLE' in $sub"
-                  else
-                    echo "[worktree-teardown] Keeping branch '$HANDLE' in $sub (has commits not on its base branch)"
-                  fi
-                fi
-                ;;
-            esac
+            if git -C "$MAIN/$sub" show-ref --verify --quiet "refs/heads/$HANDLE"; then
+              if git -C "$MAIN/$sub" branch -d "$HANDLE" 2>/dev/null; then
+                echo "[worktree-teardown] Deleted merged branch '$HANDLE' in $sub"
+              else
+                echo "[worktree-teardown] Keeping branch '$HANDLE' in $sub (has commits not merged anywhere)"
+              fi
+            fi
           done
 
           # Phase 3: bump submodule pointers in the superproject and push.
