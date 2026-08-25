@@ -26,6 +26,16 @@ is exactly what "psql/bmake not found, binary exists in the nix store but
 isn't on PATH" means — not a missing install, just a fresh shell). Always
 use the single-shot form: `nix develop --command <cmd> [args...]`.
 
+**Sandboxed agent runtimes (e.g. Claude Code's sandbox) may already have the
+whole devShell on `PATH`** — `run`, `psql`, `bmake`, `database`, `jira-*`,
+etc. — injected outside of `nix develop`, and `nix develop` itself can fail
+there (e.g. `error: creating directory '~/.cache/nix': Operation not
+permitted`). If a bare command (`jira-list`, `psql -h ...`, `run`) works
+without `nix develop --command`, just use it directly — don't burn calls
+retrying `nix develop` variants. Check with `which <cmd>` first if unsure;
+fall back to `nix develop --command <cmd>` only if the bare command isn't
+found.
+
 **Shared services** (Postgres, PostgREST, Departer) run only in the **main
 checkout**, on fixed `/tmp/*.sock` unix sockets, and are used by every
 worktree. Paver is the exception — each worktree runs its own dedicated
@@ -163,9 +173,11 @@ Look up tickets (project EAE, https://gfw.atlassian.net) from the terminal:
   description or attachments `jira-view` covers, so `jira-view` alone won't
   show them.
 
-Ticket keys look like `EAE-360`; case doesn't matter. Run these the same way
-as other flake commands — single-shot `nix develop --command jira-list`, not
-a separate `nix develop` call first (see the shell-state note above).
+Ticket keys look like `EAE-360`; case doesn't matter. These are flake
+commands — same rules as above: try the bare command first (`jira-list`),
+it's very likely already on `PATH` in a sandboxed runtime; fall back to a
+single-shot `nix develop --command jira-list` (never a separate `nix
+develop` call first) only if it isn't found.
 
 `JIRA_API_TOKEN` and `JIRA_LOGIN_EMAIL` come from the environment if already
 set (the sandbox runtime injects these, along with `JIRA_CONFIG_FILE` since
