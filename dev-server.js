@@ -361,6 +361,7 @@ const toolWatcher = chokidar.watch([
   ignoreInitial: true,
   usePolling: false,
   cwd: __dirname,
+  ignored: (watchedPath) => watchedPath.endsWith('translations.js.tmp'),
   awaitWriteFinish: {
     stabilityThreshold: 300,
     pollInterval: 100
@@ -397,7 +398,7 @@ const adminWatcher = chokidar.watch([
   ignoreInitial: true,
   usePolling: false,
   cwd: __dirname,
-  ignored: ['**/config-extras.js'], // Ignore build-generated file to prevent infinite loop
+  ignored: (watchedPath) => watchedPath.endsWith('config-extras.js'),
   awaitWriteFinish: {
     stabilityThreshold: 300,
     pollInterval: 100
