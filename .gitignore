@@ -16,3 +16,7 @@ worktrees/
 __pycache__
 .backfill-translations-cache.json
 .nix-cache
+
+# PPT export tooling (local, not for commit)
+/ppt-exports
+/tools/libreoffice-headless/result

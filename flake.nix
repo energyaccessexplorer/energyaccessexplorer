@@ -535,6 +535,17 @@
           echo "Done. Local database loaded with production data."
         '';
 
+        # libreoffice-bin's stock .app crashes headless on Darwin (its
+        # NSApplicationLoad-calling spellchecker aborts without a
+        # WindowServer session) -- tools/libreoffice-headless patches that.
+        # On Linux the from-source `libreoffice` package already exposes a
+        # working headless `bin/soffice`.
+        soffice = pkgs.writeShellScriptBin "soffice" (
+          if pkgs.stdenv.isDarwin
+          then ''exec ${pkgs.callPackage ./tools/libreoffice-headless { }}/bin/soffice "$@"''
+          else ''exec ${pkgs.libreoffice}/bin/soffice "$@"''
+        );
+
         worktree-setup = pkgs.writeShellScriptBin "worktree-setup" ''
           # workmux post_create hook: via `nix run` (not `nix develop --command`, which
           # would npm-install before node_modules is COW-copied). Env: WM_HANDLE, WM_WORKTREE_PATH, WM_PROJECT_ROOT
@@ -1012,6 +1023,7 @@ $EXTRA_FIELDS"
             database
             prod-database
             prod-pull
+            soffice
           ];
 
           shellHook = ''
