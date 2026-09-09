@@ -1,0 +1,45 @@
+# Authentication.
+#
+# The dev-server mocks the production auth service locally: it rewrites
+# https://noop.nu/auth to http://<host>/auth when serving the login page
+# (dev-server.js:539-545), and /auth/login looks the email up in the local DB
+# and issues a JWT *ignoring the password entirely* (dev-server.js:587-613).
+# Any password therefore works; the email must exist in the local users table.
+#
+# The login form is built in JS (website/dist/lib/login.js) and has no <label>
+# elements — the inputs carry only placeholder="email" / placeholder="password".
+# The core verb `I fill the "{label}" field with "{value}"` resolves through
+# `find label`, which matches real <label> elements only, so it cannot reach
+# them. The credentials are typed through `find placeholder` instead: still a
+# real click-and-type against the real form, one rung down the ladder.
+
+Composite: the user is logged in
+  When I open the page "login/"
+  And the login form is filled in for "eae@macario.fastmail.com"
+  And the login form is submitted
+  And the authentication token is stored
+
+step: the login form is filled in for "{email}"
+  ```bash
+  agent-browser find placeholder "email" fill "{email}" > /dev/null
+  agent-browser find placeholder "password" fill "any-password-works-in-dev" > /dev/null
+  echo '{"filled": true}'
+  ```
+
+# The site header carries a "Login" link as well as the form's "Login" submit
+# button, and `I click "{name}"` matches on text alone — it hits the nav link
+# and bounces back to /login/. Qualified by role instead.
+step: the login form is submitted
+  ```bash
+  agent-browser find role button click --name Login > /dev/null
+  echo '{"submitted": true}'
+  ```
+
+# A successful login redirects to /tool/s/, so the token is checked with a
+# single `wait --fn` (retries inside one agent-browser call) rather than an
+# in-page eval that might straddle the navigation.
+step: the authentication token is stored
+  ```bash
+  agent-browser wait --fn "!!localStorage.getItem('token')" --timeout 20000 > /dev/null
+  echo '{"logged_in": true}'
+  ```

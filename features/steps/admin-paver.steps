@@ -1,0 +1,108 @@
+# Admin paver flow: re-pave a raster dataset and verify the 3-band output.
+#
+# Exercises the EAE-500 paver change end-to-end through the real admin UI, one
+# UI action per step: login -> datasets list -> filter -> open the dataset
+# editor -> click the Paver (gem) button -> the "Crop Raster" modal opens ->
+# click "Pave it!" -> poll the job to DONE -> check the uploaded GeoTIFF.
+#
+# The job is verified with gdalinfo (ground truth), not by trusting the admin's
+# own success message. The dataset is re-paved into a fresh S3 object each run,
+# so re-running is additive.
+#
+# Execution constraints (verified in this sandbox): the harness runs each leaf
+# as one shell command with a 30s cap, and a single `agent-browser eval` dies
+# after ~4.5-5s — so no leaf polls in-page; everything waits through short
+# `wait --fn` calls that retry inside one process and honor --timeout.
+
+Composite: I visit the admin datasets page
+  When I open the page "admin/?model=datasets"
+  And the datasets table has loaded
+
+step: the datasets table has loaded
+  ```bash
+  agent-browser wait --fn '!!document.querySelector("input[placeholder*=\"filter\"]")' --timeout 20000 > /dev/null
+  echo '{"table": true}'
+  ```
+
+# The admin datasets list has no <label> element (placeholder-only filter),
+# so this is driven through agent-browser rather than the core `I fill` verb.
+step: I filter the datasets by "{name}"
+  ```bash
+  agent-browser find placeholder "filter: name, deployments, name_long, category_name, geography_name" fill "{name}" > /dev/null
+  sleep 2
+  echo '{"filtered": "{name}"}'
+  ```
+
+# Rows are opened with a pencil [dt-edit] icon rather than a link, so this
+# goes through agent-browser rather than the core `I click` verb.
+step: I open the "{name}" dataset for editing
+  ```bash
+  agent-browser eval "(() => { const a = document.querySelector('tbody [dt-edit]'); if (!a) throw new Error('no row for {name}'); a.click(); return true; })()" > /dev/null
+  sleep 2
+  echo '{"opened": true}'
+  ```
+
+# The Paver (gem) button only appears once the editor has finished its own
+# server_check(), so wait for it, then click in a separate instant eval.
+step: I click the Paver icon
+  ```bash
+  agent-browser wait --fn '!!document.querySelector(".bi-gem")' --timeout 20000 > /dev/null
+  agent-browser eval "document.querySelector('.bi-gem').closest('button').click()" > /dev/null
+  echo '{"clicked": "paver"}'
+  ```
+
+# The dataset's type ("raster") picks the "Crop Raster" template automatically,
+# so no separate routine-selection step exists in the real UI.
+step: the "{title}" modal should be open
+  ```bash
+  agent-browser wait --fn '!![...document.querySelectorAll("dialog")].find(d => d.innerText.includes("{title}"))' --timeout 15000 > /dev/null
+  echo '{"modal": "{title}"}'
+  ```
+
+step: I click "Pave it!"
+  ```js
+  (() => {
+    const b = [...document.querySelectorAll('button')].find(x => /Pave it/i.test(x.textContent));
+    if (!b) throw new Error('no "Pave it!" button on screen');
+    b.click();
+    return { "clicked": "Pave it!" };
+  })()
+  ```
+
+# Poll the modal for a DONE marker. The crop job on the test dataset takes a
+# couple of seconds; each probe is a short wait --fn (budgeted well under the
+# leaf's 30s cap), never a single long in-page eval.
+step: the paver job should finish
+  ```bash
+  for i in $(seq 1 12); do
+    if agent-browser wait --fn '[...document.querySelectorAll("dialog")].some(d => d.innerText.includes("Crop Raster") && d.innerText.includes("DONE"))' --timeout 2000 > /dev/null 2>&1; then
+      echo '{"done": true}'
+      exit 0
+    fi
+  done
+
+  echo 'paver job did not reach DONE within the budget' >&2
+  exit 1
+  ```
+
+# Verify with gdalinfo against the endpoint the job wrote back to the dataset.
+# Writes a one-line verdict banner so the following Then can read it as text.
+step: I check the resulting raster for 3 Float32 bands
+  ```bash
+  EP=$(psql -h /tmp/eae-postgres -U maca -d eae -t -A -c "SELECT processed_files->0->>'endpoint' FROM datasets WHERE name='eae500-test-tomato' AND processed_files IS NOT NULL AND jsonb_array_length(processed_files) > 0 ORDER BY updated DESC NULLS LAST LIMIT 1;")
+
+  INFO=$(gdalinfo "/vsicurl/$EP" 2>&1)
+  BANDS=$(printf '%s\n' "$INFO" | grep -c '^Band ')
+  FLOAT=$(printf '%s\n' "$INFO" | grep -c 'Type=Float32')
+  NODATA=$(printf '%s\n' "$INFO" | grep -c 'NoData Value=-32767')
+
+  if [ "$BANDS" = "3" ] && [ "$FLOAT" = "3" ] && [ "$NODATA" = "3" ]; then
+    V="OK"
+  else
+    V="MISMATCH (bands=$BANDS float=$FLOAT nodata=$NODATA)"
+  fi
+
+  agent-browser eval "(() => { let el = document.getElementById('qa-verdict'); if (!el) { el = document.createElement('div'); el.id = 'qa-verdict'; el.style.cssText = 'position:fixed;z-index:99999;top:0;left:0;background:#ffe;color:#000;padding:6px;font:13px monospace'; document.body.append(el); } el.textContent = 'geotiff-3band: $V'; })()" > /dev/null
+
+  echo "{\"checked\": true, \"verdict\": \"$V\"}"
+  ```

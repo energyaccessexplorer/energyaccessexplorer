@@ -1,0 +1,435 @@
+# Vocabulary for the Energy Access Explorer analysis screen.
+#
+# Covers the behaviours touched by the EAE-500 fix:
+#   - which raster band a dataset aggregates from   (tool/src/analysis.js)
+#   - which pixels the Data-tab cards count          (tool/src/right-panel.js)
+#   - which pixels the summary counts                (tool/src/right-panel.js)
+#   - the CSV export value path                      (tool/src/export.js -> area-analysis.js)
+#   - multi-band loading and legacy fallback         (tool/src/parse.js)
+#
+# The numeric comparisons have no UI path — the tool renders a rounded total,
+# never the operands — so they are `step:` leaves (ladder rung 4) that compute
+# in-page and publish a one-line verdict into a fixed banner. The Then that
+# follows reads that banner as ordinary visible text.
+#
+# Execution constraints this vocabulary is written against (all verified in
+# this sandbox):
+#   - the harness runs every leaf as ONE shell command with a 30s cap;
+#   - `agent-browser eval` dies after ~4.5-5s ("CDP response channel closed"),
+#     so no leaf may keep a single in-page eval running longer than ~4s — all
+#     waiting happens in bash, between short evals, or in `wait --fn`, which
+#     retries inside one process and honors --timeout;
+#   - `agent-browser find ... click` is single-shot (no locator retry), so
+#     elements that render late (the use-case chooser after a Loading phase)
+#     must be waited for with `wait --text`/`wait --fn` before clicking.
+
+# ---------------------------------------------------------------- setup ----
+
+step: the QA helpers are installed
+  ```js
+  (() => {
+    window.QA = {
+      "verdict": function(label, ok, detail) {
+        let el = document.getElementById('qa-verdict');
+
+        if (!el) {
+          el = document.createElement('div');
+          el.id = 'qa-verdict';
+          el.style.cssText = 'position:fixed;z-index:99999;top:0;left:0;right:0;background:#ffe;color:#000;font:13px monospace;padding:6px;border-bottom:2px solid #333';
+          document.body.append(el);
+        }
+
+        el.textContent = label + ': ' + (ok ? 'OK' : 'MISMATCH') + (detail ? ' — ' + detail : '');
+        return el.textContent;
+      },
+
+      // The priority raster the analysis screen is showing.
+      "priority": function() {
+        return MAPBOX.getSource('output-source').raster;
+      },
+
+      "dataset": function(name) {
+        const d = STATE.datasets.find(x => x.name === name);
+        if (!d) throw new Error('no dataset named "' + name + '" is loaded');
+        return d;
+      },
+
+      // Mirrors tool/src/analysis.js aggregation_band().
+      "band": function(d) {
+        const agg = d.category.analysis?.aggregation ?? 'AVG';
+        if (d.csv?.key != null) return d.raster.data;
+        if (agg === 'SUM') return d.raster.sum ?? d.raster.data;
+        return d.raster.average ?? d.raster.data;
+      },
+
+      // The total a card displays, read back out of the rendered text.
+      "card_total": function(name) {
+        const re = new RegExp('The total ' + name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' in this area is ([0-9,.]+)');
+        const m = document.body.innerText.match(re);
+        if (!m) throw new Error('no card found for "' + name + '"');
+        return parseFloat(m[1].replace(/,/g, ''));
+      },
+
+      "count": function(pred) {
+        const r = QA.priority();
+        let n = 0;
+        for (let i = 0; i < r.length; i++) if (pred(r[i])) n++;
+        return n;
+      },
+
+      // The CSV the export actually produced (captured from its blob sink),
+      // parsed with the same d3 parser the tool uses for its own CSV files.
+      "csv_parse": function(text) {
+        if (!text) throw new Error('no CSV captured - run the export step first');
+        const rows = d3.csvParse(text);
+        if (!rows.length) throw new Error('captured CSV has no data rows');
+        return rows;
+      },
+    };
+
+    ({ "installed": true })
+  })()
+  ```
+
+# A raster is fully parsed only once parse.js has assigned `.sum` (an array
+# for multi-band, null for legacy single-band); before that `.raster` is an
+# empty object with `.data` undefined. Layers turn on and parse progressively,
+# so readiness is confirmed twice, ~1s apart — each check is a short wait --fn,
+# never a long in-page eval.
+step: the analysis has finished loading
+  ```bash
+  P='(() => { const overlay = document.getElementById("app-loading"); if (overlay && overlay.offsetParent !== null) return false; if (!window.STATE?.datasets?.length) return false; if (!window.MAPBOX?.getSource?.("output-source")?.raster) return false; return STATE.datasets.filter(d => d.on && d.datatype === "raster").every(d => d.raster?.data && d.raster.sum !== undefined); })()'
+
+  agent-browser wait --fn "$P" --timeout 15000 > /dev/null
+  sleep 1
+  agent-browser wait --fn "$P" --timeout 5000 > /dev/null
+  echo '{"datasets": true}'
+  ```
+
+# "Data" appears in "Active Data Layers" and "View or Download data" as well as
+# on the tab, and `I click "{name}"` matches text alone, so it lands on the
+# wrong element. Qualified by role. Sync in-page eval: instant.
+step: the analysis results panel is shown
+  ```js
+  (() => {
+    const p = document.getElementById('right-panel');
+
+    if (!p || getComputedStyle(p).display === 'none') {
+      const b = [...document.querySelectorAll('button')].find(x => /Show Analysis Results/i.test(x.textContent));
+      if (!b) throw new Error('no way to open the analysis results panel');
+      b.click();
+    }
+
+    return { "shown": true };
+  })()
+  ```
+
+# Tabs render the moment the results panel is shown; the click is single-shot
+# but retried cheaply in case the panel re-renders between steps.
+step: the Data tab is selected
+  ```bash
+  for i in $(seq 1 10); do
+    if agent-browser find role tab click --name "Data" > /dev/null 2>&1; then break; fi
+    sleep 0.5
+  done
+  echo '{"tab": "Data"}'
+  ```
+
+step: the Prioritization tab is selected
+  ```bash
+  for i in $(seq 1 10); do
+    if agent-browser find role tab click --name "Prioritization" > /dev/null 2>&1; then break; fi
+    sleep 0.5
+  done
+  echo '{"tab": "Prioritization"}'
+  ```
+
+# The summary extent line and the high-priority table both live on the
+# Prioritization tab, not the Data tab. These are pure presence checks: a
+# single `wait --fn` that retries inside one agent-browser call.
+step: the analysis summary has rendered
+  ```bash
+  agent-browser wait --fn '/areas spanning [0-9,]+ km/.test(document.body.innerText)' --timeout 25000 > /dev/null
+  echo '{"summary": true}'
+  ```
+
+step: the high-priority data table is opened
+  ```bash
+  for i in $(seq 1 10); do
+    if agent-browser find text "View or Download data" click > /dev/null 2>&1; then break; fi
+    sleep 0.5
+  done
+  echo '{"opened": true}'
+  ```
+
+step: the high-priority table has rendered
+  ```bash
+  agent-browser wait --fn '/Showing [0-9]+-[0-9]+ of [0-9,]+/.test(document.body.innerText)' --timeout 25000 > /dev/null
+  echo '{"table": true}'
+  ```
+
+step: the data cards have rendered
+  ```bash
+  agent-browser wait --fn '/The total .* in this area is/.test(document.body.innerText)' --timeout 25000 > /dev/null
+  echo '{"cards": true}'
+  ```
+
+Composite: I open the tool at "{path}"
+  When I open the page "{path}"
+
+# The harness has no Background support (anything before the first Scenario is
+# dropped), so every scenario spells its own setup out: log in, open the tool,
+# pick the country from the list and pick the use case. Written as steps rather
+# than hidden behind one named composite so the scenario reads as instructions.
+
+# The country list renders at page load, but the click must still land on the
+# right element — wait for the text, then one single-shot click.
+step: I select the country "{name}"
+  ```bash
+  agent-browser wait --text "{name}" --timeout 20000 > /dev/null
+  agent-browser find text "{name}" click > /dev/null
+  echo '{"country": "{name}"}'
+  ```
+
+# Clicking a country shows a "Loading..." phase, then the use-case chooser —
+# `find text click` is single-shot, so the chooser text must be waited for
+# first. The click navigates to /tool/a/?id=..., where the data catalog
+# renders in waves; wait for the floor before handing over to the next step.
+step: the use case "{name}" is chosen
+  ```bash
+  agent-browser wait --text "{name}" --timeout 20000 > /dev/null
+  agent-browser find text "{name}" click > /dev/null
+  agent-browser wait --url "**/tool/a/**" --timeout 20000 > /dev/null
+  agent-browser wait --fn 'document.querySelectorAll("ds-controls").length > 50' --timeout 20000 > /dev/null
+  echo '{"use_case": "{name}"}'
+  ```
+
+Composite: I select the use case "{name}"
+  When the use case "{name}" is chosen
+  And the QA helpers are installed
+
+# The analysis starts with a set of default layers active; the analysis under
+# test is the three tomato layers plus the outline. The defaults are turned
+# off (the outline cannot be deactivated) after the tomato layers are added.
+# One short eval flips the switches, then a wait confirms the end state.
+step: I remove the default data layers
+  ```bash
+  agent-browser eval '(() => { const keep = new Set(["Tomato All Production", "Rainfed Tomato Production", "Tomatoes Irrigated Production"]); let n = 0; for (const d of [...STATE.datasets]) { if (d.on && d.category.name !== "outline" && !keep.has(d.name)) { d.turn(false); n++; } } return "off:" + n; })()' > /dev/null
+
+  agent-browser wait --fn '(() => { const on = STATE.datasets.filter(d => d.on && d.category.name !== "outline").map(d => d.name).sort().join("|"); return on === "Rainfed Tomato Production|Tomato All Production|Tomatoes Irrigated Production"; })()' --timeout 20000 > /dev/null
+  echo '{"removed": true}'
+  ```
+
+# ------------------------------------------------------------ behaviours ----
+
+# Layer setup: wait for the layer's catalog control (it is rendered by the
+# use-case step, but confirm), activate it through the dataset's own turn() —
+# the exact method the checkbox click handler invokes, since the checkbox is
+# buried in a collapsed branch tree — then poll for the parsed raster with
+# SHORT evals. The ready state typically arrives within ~1-2s.
+step: I add the "{name}" data layer
+  ```bash
+  agent-browser wait --fn '!![...document.querySelectorAll("ds-controls")].find(c => { const n = c.querySelector("span[bind=name]"); return n && n.textContent.trim() === "{name}"; })' --timeout 15000 > /dev/null
+
+  agent-browser eval '(() => { const c = [...document.querySelectorAll("ds-controls")].find(c => { const n = c.querySelector("span[bind=name]"); return n && n.textContent.trim() === "{name}"; }); if (!c.ds.on) c.ds.turn(true); return "on"; })()' > /dev/null
+
+  for i in $(seq 1 20); do
+    R=$(agent-browser eval '(() => { const c = [...document.querySelectorAll("ds-controls")].find(c => { const n = c.querySelector("span[bind=name]"); return n && n.textContent.trim() === "{name}"; }); return (c && c.ds.on && c.ds.raster && c.ds.raster.data) ? "ready" : "no"; })()' 2>/dev/null | tr -d '"')
+    if [ "$R" = "ready" ]; then echo '{"layer": "{name}", "active": true}'; exit 0; fi
+    sleep 0.5
+  done
+
+  echo 'layer "{name}" did not become active within the budget' >&2
+  exit 1
+  ```
+
+Composite: I open "Analysis Results" and switch to the "Data" tab
+  When the analysis results panel is shown
+  And the analysis has finished loading
+  And the QA helpers are installed
+  And the Data tab is selected
+  And the data cards have rendered
+
+Composite: I see a "{name}" card reporting a total of "{total}" tons
+  When the "{name}" card total is compared with "{total}"
+  Then I should see "card-total: OK"
+
+step: the "{name}" card total is compared with "{total}"
+  ```js
+  (() => {
+    const shown = QA.card_total("{name}");
+    const expected = parseInt("{total}".replace(/,/g, ''), 10);
+    QA.verdict('card-total', shown === expected, '"{name}" card shows ' + shown + ' tons, expected ' + expected);
+  })()
+  ```
+
+Composite: I switch to the "Prioritization" tab
+  When the analysis results panel is shown
+  And the analysis has finished loading
+  And the QA helpers are installed
+  And the Prioritization tab is selected
+  And the analysis summary has rendered
+
+step: the summary extent is compared with "{extent}"
+  ```js
+  (() => {
+    const expected = parseInt("{extent}".replace(/,/g, ''), 10);
+    const m = document.body.innerText.match(/areas spanning ([0-9,]+) km/);
+    if (!m) throw new Error('no summary extent line on screen');
+    const shown = parseInt(m[1].replace(/,/g, ''), 10);
+    QA.verdict('summary-extent', shown === expected, 'summary ' + shown + ' km2, expected ' + expected);
+  })()
+  ```
+
+step: the table size is compared with "{count}"
+  ```js
+  (() => {
+    const expected = parseInt("{count}".replace(/,/g, ''), 10);
+    const m = document.body.innerText.match(/Showing [0-9]+-[0-9]+ of ([0-9,]+)/);
+    if (!m) throw new Error('no "Showing x-y of N" line - is the data table open?');
+    const shown = parseInt(m[1].replace(/,/g, ''), 10);
+    QA.verdict('table-rows', shown === expected, 'table ' + shown + ' rows, expected ' + expected);
+  })()
+  ```
+
+# Drives the real export instead of re-deriving its rule: pressing the export
+# modal's "Download all (.csv)" button runs tool/src/export.js
+# download_high_priority_areas() -> build_csv_rows() -> fake_blob_download(),
+# and the CSV it hands the blob sink is captured from there. The download
+# anchor click is swallowed -- the content already exists by that point, and
+# the sandbox blocks downloads anyway. Requires the high-priority export modal
+# opened by "View or Download data".
+step: I export the high-priority areas CSV
+  ```bash
+  agent-browser eval --stdin > /dev/null <<'EOF'
+  (() => {
+    if (!window.QA.csv_capture) {
+      const create = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = function(blob) {
+        if (blob && /csv/i.test(blob.type || "")) blob.text().then(t => { window.QA.csv_text = t; });
+        return create(blob);
+      };
+      const click = HTMLElement.prototype.click;
+      HTMLElement.prototype.click = function() {
+        if (this.download) return;
+        return click.call(this);
+      };
+      window.QA.csv_capture = true;
+    }
+    if (!document.getElementById("high-priority-areas-list-all")) {
+      const opener = document.getElementById("view-all-locations")
+        || [...document.querySelectorAll("button")].find(b => /View or Download data/.test(b.textContent));
+      if (!opener) throw new Error("no View or Download data control");
+      opener.click();
+    }
+    const btn = [...document.querySelectorAll("button")].find(b => /Download all/.test(b.textContent));
+    if (!btn) throw new Error("no Download all (.csv) button after opening the high-priority table");
+    btn.click();
+    return { "clicked": true };
+  })()
+  EOF
+
+  agent-browser wait --fn '!!(window.QA && typeof window.QA.csv_text === "string" && window.QA.csv_text.length > 0)' --timeout 25000 > /dev/null \
+    || { echo 'the export did not hand a CSV to its blob sink' >&2; exit 1; }
+  echo '{"exported": true}'
+  ```
+
+step: the CSV row count is compared with "{count}"
+  ```js
+  (() => {
+    const rows = QA.csv_parse(window.QA.csv_text);
+    const expected = parseInt("{count}".replace(/,/g, ''), 10);
+    QA.verdict('csv-rows', rows.length === expected, rows.length + ' rows, expected ' + expected);
+  })()
+  ```
+
+# Headers are "<dataset name> - <unit>" (area-analysis.js dataset_header()), so
+the tomato columns are matched by name prefix rather than an exact header.
+step: I sum each of the three tomato columns across every row of the CSV
+  ```js
+  (() => {
+    const names = ['Tomato All Production', 'Tomatoes Irrigated Production', 'Rainfed Tomato Production'];
+    const rows = QA.csv_parse(window.QA.csv_text);
+    const headers = Object.keys(rows[0] || {});
+    const column = (n) => {
+      const h = headers.find(h => h === n || h.indexOf(n + ' - ') === 0 || h.indexOf(n + ' (') === 0);
+      if (!h) throw new Error('no CSV column for "' + n + '"; headers: ' + headers.join(', '));
+      return h;
+    };
+    window.QA.csv_sums = names.map(column).map(c => rows.reduce((a, r) => a + (parseFloat(r[c]) || 0), 0));
+    return { "summed": true };
+  })()
+  ```
+
+step: the CSV sums are compared with "{a}" / "{b}" / "{c}"
+  ```js
+  (() => {
+    const expected = ["{a}", "{b}", "{c}"].map(s => parseFloat(s.replace(/,/g, '')));
+    const got = window.QA.csv_sums;
+    const ok = expected.every((e, i) => Math.abs(got[i] - e) < 0.01);
+    QA.verdict('csv-sums', ok, 'sums ' + got.map(x => x.toFixed(2)).join(' / ') + ' tons, expected ' + expected.join(' / '));
+  })()
+  ```
+
+# ------------------------------------------------- region-level checks ----
+#
+# After the fix the whole-geography cards and the per-area cards use the SAME
+# definition — every valid pixel of the area — so a region never reports more
+# than the whole geography. The geography card reads the outline mask
+# (right-panel.js graphs()); a selected-area card reads the division raster
+# (analysis.js aggregate_layer_values() -> collect_values()).
+
+# Switching the Analysis Area (#output-variant-select) re-runs the analysis at
+# the new unit. The per-area aggregates only exist once priority() has run, so
+# the region tier's priorityData + layerData are the readiness condition.
+step: the analysis area level is set to "{level}"
+  ```bash
+  agent-browser eval '(() => { const s = document.getElementById("output-variant-select"); const o = [...s.options].find(x => x.textContent.trim() === "{level}"); if (!o) throw new Error("no analysis area named {level}"); s.value = o.value; s.dispatchEvent(new Event("change")); return o.value; })()' > /dev/null
+
+  agent-browser wait --fn '(() => { const o = document.getElementById("app-loading"); if (o && o.offsetParent !== null) return false; const d = GEOGRAPHY.divisions[STATE.variant]; return !!(d && d.priorityData && d.layerData); })()' --timeout 25000 > /dev/null
+  echo '{"level": "{level}"}'
+  ```
+
+# The whole-geography total is the sum of every valid pixel of each layer over
+# the geography outline — the same per-pixel definition a selected area's card
+# uses (collect_values over the division raster). It is independent of the
+# analysis level, unlike the high-priority-areas CSV, which only lists cells
+# inside the analysis (priority) window. Column order is Tomato All
+# Production / Tomatoes Irrigated Production / Rainfed Tomato Production.
+step: the geography totals are summed over every valid pixel
+  ```js
+  (() => {
+    const outline = OUTLINE.raster.data;
+    const onodata = OUTLINE.raster.nodata;
+    const names = ['Tomato All Production', 'Tomatoes Irrigated Production', 'Rainfed Tomato Production'];
+    const sums = {};
+
+    for (const name of names) {
+      const dataset = QA.dataset(name);
+      const band = QA.band(dataset);
+      const nodata = dataset.raster.nodata;
+      let total = 0;
+      for (let i = 0; i < outline.length; i++) {
+        if (outline[i] === onodata) continue;
+        if (band[i] === nodata) continue;
+        total += band[i];
+      }
+      sums[name] = total;
+    }
+
+    window.QA.geo_sums = sums;
+    return sums;
+  })()
+  ```
+
+step: the geography totals are compared with "{a}" / "{b}" / "{c}" tons
+  ```js
+  (() => {
+    const names = ['Tomato All Production', 'Tomatoes Irrigated Production', 'Rainfed Tomato Production'];
+    const expected = ['{a}', '{b}', '{c}'].map(s => parseInt(s.replace(/,/g, ''), 10));
+    const got = names.map(n => Math.round(window.QA.geo_sums[n]));
+    const bad = names.map((n, i) => got[i] === expected[i] ? null : n + ' totals ' + got[i] + ', expected ' + expected[i]).filter(Boolean);
+    QA.verdict('geography-totals', bad.length === 0, bad.length ? bad.join('; ') : got.join(' / ') + ' tons');
+  })()
+  ```
+
