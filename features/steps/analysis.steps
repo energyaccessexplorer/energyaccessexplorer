@@ -153,12 +153,22 @@ step: the analysis summary has rendered
   echo '{"summary": true}'
   ```
 
+# The listing section renders collapsed (`panel-section.css` zeroes .card-body:
+# max-height 0, opacity 0, pointer-events none, overflow hidden), so its
+# "View or Download data" footer button is not clickable, and agent-browser
+# correctly refuses the click ("covered by ... at its click point"). The old
+# version discarded that error, retried, and then echoed {"opened": true}
+# unconditionally — so it always reported success, and scenario 3's table-rows
+# assertion was satisfied by the right-panel "Showing x-y of N" line, which is
+# still in innerText although visually hidden. Expand the section first, exactly
+# as a user must, then let the real click fail loudly if it cannot land.
 step: the high-priority data table is opened
   ```bash
-  for i in $(seq 1 10); do
-    if agent-browser find text "View or Download data" click > /dev/null 2>&1; then break; fi
-    sleep 0.5
-  done
+  agent-browser eval '(() => { const t = document.querySelector("#analysis-locations-section .visibility-toggle-switch"); if (!t) throw new Error("no section toggle"); t.click(); return true; })()' > /dev/null
+  agent-browser wait --fn 'document.querySelector("#analysis-locations-section .card-section").dataset.collapsed === "false"' --timeout 10000 > /dev/null
+
+  agent-browser find text "View or Download data" click > /dev/null
+  agent-browser wait --fn '!!document.getElementById("high-priority-areas-list-all")' --timeout 20000 > /dev/null
   echo '{"opened": true}'
   ```
 
@@ -292,12 +302,38 @@ step: the table size is compared with "{count}"
   })()
   ```
 
+# EAE-501 renamed the feature to a single "Priority areas" label. These two
+# steps pin the rename on the surfaces that show it: the listing's section
+# heading and the modal the listing's "View or Download data" button opens.
+# Selected by data-t (the key is the stable handle) rather than by tag/slot,
+# because panel-section.render() moves the heading into its card-title-group.
+step: the priority areas section is titled "{title}"
+  ```js
+  (() => {
+    const el = document.querySelector('#analysis-locations-section [data-t="right_panel.prioritization.high_priority.section_title"]');
+    if (!el) throw new Error('no priority areas section heading on screen - is the Prioritization tab shown?');
+    const shown = el.textContent.trim();
+    QA.verdict('section-title', shown === "{title}", 'heading "' + shown + '", expected "{title}"');
+  })()
+  ```
+
+step: the data modal is titled "{title}"
+  ```js
+  (() => {
+    const el = document.querySelector('#high-priority-areas-list-all .modal-title');
+    if (!el) throw new Error('no data modal on screen - was "View or Download data" clicked?');
+    const shown = el.textContent.trim();
+    QA.verdict('modal-title', shown === "{title}", 'modal "' + shown + '", expected "{title}"');
+  })()
+  ```
+
 # Drives the real export instead of re-deriving its rule: pressing the export
 # modal's "Download all (.csv)" button runs tool/src/export.js
 # download_high_priority_areas() -> build_csv_rows() -> fake_blob_download(),
-# and the CSV it hands the blob sink is captured from there. The download
-# anchor click is swallowed -- the content already exists by that point, and
-# the sandbox blocks downloads anyway. Requires the high-priority export modal
+# and the CSV it hands the blob sink is captured from there. Since EAE-501 that
+# button exports every area (the outline mask), not just the priority subset.
+# The download anchor click is swallowed -- the content already exists by that
+# point, and the sandbox blocks downloads anyway. Requires the export modal
 # opened by "View or Download data".
 step: I export the high-priority areas CSV
   ```bash
@@ -334,12 +370,32 @@ step: I export the high-priority areas CSV
   echo '{"exported": true}'
   ```
 
-step: the CSV row count is compared with "{count}"
+step: the CSV row count is compared with the valid outline cell count
   ```js
   (() => {
     const rows = QA.csv_parse(window.QA.csv_text);
-    const expected = parseInt("{count}".replace(/,/g, ''), 10);
-    QA.verdict('csv-rows', rows.length === expected, rows.length + ' rows, expected ' + expected);
+    const outline = OUTLINE.raster.data;
+    const onodata = OUTLINE.raster.nodata;
+    const priority = QA.priority();
+
+    // Independent count of the export's row universe: every valid outline cell
+    // that carries something the export can write — a priority score, or a
+    // value in one of the exported dataset columns. Cells with neither are
+    // skipped and contribute nothing to a column sum.
+    const bands = STATE.datasets
+      .filter(d => d.raster?.data
+        && d.category.name !== 'boundaries' && d.category.name !== 'outline'
+        && (d.category.unit || d.vectors))
+      .map(d => ({ "band": QA.band(d), "nodata": d.raster.nodata }));
+
+    let expected = 0;
+    for (let i = 0; i < outline.length; i++) {
+      if (outline[i] === onodata) continue;
+      if (priority[i] > 0) { expected++; continue; }
+      if (bands.some(({ band, nodata }) => band[i] !== nodata)) expected++;
+    }
+
+    QA.verdict('csv-rows', rows.length === expected, rows.length + ' rows, ' + expected + ' valid outline cells with data');
   })()
   ```
 
@@ -361,13 +417,16 @@ step: I sum each of the three tomato columns across every row of the CSV
   })()
   ```
 
-step: the CSV sums are compared with "{a}" / "{b}" / "{c}"
+step: the CSV sums are compared with the card totals "{a}" / "{b}" / "{c}"
   ```js
   (() => {
-    const expected = ["{a}", "{b}", "{c}"].map(s => parseFloat(s.replace(/,/g, '')));
+    // The card renders Math.round(sum of the band), so the exported column sums
+    // are compared at that same precision: the CSV writes unrounded band values
+    // for exactly this reason (EAE-501).
+    const expected = ["{a}", "{b}", "{c}"].map(s => parseInt(s.replace(/,/g, ''), 10));
     const got = window.QA.csv_sums;
-    const ok = expected.every((e, i) => Math.abs(got[i] - e) < 0.01);
-    QA.verdict('csv-sums', ok, 'sums ' + got.map(x => x.toFixed(2)).join(' / ') + ' tons, expected ' + expected.join(' / '));
+    const ok = expected.every((e, i) => Math.round(got[i]) === e);
+    QA.verdict('csv-sums', ok, 'sums ' + got.map(x => x.toFixed(2)).join(' / ') + ' tons, card totals ' + expected.join(' / '));
   })()
   ```
 
@@ -393,8 +452,8 @@ step: the analysis area level is set to "{level}"
 # The whole-geography total is the sum of every valid pixel of each layer over
 # the geography outline — the same per-pixel definition a selected area's card
 # uses (collect_values over the division raster). It is independent of the
-# analysis level, unlike the high-priority-areas CSV, which only lists cells
-# inside the analysis (priority) window. Column order is Tomato All
+# analysis level, and since EAE-501 it is also what the CSV export sums to (the
+# export draws from the same outline mask). Column order is Tomato All
 # Production / Tomatoes Irrigated Production / Rainfed Tomato Production.
 step: the geography totals are summed over every valid pixel
   ```js

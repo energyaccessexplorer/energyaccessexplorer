@@ -7,12 +7,17 @@
 # dropped), so every scenario spells its setup out step by step and is fully
 # self-contained — the harness resets browser state between scenarios.
 #
-# Contract under test (EAE-500):
+# Contract under test (EAE-500 + EAE-501):
 #   - the Data-tab cards total every valid pixel of the WHOLE GEOGRAPHY at
 #     every analysis level (the sum of all valid points — independent of the
 #     analysis level), reading the area-weighted sum/average band;
-#   - the high-priority-areas CSV lists only the positive-priority cells (the
-#     analysis window), so its sums are a subset of the cards by design;
+#   - the areas CSV covers that same whole-geography row set, so summing an
+#     exported column equals the card total by construction (EAE-501). The
+#     ON-SCREEN priority list and the PowerPoint report keep the priority
+#     subset — only the download widened;
+#   - the feature is named "Priority areas" on every surface that shows it: the
+#     Prioritization tab's listing heading, the "View or Download data" modal
+#     and the Export modal's CSV card (EAE-501);
 #   - the summary (Prioritization tab) reports the analysis window's extent.
 #
 # The "CSV" steps drive the real export — the modal's "Download all (.csv)"
@@ -21,15 +26,15 @@
 # rather than a re-derivation in the test. The sandbox blocks literal
 # downloads, so the content is read from the export's blob sink.
 
-@EAE-500 @regression
-Feature: Data-tab cards report the whole-geography total; the export reports the high-priority subset
+@EAE-500 @EAE-501 @regression
+Feature: Data-tab cards report the whole-geography total; the export covers the same areas
   As a user of the Energy Access Explorer tool
   I want the Data cards to total every valid pixel in the area at every
-    analysis level, and the export to list the high-priority subset
-  So that each number is internally consistent and their difference is a
-    documented scope difference rather than a discrepancy
+    analysis level, and the download to cover the same areas
+  So that each number is internally consistent and summing an exported
+    column reproduces the card total
 
-  Scenario: the Data-tab cards total the whole geography while the CSV lists the high-priority subset
+  Scenario: the Data-tab cards total the whole geography and the CSV matches them
     Given the user is logged in
     And I open the tool at "/tool/s/"
     And I select the country "Uganda"
@@ -44,10 +49,10 @@ Feature: Data-tab cards report the whole-geography total; the export reports the
     And I see a "Rainfed Tomato Production" card reporting a total of "32,007" tons
     When I switch to the "Prioritization" tab
     And I export the high-priority areas CSV
-    And the CSV row count is compared with "943"
+    And the CSV row count is compared with the valid outline cell count
     Then I should see "csv-rows: OK"
     When I sum each of the three tomato columns across every row of the CSV
-    And the CSV sums are compared with "1,117.83" / "390.95" / "726.30"
+    And the CSV sums are compared with the card totals "32,446" / "439" / "32,007"
     Then I should see "csv-sums: OK"
 
   # The summary extent is the analysis window — the EAI (priority) index's
@@ -68,7 +73,11 @@ Feature: Data-tab cards report the whole-geography total; the export reports the
     And the summary extent is compared with "1,033"
     Then I should see "summary-extent: OK"
 
-  Scenario: the high-priority areas table lists every priority area
+  # The rename covers every surface that names this feature: the listing's
+  # section heading on the Prioritization tab, and the modal opened by "View or
+  # Download data". The listing keeps its filtered, priority-sorted content
+  # (943 rows) — only the label changed — so both are asserted here.
+  Scenario: the priority areas listing is labelled Priority areas and lists every priority area
     Given the user is logged in
     And I open the tool at "/tool/s/"
     And I select the country "Uganda"
@@ -78,21 +87,24 @@ Feature: Data-tab cards report the whole-geography total; the export reports the
     And I add the "Tomatoes Irrigated Production" data layer
     And I remove the default data layers
     When I switch to the "Prioritization" tab
-    And the high-priority data table is opened
-    And the table size is compared with "943"
+    And the priority areas section is titled "Priority areas"
+    Then I should see "section-title: OK"
+    When the high-priority data table is opened
+    And the data modal is titled "Priority areas (1km²)"
+    Then I should see "modal-title: OK"
+    When the table size is compared with "943"
     Then I should see "table-rows: OK"
 
   # The whole-geography card must equal the sum of every valid pixel over the
   # outline — the same per-pixel definition a selected area's card uses, and
-  # independent of the analysis level. The geography-totals step computes that
-  # sum in-page and the card is asserted against the same values:
+  # independent of the analysis level (scenario 5 re-checks it at District
+  # level). The geography-totals step computes that sum in-page and the card is
+  # asserted against the same values:
   #   Tomato All Production:  32,446 tons   (32,446.42)
   #   Tomatoes Irrigated:        439 tons   (439.34)
   #   Rainfed Tomato:         32,007 tons   (32,007.17)
-  # The high-priority-areas rows at Region level sum to 32,446 / 439 / 32,006 —
-  # the split-hair difference from 32,007 on rainfed is only per-region rounding
-  # (7,403 + 10,124 + 8,401 + 6,078 = 32,006 vs the unrounded 32,007.17),
-  # proving the level-independent total is the right contract.
+  # The all-areas CSV export sums that same mask (scenario 1), so its tomato
+  # columns reproduce these totals exactly.
   Scenario: the whole-geography Data card equals the sum of every valid pixel
     Given the user is logged in
     And I open the tool at "/tool/s/"
