@@ -280,14 +280,59 @@ Composite: I switch to the "Prioritization" tab
   And the Prioritization tab is selected
   And the analysis summary has rendered
 
-step: the summary extent is compared with "{extent}"
+step: the area share is compared with "{extent}"
   ```js
   (() => {
     const expected = parseInt("{extent}".replace(/,/g, ''), 10);
     const m = document.body.innerText.match(/areas spanning ([0-9,]+) km/);
-    if (!m) throw new Error('no summary extent line on screen');
+    if (!m) throw new Error('no area share line on screen');
     const shown = parseInt(m[1].replace(/,/g, ''), 10);
-    QA.verdict('summary-extent', shown === expected, 'summary ' + shown + ' km2, expected ' + expected);
+    QA.verdict('area-share', shown === expected, 'area share ' + shown + ' km2, expected ' + expected);
+  })()
+  ```
+
+# The sixth bucket only earns its place if the rows still add up: the headline
+# is the whole geography, and every outline cell is in exactly one bucket
+# (Low..High by index, or "Outside the analysis" where the index has no value).
+# compute_share_amounts rounds per bucket, so allow a tonne/km² of rounding.
+step: each share card's buckets are summed and compared with its total
+  ```js
+  (() => {
+    const first_number = s => {
+      const m = String(s).match(/[\d][\d,]*(?:\.\d+)?/);
+      return m ? parseFloat(m[0].replace(/,/g, '')) : NaN;
+    };
+    const cards = Array.from(document.querySelectorAll('.index-graphs-section')).map(s => {
+      const title = (s.querySelector('[slot="title"]') || {}).textContent.trim();
+      const total = first_number((s.querySelector('.section-description') || {}).textContent || '');
+      const rows = Array.from(s.querySelectorAll('.scale-item-value')).map(v => first_number(v.textContent));
+      return { "title": title, "total": total, "sum": rows.reduce((a, b) => a + b, 0), "rows": rows.length };
+    });
+
+    if (cards.length < 2) throw new Error('expected an Area share and a Population share card');
+
+    const bad = cards
+      .filter(c => !(c.total > 0) || Math.abs(c.sum - c.total) > 1)
+      .map(c => c.title + ': ' + c.rows + ' buckets sum to ' + c.sum + ', headline ' + c.total);
+    const detail = cards.map(c => c.title + ' ' + c.sum).join(' / ');
+
+    QA.verdict('share-buckets', bad.length === 0, bad.length ? bad.join('; ') : detail);
+  })()
+  ```
+
+# The Population share sentence counts people, but it used to print bare numbers
+# ("areas affecting 34,113,485, of whom ..."), unlike the Area share sentence
+# next to it, which names km². The unit now comes from the same translated key
+# the discrete scale below it already used.
+step: the population share sentence names its unit "{unit}"
+  ```js
+  (() => {
+    const el = [...document.querySelectorAll('.index-graphs-section')]
+      .find(s => /Population share/.test((s.querySelector('[slot="title"]') || {}).textContent || ''));
+    if (!el) throw new Error('no Population share card on screen - is the Prioritization tab shown?');
+    const shown = (el.querySelector('.section-description') || {}).textContent || '';
+    const ok = shown.includes("{unit}");
+    QA.verdict('share-unit', ok, ok ? '' : 'sentence reads: ' + shown);
   })()
   ```
 

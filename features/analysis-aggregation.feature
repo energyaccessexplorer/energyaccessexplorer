@@ -55,12 +55,14 @@ Feature: Data-tab cards report the whole-geography total; the export covers the 
     And the CSV sums are compared with the card totals "32,446" / "439" / "32,007"
     Then I should see "csv-sums: OK"
 
-  # The summary extent is the analysis window — the EAI (priority) index's
-  # valid extent after all masks (loaded geography, filters, input-data
-  # coverage) — not the geography area. On the Uganda training geography the
-  # window is 1,033 km² while the outline is 243,296 km²; the window is
-  # maskable (see EAE-496). The Data cards, by contrast, are area-scoped.
-  Scenario: the summary reports the full analysis extent
+  # The share cards are scoped to the whole geography — the same universe the
+  # Data-tab cards aggregate over — so the Area share reports the geography's
+  # 243,296 km², not the analysis window's extent. Cells outside the analysis
+  # carry no index value (the analysis raster is -1 there), so they get a sixth
+  # "Outside the analysis" bucket; without it the card's rows would not sum to
+  # its headline. The rows are checked against the headline separately, which is
+  # the property that bucket exists to preserve.
+  Scenario: the share cards cover the whole geography
     Given the user is logged in
     And I open the tool at "/tool/s/"
     And I select the country "Uganda"
@@ -70,8 +72,12 @@ Feature: Data-tab cards report the whole-geography total; the export covers the 
     And I add the "Tomatoes Irrigated Production" data layer
     And I remove the default data layers
     When I switch to the "Prioritization" tab
-    And the summary extent is compared with "1,033"
-    Then I should see "summary-extent: OK"
+    And the area share is compared with "243,296"
+    Then I should see "area-share: OK"
+    When the population share sentence names its unit "people"
+    Then I should see "share-unit: OK"
+    When each share card's buckets are summed and compared with its total
+    Then I should see "share-buckets: OK"
 
   # The rename covers every surface that names this feature: the listing's
   # section heading on the Prioritization tab, and the modal opened by "View or
