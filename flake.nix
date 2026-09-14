@@ -689,7 +689,7 @@ EOF
                   echo "[worktree-teardown] Squash-merged $sub PR #$pr_number"
                   git -C "$MAIN/$sub" fetch origin
                   git -C "$MAIN/$sub" checkout "$base"
-                  git -C "$MAIN/$sub" pull --ff-only origin "$base"
+                  git -C "$MAIN/$sub" merge --ff-only "origin/$base"
                 else
                   echo "[worktree-teardown] Could not squash-merge $sub PR #$pr_number, leaving branch '$HANDLE' in place." >&2
                 fi
@@ -708,17 +708,22 @@ EOF
           done
 
           # Phase 3: bump submodule pointers in the superproject and push.
+          # Best-effort: a dirty or diverged main checkout must never block
+          # removal. Sync via fetch + merge --ff-only — `git pull` honours
+          # this repo's pull.rebase=true and aborts on a dirty tree even for
+          # a no-op --ff-only pull.
           cd "$MAIN"
-          git fetch origin
-          git checkout main
-          git pull --ff-only origin main
-          git add tool admin website database paver departer offroad
-          if git diff --cached --quiet; then
-            echo "[worktree-teardown] No submodule pointers changed, nothing to push."
+          if git fetch origin && git checkout main && git merge --ff-only origin/main; then
+            git add tool admin website database paver departer offroad
+            if git diff --cached --quiet; then
+              echo "[worktree-teardown] No submodule pointers changed, nothing to push."
+            else
+              git commit -m "Update submodule pointers after merging $HANDLE"
+              git push origin main
+              echo "[worktree-teardown] Pushed submodule pointer update to main."
+            fi
           else
-            git commit -m "Update submodule pointers after merging $HANDLE"
-            git push origin main
-            echo "[worktree-teardown] Pushed submodule pointer update to main."
+            echo "[worktree-teardown] Skipped submodule pointer bump (could not fast-forward main)." >&2
           fi
 
           # Phase 4: remove the ticket's staging deploy, if any.

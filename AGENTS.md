@@ -119,6 +119,11 @@ locate a link element, clicked it, and confirmed the resulting page.
 - Website changes (`website/`) are **not** watched/rebuilt automatically —
   only `tool/src`, `tool/stylesheets`, `tool/views`, and `admin/src` are.
   Rebuild website manually (`bmake` in `website/`) after edits.
+- If a build breaks and the watcher stops picking up changes, do **not** try
+  to restart the dev server — sandboxed agents can't do this. Instead run
+  `bmake` directly in the affected submodule (`tool/`, `admin/`, or
+  `website/`, you are already inside `nix develop`), read the error, fix it,
+  and re-run `bmake` — repeat until it builds clean.
 - `*.eae.localhost` needs a local dnsmasq + `/etc/resolver/localhost` setup
   to resolve via system DNS; Chrome/puppeteer resolve `*.localhost` to
   loopback on their own regardless, so browser-driven testing works even if
