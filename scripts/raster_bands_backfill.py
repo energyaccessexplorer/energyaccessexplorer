@@ -95,6 +95,35 @@ Example:
     ./scripts/raster_bands_backfill.py --all --deployment all --upload --state ./state.json
     ./scripts/raster_bands_backfill.py --all --check --upload --state ./state.json
 
+    # one geography at a time -- the safe unit, keeps a geography internally
+    # consistent (some datasets on band 2 and some falling back to band 1 would
+    # make its aggregate meaningless)
+    ./scripts/raster_bands_backfill.py --list --geography <geography-id> --deployment all
+    ./scripts/raster_bands_backfill.py --geography <geography-id> --deployment all \
+        --upload --buckets ./paver-buckets.json
+
+    # undo that geography
+    ./scripts/raster_bands_backfill.py --geography <geography-id> --restore \
+        --buckets ./paver-buckets.json
+
+Restore
+-------
+--restore rewrites the processed object from its <key>.pre-eae500 pre-image. It
+writes NO marker metadata -- leaving the marker on a restored 1-band file would
+make every later run skip a file that is not migrated -- and it is conditional
+on the ETag it read, so a writer that got there first wins. It requires --ids or
+--geography: restoring a whole deployment is not something to do by accident.
+The pre-image is left in place afterwards, so a restore is repeatable.
+
+ACLs
+----
+The processed PUT sends no ACL, matching paver exactly: its presigned uploads
+carry none either, and the objects are public because the BUCKET grants it
+(wri-public-data has a bucket-level public READ and no ownership controls, and
+both buckets serve their outputs anonymously). Sending x-amz-acl to a bucket
+where ownership controls ARE enforced fails the entire PUT with
+AccessControlListNotSupported -- a failure paver can never hit.
+
 Credentials: per-bucket {"region","key","secret"} read from --buckets FILE
 (JSON object keyed by bucket name, or an array of paver-buckets.json entries
 that carry a "bucket" field). Falls back to AWS_ACCESS_KEY_ID /
@@ -178,12 +207,20 @@ def band1_mismatch(legacy_tif, final_tif, sentinel, out):
     All zeros means band 1 is provably untouched, because it is compared against
     the original pixels rather than against a rebuild of them -- two products of
     the same transformation would agree even if the transformation were wrong.
+
+    NaN counts as "absent" on both sides. A handful of these rasters carry NaN
+    for their masked cells instead of the nodata value, and NaN != NaN in IEEE
+    arithmetic, so a naive comparison would flag every one of them and refuse a
+    file that is in fact untouched.
+
     Returns gdal_calc's return code.
     """
+    a_absent = f"((A=={sentinel})*1+numpy.isnan(A))"
+    b_absent = f"((B=={OUT_NODATA:g})*1+numpy.isnan(B))"
     p = run([GDAL["gdal_calc.py"] or GDAL["gdal_calc"],
              "-A", legacy_tif, "--A_band=1",
              "-B", final_tif, "--B_band=1", "--hideNoData",
-             "--calc", f"((A=={sentinel})*1*(B!={OUT_NODATA:g}))+((A!={sentinel})*1*(B!=A))",
+             "--calc", f"({a_absent}!={b_absent})+(({a_absent}==0)*({b_absent}==0)*(A!=B))",
              "--type", "Byte", "--overwrite", "--outfile", out])
     return p.returncode
 
@@ -267,13 +304,17 @@ def parse_s3_url(url):
     return bucket, urllib.parse.unquote(key), hint
 
 
-def sigv4_put(bucket, key, region, ak, sk, payload, content_type, acl="public-read",
+def sigv4_put(bucket, key, region, ak, sk, payload, content_type,
               metadata=None, if_none_match=None, if_match=None):
     """PUT an object; returns the HTTP status (412/428 mean a precondition failed).
 
     metadata           -> x-amz-meta-<k> headers (the migration marker)
     if_none_match="*"  -> write only if the object does NOT exist (pre-image)
     if_match=<etag>    -> write only if the object is still the one we read
+
+    No ACL header is sent: paver sends none either, and the objects are public
+    because the bucket grants it. On a bucket with ownership controls enforced
+    an ACL header fails the whole PUT (AccessControlListNotSupported).
     """
     host = f"{bucket}.s3.{region}.amazonaws.com"
     path = "/" + urllib.parse.quote(key, safe="/")
@@ -287,7 +328,6 @@ def sigv4_put(bucket, key, region, ak, sk, payload, content_type, acl="public-re
         "content-type": content_type,
         "x-amz-content-sha256": payload_hash,
         "x-amz-date": amzdate,
-        "x-amz-acl": acl,
     }
     for k, v in (metadata or {}).items():
         headers[f"x-amz-meta-{k}"] = str(v)
@@ -354,7 +394,7 @@ class State:
     terminal only while --upload is off, so a later --upload run picks it up.
     """
 
-    TERMINAL = ("migrated", "paved")
+    TERMINAL = ("migrated", "paved", "out-of-scope")
 
     def __init__(self, path):
         self.path = path
@@ -400,6 +440,8 @@ class State:
         e = self.data.get(self.key(ds, url))
         if not e:
             return True
+        if e.get("status") == "restored":
+            return True  # back to 1-band: it needs rebuilding again
         if e.get("status") in self.TERMINAL:
             return False
         if args.upload and e.get("status") != "uploaded":
@@ -408,6 +450,20 @@ class State:
 
 
 # --------------------------------------------------------------------------- the pipeline
+
+
+def preimage_url(url):
+    """The <key>.pre-eae500 URL for a processed object, keeping the URL's style."""
+    p = urllib.parse.urlparse(url)
+    return urllib.parse.urlunparse(p._replace(path=p.path + PREIMAGE_SUFFIX))
+
+
+def sha256_of(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def process_file(ds, legacy_url, src_url, workdir):
@@ -449,9 +505,18 @@ def process_file(ds, legacy_url, src_url, workdir):
         # never rewrite a paved file just to add our marker.
         return "skipped", {"status": "skipped", "reason": f"already {len(bands)} bands (paved)"}
     if len(bands) != 1 and not args.force:
-        # A legacy file is 1-band by definition, so 0 or 2 bands means something
-        # we did not expect. Refuse to guess; --force is the way through, where
-        # band 1 stays the display band.
+        # Some processed files were never produced by crop-raster at all: they
+        # carry an Alpha band alongside the data (livestock counts, for
+        # instance). Rewriting one would DESTROY that alpha channel, so they are
+        # out of scope rather than broken -- and left completely alone.
+        if any((b.get("colorInterpretation") or "") == "Alpha" for b in bands):
+            return "out-of-scope", {
+                "status": "out-of-scope",
+                "reason": f"{len(bands)} bands with an Alpha channel -- not a "
+                          f"crop-raster artifact"}
+        # A legacy crop-raster file is 1-band by definition, so anything else
+        # means something we did not expect. Refuse to guess; --force is the way
+        # through, where band 1 stays the display band.
         return "failed", {"status": "failed", "reason": f"unexpected band count {len(bands)}"}
     gt = info["geoTransform"]
     if gt[2] != 0 or gt[4] != 0 or gt[1] <= 0 or gt[5] >= 0:
@@ -621,6 +686,101 @@ def process_file(ds, legacy_url, src_url, workdir):
                         "bucket": bucket, "key": key}
 
 
+def restore_file(ds, legacy_url, workdir):
+    """Put the pre-image back over the processed object -- the inverse of process_file.
+
+    Writes exactly one object, from the <key>.pre-eae500 bytes, with NO marker
+    metadata: leaving the marker on a restored 1-band file would make every
+    later run skip a file that is not migrated. Conditional on the ETag it read,
+    so a writer that got there first wins. The pre-image is left in place, so a
+    restore can be repeated.
+
+    Returns (status, entry): restored / no-preimage / no-creds / failed.
+    """
+    bucket, key, _ = parse_s3_url(legacy_url)
+    region, ak, sk = creds_for(bucket)
+    if not ak:
+        return "no-creds", {"status": "no-creds",
+                            "reason": f"no AWS creds for bucket {bucket} ({region})"}
+
+    code, headers = head_object(legacy_url)
+    if code != 200:
+        return "failed", {"status": "failed",
+                          "reason": f"processed object not readable (HEAD {code})"}
+    etag = headers.get("etag")
+
+    pre_url = preimage_url(legacy_url)
+    preimage = os.path.join(workdir, "preimage.tif")
+    try:
+        http_get(pre_url, preimage)
+    except Exception as e:  # noqa: BLE001
+        return "no-preimage", {"status": "no-preimage",
+                               "reason": f"no pre-image at {pre_url}: {e}"}
+    wanted = sha256_of(preimage)
+    with open(preimage, "rb") as f:
+        payload = f.read()
+
+    try:
+        code = sigv4_put(bucket, key, region, ak, sk, payload,
+                         content_type="image/tiff", if_match=etag)
+    except Exception as e:  # noqa: BLE001
+        return "failed", {"status": "failed", "reason": f"restore PUT failed: {e}"}
+    if code not in (200, 201):
+        return "failed", {"status": "failed", "reason": f"restore PUT returned {code}"}
+
+    # Prove it: the object is byte-identical to the pre-image and unmarked.
+    code, headers = head_object(legacy_url)
+    if code != 200:
+        return "failed", {"status": "failed", "reason": f"post-restore HEAD {code}"}
+    if headers.get(f"x-amz-meta-{META_BANDS}"):
+        return "failed", {"status": "failed",
+                          "reason": "restored object still carries the marker"}
+    back = os.path.join(workdir, "restored.tif")
+    http_get(legacy_url, back)
+    if sha256_of(back) != wanted:
+        return "failed", {"status": "failed",
+                          "reason": "restored bytes differ from the pre-image"}
+    return "restored", {"status": "restored", "size": len(payload), "sha256": wanted,
+                        "bucket": bucket, "key": key}
+
+
+# --------------------------------------------------------------------------- progress
+
+
+def _hm(seconds):
+    seconds = int(seconds)
+    return f"{seconds // 3600:d}:{(seconds % 3600) // 60:02d}:{seconds % 60:02d}" if seconds >= 3600 \
+        else f"{(seconds % 3600) // 60:02d}:{seconds % 60:02d}"
+
+
+def progress(i, total, status, entry, item_seconds, total_seconds):
+    """One stderr line per dataset: position, status, speed and a running ETA.
+
+    stderr, so the machine-readable one-JSON-per-dataset stream on stdout stays
+    clean. --quiet turns it off. The ETA is naive (mean of everything so far),
+    which is fine for a homogeneous job like this one and honest about being an
+    estimate rather than a promise.
+    """
+    if args.quiet:
+        return
+    pct = (100.0 * i / total) if total else 100.0
+    eta = ""
+    if i and total > i:
+        eta = "  eta " + _hm(total_seconds / i * (total - i))
+    name = entry.get("name") or entry.get("id") or "?"
+    name = name if len(name) <= 34 else name[:31] + "..."
+    size = entry.get("size")
+    sz = f"{size / 1e6:6.2f}MB" if isinstance(size, int) else " " * 8
+    rate = f"{size / item_seconds / 1e6:5.1f}MB/s" if isinstance(size, int) and item_seconds > 0 else " " * 9
+    note = ""
+    if status == "failed":
+        note = "  <- " + str(entry.get("reason", ""))[:70]
+    elif status == "no-preimage":
+        note = "  <- no pre-image"
+    print(f"[{i:>4}/{total}] {pct:5.1f}%  {status:<13} {item_seconds:6.1f}s {sz} {rate}{eta}  {name}{note}",
+          file=sys.stderr, flush=True)
+
+
 # --------------------------------------------------------------------------- orchestration
 
 
@@ -651,7 +811,13 @@ def candidates(rows, want_deployment):
         if not srcs or not outs:
             continue
         depl = r.get("deployment") or []
-        if want_deployment == "prod" and any(x in depl for x in ("test", "training")):
+        # A test-ONLY geography is not shipped, so it is not our problem. A
+        # dataset flagged ['protected','public','test'] IS shipped, and skipping
+        # it would silently withhold the majority of the work (113 of 289
+        # candidates, measured against the live API on 2026-09-11).
+        if (want_deployment == "prod"
+                and {"test", "training"} & set(depl)
+                and not {"public", "protected"} & set(depl)):
             continue
         out.append((r, srcs, outs))
     return out
@@ -665,6 +831,7 @@ def main():
                     help="prod = skip datasets flagged test/training (default)")
     ap.add_argument("--list", action="store_true", help="list candidate datasets, don't process")
     ap.add_argument("--ids", help="comma-separated dataset ids to process")
+    ap.add_argument("--geography", help="only datasets whose geography_id is this")
     ap.add_argument("--all", action="store_true", help="process every candidate")
     ap.add_argument("--limit", type=int, default=None, help="process only the first N candidates")
     ap.add_argument("--upload", action="store_true", help="actually PUT to S3 (default: process+verify only)")
@@ -672,6 +839,10 @@ def main():
                     help="rebuild even files that already have 3 bands (requires --ids)")
     ap.add_argument("--check", action="store_true",
                     help="ignore the S3 marker and the local cache; re-inspect every remote file")
+    ap.add_argument("--restore", action="store_true",
+                    help="undo: rewrite each processed object from its "
+                         "<key>.pre-eae500 pre-image (requires --ids or "
+                         "--geography; implies --upload)")
     ap.add_argument("--state", default=os.environ.get("EAE500_STATE",
                     os.path.join(os.getcwd(), ".eae500-raster-bands.state.json")),
                     help="optional LOCAL CACHE only -- the S3 marker is the source of "
@@ -681,13 +852,21 @@ def main():
     ap.add_argument("--bucket-regions", default="", help="bucket=region,... override")
     ap.add_argument("--keep", action="store_true", help="keep temp dirs (debugging)")
     ap.add_argument("--verbose", action="store_true")
+    ap.add_argument("--quiet", action="store_true",
+                    help="no per-dataset progress on stderr (the stdout JSON is unaffected)")
     global args
     args = ap.parse_args()
 
-    if args.force and not args.ids:
-        ap.error("--force requires --ids (never mass-overwrite already-3-band files)")
-    if not (args.list or args.ids or args.all):
-        ap.error("give --ids, --all, or --list")
+    if args.force and not (args.ids or args.geography):
+        ap.error("--force requires --ids or --geography "
+                 "(never mass-overwrite already-3-band files)")
+    if args.restore and not (args.ids or args.geography):
+        ap.error("--restore requires --ids or --geography "
+                 "(never restore a whole deployment by accident)")
+    if args.restore:
+        args.upload = True  # restoring IS a write; never let it be a silent no-op
+    if not (args.list or args.ids or args.all or args.geography):
+        ap.error("give --ids, --geography, --all, or --list")
     if args.state.lower() == "none":
         args.state = None
 
@@ -705,9 +884,22 @@ def main():
             args.buckets_cfg = raw
 
     rows = fetch_all_datasets(args.api)
+
+    # Count what the deployment filter withholds instead of doing it silently:
+    # a ["protected","public","test"] dataset IS shipped, so "prod" must not
+    # hide it -- and if anything is withheld, the run should say so out loud.
     cands = candidates(rows, args.deployment)
+    withheld = (len(candidates(rows, "all")) - len(cands)) if args.deployment == "prod" else 0
     print(f"[plan] {len(cands)} candidate datasets of {len(rows)} "
-          f"(deployment filter: {args.deployment})", file=sys.stderr)
+          f"(deployment: {args.deployment}"
+          + (f"; {withheld} withheld as test/training-only" if withheld else "")
+          + ")", file=sys.stderr)
+
+    if args.geography:
+        cands = [(r, s, o) for (r, s, o) in cands if r.get("geography_id") == args.geography]
+        print(f"[plan] geography {args.geography}: {len(cands)} dataset(s), "
+              f"{sum(len(o) for _, _, o in cands)} processed raster object(s)",
+              file=sys.stderr)
 
     if args.ids:
         want = {x.strip() for x in args.ids.split(",")}
@@ -731,13 +923,22 @@ def main():
     find_gdal()
     state = State(args.state)
     log, counts = [], {}
+    total = sum(len(outs) for _, _, outs in cands)
+    started, done_n = time.time(), 0
+    if not args.quiet:
+        print(f"[start] {total} object(s) to consider; the marker decides which need work",
+              file=sys.stderr, flush=True)
     for r, srcs, outs in cands:
         src_url = srcs[0]["endpoint"]
         for o in outs:
-            if state.needs_work(r, o["endpoint"]):
+            t0 = time.time()
+            if args.restore or state.needs_work(r, o["endpoint"]):
                 workdir = tempfile.mkdtemp(prefix=f"eae500-{r['id'][:8]}-")
                 try:
-                    status, entry = process_file(r, o["endpoint"], src_url, workdir)
+                    if args.restore:
+                        status, entry = restore_file(r, o["endpoint"], workdir)
+                    else:
+                        status, entry = process_file(r, o["endpoint"], src_url, workdir)
                 except Exception as e:  # noqa: BLE001
                     status, entry = "failed", {"status": "failed", "reason": str(e)}
                 finally:
@@ -754,18 +955,34 @@ def main():
                          "output": o["endpoint"], "reason": "already in state"}
             log.append(entry)
             counts[status] = counts.get(status, 0) + 1
+            done_n += 1
+            progress(done_n, total, status, entry, time.time() - t0, time.time() - started)
             print(json.dumps(entry), flush=True)
-            if status in ("uploaded", "verified", "migrated", "skipped") and entry.get("status"):
+            if status in ("uploaded", "verified", "migrated", "skipped", "restored",
+                          "out-of-scope") and entry.get("status"):
                 # content-skipped files are cached as "paved", so needs_work
                 # treats them as terminal without another download.
                 state.record(r, o["endpoint"], {
-                    "status": "paved" if status == "skipped" else entry["status"],
+                    "status": ("paved" if status == "skipped"
+                               else status if status == "restored"
+                               else entry["status"]),
                     "size": entry.get("size"),
                     "band1_checksum": entry.get("band1_checksum"),
                     "bucket": entry.get("bucket"),
                     "key": entry.get("key")})
 
     print(f"\n[summary] {counts}", file=sys.stderr)
+    if not args.quiet:
+        print(f"[summary] elapsed {_hm(time.time() - started)}", file=sys.stderr)
+    failures = [e for e in log if e.get("status") == "failed" or e.get("status") == "no-preimage"]
+    if failures:
+        print(f"[summary] {len(failures)} needing a look:", file=sys.stderr)
+        for e in failures[:20]:
+            print(f"      {e.get('name') or e.get('id')}: {str(e.get('reason'))[:110]}", file=sys.stderr)
+        if len(failures) > 20:
+            print(f"      ... and {len(failures) - 20} more", file=sys.stderr)
+        print("[summary] nothing was written for those; a rerun retries exactly them",
+              file=sys.stderr)
     print(f"[summary] state: {args.state or 'disabled'}", file=sys.stderr)
     return 1 if counts.get("failed", 0) else 0
 

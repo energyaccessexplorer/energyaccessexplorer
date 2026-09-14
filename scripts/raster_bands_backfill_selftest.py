@@ -25,7 +25,9 @@ gdalbuildvrt, gdal_translate, gdal_calc.py.
 """
 
 import argparse
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -71,6 +73,12 @@ def build_fixtures(d):
     # a legacy whose grid is larger than the source -> a nodata border strip
     gdal(["gdalwarp", "-q", "-r", "near", "-ts", "20", "20", "-te", "0", "0", "6000", "6000",
           "-ot", "Float32", "-dstnodata", "-1", f"{d}/source.tif", f"{d}/legacy_hole.tif"])
+    # the same file, but with its masked cells as NaN instead of the sentinel.
+    # NaN != NaN in IEEE arithmetic, so the band-1 proof must treat NaN as
+    # "absent" -- otherwise it refuses files that are in fact untouched.
+    gdal(["gdal_calc.py", "-A", f"{d}/legacy_hole.tif", "--calc",
+          "numpy.where(A==-1, numpy.nan, A)", "--type", "Float32", "--NoDataValue", "-1",
+          "--hideNoData", "--overwrite", f"--outfile={d}/legacy_nan.tif"])
     # malformed inputs the verifier must refuse
     gdal(["gdal_create", "-of", "GTiff", "-outsize", "20", "20", "-bands", "1",
           "-ot", "Float32", "-a_srs", "EPSG:3857", "-a_ullr", "0", "4000", "4000", "0",
@@ -81,6 +89,13 @@ def build_fixtures(d):
     gdal(["gdal_create", "-of", "GTiff", "-outsize", "20", "20", "-bands", "2",
           "-ot", "Float32", "-a_srs", "EPSG:3857", "-a_ullr", "0", "4000", "4000", "0",
           "-a_nodata", "-1", "-burn", "1.0", f"{d}/two_band.tif"])
+    # a processed file that was never produced by crop-raster: data + an Alpha
+    # band. Out of scope, not broken -- rewriting it would DESTROY the alpha.
+    gdal(["gdal_create", "-of", "GTiff", "-outsize", "20", "20", "-bands", "2",
+          "-ot", "UInt32", "-a_srs", "EPSG:3857", "-a_ullr", "0", "4000", "4000", "0",
+          "-a_nodata", "1000000", "-burn", "5", f"{d}/alpha_raw.tif"])
+    gdal(["gdal_translate", "-of", "GTiff", "-b", "1", "-b", "2", "-colorinterp_2", "alpha",
+          f"{d}/alpha_raw.tif", f"{d}/alpha_legacy.tif"])
 
 
 def band_values(path, band):
@@ -251,6 +266,16 @@ def main():
                   status == "failed" and expect in entry.get("reason", ""),
                   f"{status}: {entry.get('reason')}")
 
+        # A data+Alpha processed file is not a crop-raster artifact at all.
+        # Rewriting one would destroy the alpha channel, so it is out of scope
+        # rather than broken -- and it is left completely alone.
+        (status, entry), calls = run_case(f"{workdir}/alpha_legacy.tif", upload=True,
+                                          s3=fake_s3(lambda key: 200))
+        check("data+Alpha bands -> out-of-scope, not failed", status == "out-of-scope", status)
+        check("  ...writes nothing", not calls["puts"], str(calls["puts"]))
+        check("  ...and says why", "Alpha" in str(entry.get("reason")),
+              str(entry.get("reason"))[:80])
+
         print("== F4  source == processed is refused ==")
         m.args = make_args()
         m.find_gdal()
@@ -263,6 +288,8 @@ def main():
         check("same src+processed URL -> failed", status == "failed", entry.get("reason", ""))
 
         print("== F6  band 1 is proven against the LEGACY pixels ==")
+        (status, _entry), _ = run_case(f"{workdir}/legacy_nan.tif")
+        check("a legacy whose masked cells are NaN still verifies", status == "verified", status)
         rc = m.band1_mismatch(f"{workdir}/legacy.tif", keep_final, -1, f"{workdir}/mm_ok.tif")
         check("identical band 1 -> mask all zero", rc == 0 and m.stats_max(f"{workdir}/mm_ok.tif") == 0)
         gdal(["gdal_calc.py", "-A", keep_final, "--calc", "A*2", "--type", "Float32",
@@ -307,6 +334,110 @@ def main():
         (status, _), _ = run_case(f"{workdir}/legacy.tif", upload=True, check=True,
                                   head={"code": 200, "headers": {meta: "3"}})
         check("no creds for the bucket -> no-creds (nothing written)", status == "no-creds", status)
+        print("== --restore puts the pre-image back ==")
+
+        def run_restore(legacy_file, head=None, s3=None, missing_preimage=False, **argkw):
+            m.args = make_args(**argkw)
+            m.find_gdal()
+            calls = {"get": 0, "puts": []}
+            wd = tempfile.mkdtemp(prefix="restore-", dir=workdir)
+            pre = m.preimage_url(legacy_url)
+
+            def fake_get(url, dest, **_kw):
+                calls["get"] += 1
+                if missing_preimage and url == pre:
+                    raise RuntimeError("HTTP 404")
+                shutil.copyfile(legacy_file, dest)
+                return '"etag-1"'
+
+            stub = head or {}
+            m.http_get = fake_get
+            m.head_object = lambda url, **_kw: (stub.get("code", 200), stub.get("headers", {}))
+            if s3:
+                m.sigv4_put = s3(calls)
+                m.creds_for = lambda bucket: ("us-east-1", "AKIATEST", "secret")
+            else:
+                m.sigv4_put = lambda *a, **k: (_ for _ in ()).throw(
+                    AssertionError("sigv4_put called with no stub in place"))
+                m.creds_for = lambda bucket: ("us-east-1", None, None)
+            return m.restore_file({"id": "ds-1", "name_long": "Dataset One"}, legacy_url, wd), calls
+
+        (status, _entry), calls = run_restore(f"{workdir}/legacy.tif", upload=True,
+                                              head={"code": 200, "headers": {"etag": '"etag-1"'}},
+                                              s3=fake_s3(lambda key: 200))
+        check("restore -> restored", status == "restored", status)
+        check("  ...writes the PROCESSED key, not the pre-image",
+              bool(calls["puts"]) and not calls["puts"][0]["key"].endswith(m.PREIMAGE_SUFFIX),
+              str([p["key"] for p in calls["puts"]]))
+        check("  ...carries NO marker (a marked 1-band file would be skipped forever)",
+              calls["puts"][0]["meta"] is None, str(calls["puts"][0]["meta"]))
+        check("  ...is conditional on the ETag read",
+              calls["puts"][0]["if_match"] == '"etag-1"', str(calls["puts"][0]["if_match"]))
+
+        (status, _entry), _ = run_restore(f"{workdir}/legacy.tif", upload=True,
+                                          missing_preimage=True, s3=fake_s3(lambda key: 200))
+        check("no pre-image -> no-preimage (nothing written)", status == "no-preimage", status)
+
+        (status, entry), _ = run_restore(f"{workdir}/legacy.tif", upload=True,
+                                         head={"code": 200,
+                                               "headers": {"etag": '"e"', meta: "3"}},
+                                         s3=fake_s3(lambda key: 200))
+        check("a restored object still carrying the marker -> failed", status == "failed",
+              str(entry.get("reason"))[:50])
+
+        print("== candidate selection: test-visible vs test-only ==")
+
+        def row(i, geo, depl):
+            return {"id": f"ds-{i}", "name": f"n{i}", "geography_id": geo, "deployment": depl,
+                    "source_files": [{"func": "raster",
+                                      "endpoint": "https://wri-public-data.s3.us-east-1.amazonaws.com/src"}],
+                    "processed_files": [{"func": "raster",
+                                         "endpoint": "https://wri-public-data.s3.us-east-1.amazonaws.com/out"}]}
+
+        sample = [row(1, "g1", ["public", "protected", "test"]),
+                  row(2, "g1", ["test"]),
+                  row(3, "g2", ["training"]),
+                  row(4, "g2", ["protected"])]
+        prod = m.candidates(sample, "prod")
+        check("a ['public','protected','test'] dataset is KEPT",
+              any(r["id"] == "ds-1" for r, _, _ in prod))
+        check("a test-only dataset is withheld", not any(r["id"] == "ds-2" for r, _, _ in prod))
+        check("a training-only dataset is withheld", not any(r["id"] == "ds-3" for r, _, _ in prod))
+        check("prod keeps 2 of the 4", len(prod) == 2, str(len(prod)))
+        check("--deployment all keeps all 4", len(m.candidates(sample, "all")) == 4)
+
+        print("== --geography and --restore at the CLI ==")
+        m.fetch_all_datasets = lambda api: sample
+
+        def run_cli(argv):
+            buf = io.StringIO()
+            old = sys.argv
+            sys.argv = ["prog"] + argv
+            try:
+                with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                    m.main()
+            finally:
+                sys.argv = old
+            return buf.getvalue()
+
+        def cli_refuses(argv):
+            try:
+                run_cli(argv)
+                return False
+            except SystemExit:
+                return True
+
+        out = run_cli(["--list", "--geography", "g2", "--deployment", "all"])
+        listed = [json.loads(l) for l in out.strip().splitlines() if l.startswith("{")]
+        check("--list --geography lists only that geography",
+              {d["geography_id"] for d in listed} == {"g2"},
+              str({d["geography_id"] for d in listed}))
+        check("  ...and all of its candidates", len(listed) == 2, str(len(listed)))
+        check("--restore without a selector is refused", cli_refuses(["--restore"]))
+        check("--force without a selector is refused", cli_refuses(["--force"]))
+        run_cli(["--list", "--restore", "--geography", "g2"])
+        check("--restore implies --upload", getattr(m.args, "upload", None) is True)
+
         print("== state cache ==")
         state_path = os.path.join(workdir, "state.json")
         m.args = make_args(upload=True, state=state_path)
@@ -318,6 +449,8 @@ def main():
         check("'paved' is terminal", st.needs_work({"id": "b"}, "u") is False)
         st.record({"id": "c"}, "u", {"status": "verified"})
         check("'verified' is NOT terminal under --upload", st.needs_work({"id": "c"}, "u") is True)
+        st.record({"id": "d"}, "u", {"status": "restored"})
+        check("'restored' needs work again", st.needs_work({"id": "d"}, "u") is True)
         check("no shared .tmp left behind", not os.path.exists(state_path + ".tmp"))
 
         print("== concurrent state writers ==")
