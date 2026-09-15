@@ -163,21 +163,35 @@ function proxyCachedS3File(s3Url, res) {
   const cacheFile = path.join(CACHE_DIR, urlHash);
   const metaFile = cacheFile + '.meta';
 
-  // Check if file exists in cache
+  // Check if file exists in cache. Existence alone is not enough: a partial
+  // download can leave a truncated cache file behind, so verify the body's
+  // real size against the recorded one and treat a mismatch as a miss.
   if (fs.existsSync(cacheFile) && fs.existsSync(metaFile)) {
-    console.log(`[CACHE HIT] ${s3Url}`);
-    const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+    let meta = null;
+    try { meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')); } catch { meta = null; }
 
-    res.writeHead(200, {
-      'Content-Type': meta.contentType || 'application/octet-stream',
-      'Content-Length': meta.contentLength,
-      'Cache-Control': 'public, max-age=31536000',
-      'X-Cache': 'HIT'
-    });
+    const expected = Number(meta && meta.contentLength);
+    const actual = fs.existsSync(cacheFile) ? fs.statSync(cacheFile).size : -1;
 
-    const readStream = fs.createReadStream(cacheFile);
-    readStream.pipe(res);
-    return;
+    if (meta && Number.isFinite(expected) && expected > 0 && actual === expected) {
+      console.log(`[CACHE HIT] ${s3Url}`);
+
+      res.writeHead(200, {
+        'Content-Type': meta.contentType || 'application/octet-stream',
+        'Content-Length': expected,
+        'Cache-Control': 'public, max-age=31536000',
+        'X-Cache': 'HIT'
+      });
+
+      const readStream = fs.createReadStream(cacheFile);
+      readStream.pipe(res);
+      return;
+    }
+
+    // Incomplete/corrupt entry — drop it and fall through to a fetch.
+    console.warn(`[CACHE CORRUPT] ${s3Url} (have ${actual}, want ${expected}) — refetching`);
+    try { fs.unlinkSync(cacheFile); } catch {}
+    try { fs.unlinkSync(metaFile); } catch {}
   }
 
   // Cache miss - fetch from S3
@@ -191,18 +205,30 @@ function proxyCachedS3File(s3Url, res) {
     }
 
     const contentType = s3Res.headers['content-type'] || 'application/octet-stream';
-    const contentLength = s3Res.headers['content-length'];
+    const contentLength = Number(s3Res.headers['content-length']) || undefined;
 
-    // Save metadata
-    fs.writeFileSync(metaFile, JSON.stringify({
-      url: s3Url,
-      contentType,
-      contentLength,
-      cachedAt: new Date().toISOString()
-    }));
+    // Stream through a temp file and only promote it to a real cache entry
+    // (temp + rename, meta written last) once the body has fully landed, so a
+    // partial download can never become a valid, servable entry.
+    const tmpFile = cacheFile + '.tmp';
+    const writeStream = fs.createWriteStream(tmpFile);
+    let bytes = 0;
+    s3Res.on('data', c => { bytes += c.length; });
 
-    // Stream to both cache file and response
-    const writeStream = fs.createWriteStream(cacheFile);
+    const finishMeta = () => {
+      if (contentLength !== undefined && bytes !== contentLength) {
+        throw new Error(`short body: got ${bytes}, expected ${contentLength}`);
+      }
+      fs.writeFileSync(metaFile + '.tmp', JSON.stringify({
+        url: s3Url,
+        contentType,
+        contentLength: bytes,
+        cachedAt: new Date().toISOString()
+      }));
+      fs.renameSync(tmpFile, cacheFile);
+      fs.renameSync(metaFile + '.tmp', metaFile);
+      console.log(`[CACHE] Saved ${s3Url} to cache (${bytes} bytes)`);
+    };
 
     res.writeHead(200, {
       'Content-Type': contentType,
@@ -215,18 +241,39 @@ function proxyCachedS3File(s3Url, res) {
     s3Res.pipe(res);
 
     writeStream.on('finish', () => {
-      console.log(`[CACHE] Saved ${s3Url} to cache`);
+      try { finishMeta(); }
+      catch (err) {
+        console.error(`[CACHE ERROR] ${s3Url}:`, err.message);
+        try { fs.unlinkSync(tmpFile); } catch {}
+      }
     });
 
-    writeStream.on('error', (err) => {
+    // A stall/abort mid-body leaves a short response with a Content-Length
+    // outstanding; destroying the response makes the browser reject the
+    // fetch() instead of waiting forever on a body that will never arrive.
+    const discard = (err) => {
       console.error(`[CACHE ERROR] Failed to cache ${s3Url}:`, err.message);
-      fs.unlinkSync(cacheFile).catch(() => {});
-      fs.unlinkSync(metaFile).catch(() => {});
+      try { fs.unlinkSync(tmpFile); } catch {}
+      try { fs.unlinkSync(metaFile + '.tmp'); } catch {}
+      if (!res.writableEnded) res.destroy();
+    };
+    writeStream.on('error', discard);
+
+    // These fire on the response stream, not the request, so without them a
+    // mid-body ECONNRESET/abort leaves the client connection open forever.
+    s3Res.on('error', discard);
+    s3Res.on('aborted', () => discard(new Error('S3 response aborted')));
+    s3Res.on('close', () => {
+      if (contentLength !== undefined && bytes !== contentLength) discard(new Error('S3 response closed early'));
     });
   }).on('error', (err) => {
     console.error(`[S3 FETCH ERROR] ${s3Url}:`, err.message);
-    res.writeHead(502, { 'Content-Type': 'text/plain' });
-    res.end('Bad Gateway: Failed to fetch from S3');
+    if (!res.headersSent) {
+      res.writeHead(502, { 'Content-Type': 'text/plain' });
+      res.end('Bad Gateway: Failed to fetch from S3');
+    } else {
+      res.destroy();
+    }
   });
 }
 
