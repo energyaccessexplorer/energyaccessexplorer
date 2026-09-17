@@ -64,7 +64,7 @@ step: the QA helpers are installed
 
       // The total a card displays, read back out of the rendered text.
       "card_total": function(name) {
-        const re = new RegExp('The total ' + name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' in this area is ([0-9,.]+)');
+        const re = new RegExp('The total ' + name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' in the analysed area is ([0-9,.]+)');
         const m = document.body.innerText.match(re);
         if (!m) throw new Error('no card found for "' + name + '"');
         return parseFloat(m[1].replace(/,/g, ''));
@@ -180,7 +180,7 @@ step: the high-priority table has rendered
 
 step: the data cards have rendered
   ```bash
-  agent-browser wait --fn '/The total .* in this area is/.test(document.body.innerText)' --timeout 25000 > /dev/null
+  agent-browser wait --fn '/The total .* in the analysed area is/.test(document.body.innerText)' --timeout 25000 > /dev/null
   echo '{"cards": true}'
   ```
 
@@ -462,16 +462,58 @@ step: I sum each of the three tomato columns across every row of the CSV
   })()
   ```
 
-step: the CSV sums are compared with the card totals "{a}" / "{b}" / "{c}"
+step: the CSV sums are compared with the outline totals "{a}" / "{b}" / "{c}"
   ```js
   (() => {
-    // The card renders Math.round(sum of the band), so the exported column sums
-    // are compared at that same precision: the CSV writes unrounded band values
-    // for exactly this reason (EAE-501).
+    // The export covers every area (EAE-501), so its columns add up to the
+    // outline totals — no longer to the cards, which aggregate the analysed
+    // cells only (EAE-505). The card renders Math.round(sum of the band), so the
+    // column sums are compared at that same precision: the CSV writes unrounded
+    // band values for exactly this reason (EAE-501).
     const expected = ["{a}", "{b}", "{c}"].map(s => parseInt(s.replace(/,/g, ''), 10));
     const got = window.QA.csv_sums;
     const ok = expected.every((e, i) => Math.round(got[i]) === e);
-    QA.verdict('csv-sums', ok, 'sums ' + got.map(x => x.toFixed(2)).join(' / ') + ' tons, card totals ' + expected.join(' / '));
+    QA.verdict('csv-outline-sums', ok, 'sums ' + got.map(x => x.toFixed(2)).join(' / ') + ' tons, outline totals ' + expected.join(' / '));
+  })()
+  ```
+
+# A user reconciling the export with a card sums the rows that carry an analysis.
+# The export writes the priority class/score for the positive-priority cells
+# only, so that subset is what those rows add up to: it sits at or below the
+# card, the difference being analysed cells whose index is 0 (no class).
+step: the CSV rows carrying a priority class are summed
+  ```js
+  (() => {
+    const names = ['Tomato All Production', 'Tomatoes Irrigated Production', 'Rainfed Tomato Production'];
+    const rows = QA.csv_parse(window.QA.csv_text);
+    const headers = Object.keys(rows[0] || {});
+    const column = (n) => {
+      const h = headers.find(h => h === n || h.indexOf(n + ' - ') === 0 || h.indexOf(n + ' (') === 0);
+      if (!h) throw new Error('no CSV column for "' + n + '"; headers: ' + headers.join(', '));
+      return h;
+    };
+    const priority_column = headers.find(h => /priority score/i.test(h));
+    if (!priority_column) throw new Error('no priority column; headers: ' + headers.slice(0, 6).join(', '));
+
+    const with_analysis = rows.filter(r => String(r[priority_column] ?? '').trim() !== '');
+    window.QA.csv_analysis_sums = names.map(column).map(c => with_analysis.reduce((a, r) => a + (parseFloat(r[c]) || 0), 0));
+    return { "rows_with_analysis": with_analysis.length };
+  })()
+  ```
+
+step: the CSV priority-score sums are compared with the cards "{a}" / "{b}" / "{c}"
+  ```js
+  (() => {
+    const cards = ['{a}', '{b}', '{c}'].map(s => parseInt(s.replace(/,/g, ''), 10));
+    const got = window.QA.csv_analysis_sums;
+
+    // The export writes a priority score for exactly the cells the cards
+    // average over (analysis.js has_priority_score()), so the rows that carry a
+    // score must reproduce the card — the round trip the client asked for.
+    const ok = got.every((v, i) => Math.round(v) === cards[i]);
+    QA.verdict('csv-priority-sums', ok,
+      'rows with a priority score sum to ' + got.map(x => Math.round(x)).join(' / ') +
+      ' tons; cards ' + cards.join(' / '));
   })()
   ```
 
@@ -494,13 +536,43 @@ step: the analysis area level is set to "{level}"
   echo '{"level": "{level}"}'
   ```
 
-# The whole-geography total is the sum of every valid pixel of each layer over
-# the geography outline — the same per-pixel definition a selected area's card
-# uses (collect_values over the division raster). It is independent of the
-# analysis level, and since EAE-501 it is also what the CSV export sums to (the
-# export draws from the same outline mask). Column order is Tomato All
-# Production / Tomatoes Irrigated Production / Rainfed Tomato Production.
-step: the geography totals are summed over every valid pixel
+# What the Data-tab cards report: the band summed over the cells that HAVE A
+# PRIORITY SCORE — the cells whose range and class selections the analysis kept
+# AND that the export writes a priority score for (analysis.js
+# has_priority_score()) — restricted to the geography outline. Mirrors
+# right-panel.js graphs(). Column order is Tomato All Production / Tomatoes
+# Irrigated Production / Rainfed Tomato Production.
+step: the priority-score totals are summed over the cells that have one
+  ```js
+  (() => {
+    const priority = QA.priority();
+    const outline = OUTLINE.raster.data;
+    const onodata = OUTLINE.raster.nodata;
+    const names = ['Tomato All Production', 'Tomatoes Irrigated Production', 'Rainfed Tomato Production'];
+    const sums = {};
+
+    for (const name of names) {
+      const dataset = QA.dataset(name);
+      const band = QA.band(dataset);
+      const nodata = dataset.raster.nodata;
+      let total = 0;
+      for (let i = 0; i < outline.length; i++) {
+        if (outline[i] === onodata || band[i] === nodata) continue;
+        if (!(Number.isFinite(priority[i]) && priority[i] > 0)) continue;
+        total += band[i];
+      }
+      sums[name] = total;
+    }
+
+    window.QA.analysis_sums = sums;
+    return sums;
+  })()
+  ```
+
+# The outline total is every valid pixel of the layer with the analysis ignored.
+# It is what the CSV export covers since EAE-501 (the export lists every area),
+# and it is no longer what the cards report.
+step: the outline totals are summed over every valid pixel
   ```js
   (() => {
     const outline = OUTLINE.raster.data;
@@ -526,8 +598,28 @@ step: the geography totals are summed over every valid pixel
   })()
   ```
 
-step: the geography totals are compared with "{a}" / "{b}" / "{c}" tons
+step: the priority-score totals are compared with "{a}" / "{b}" / "{c}" tons
   ```js
+  (() => {
+    const names = ['Tomato All Production', 'Tomatoes Irrigated Production', 'Rainfed Tomato Production'];
+    const expected = ['{a}', '{b}', '{c}'].map(s => parseInt(s.replace(/,/g, ''), 10));
+    const got = names.map(n => Math.round(window.QA.analysis_sums[n]));
+    const bad = names.map((n, i) => got[i] === expected[i] ? null : n + ' totals ' + got[i] + ', expected ' + expected[i]).filter(Boolean);
+    QA.verdict('scored-totals', bad.length === 0, bad.length ? bad.join('; ') : got.join(' / ') + ' tons');
+  })()
+  ```
+
+step: the outline totals are compared with "{a}" / "{b}" / "{c}" tons
+  ```js
+  (() => {
+    const names = ['Tomato All Production', 'Tomatoes Irrigated Production', 'Rainfed Tomato Production'];
+    const expected = ['{a}', '{b}', '{c}'].map(s => parseInt(s.replace(/,/g, ''), 10));
+    const got = names.map(n => Math.round(window.QA.geo_sums[n]));
+    const bad = names.map((n, i) => got[i] === expected[i] ? null : n + ' totals ' + got[i] + ', expected ' + expected[i]).filter(Boolean);
+    QA.verdict('outline-totals', bad.length === 0, bad.length ? bad.join('; ') : got.join(' / ') + ' tons');
+  })()
+  ```
+s
   (() => {
     const names = ['Tomato All Production', 'Tomatoes Irrigated Production', 'Rainfed Tomato Production'];
     const expected = ['{a}', '{b}', '{c}'].map(s => parseInt(s.replace(/,/g, ''), 10));
@@ -537,3 +629,48 @@ step: the geography totals are compared with "{a}" / "{b}" / "{c}" tons
   })()
   ```
 
+# A card for a selected area comes from a different code path (analysis.js
+# priority() -> division.layerData) but aggregates the same cells as the country
+# card — the cells that have a priority score — inside that area. The tier with layerData is the current
+# analysis-area level, and its area with the most analysed cells is the case
+# where the mask and the area outline differ the most.
+step: the selected area card is compared with the analysed cells inside that area
+  ```js
+  (() => {
+    const priority = QA.priority();
+    const div = GEOGRAPHY.divisions.filter(d => d && d.layerData).pop();
+    if (!div) throw new Error('no analysis-area tier has layerData yet');
+
+    const names = ['Tomato All Production', 'Tomatoes Irrigated Production', 'Rainfed Tomato Production'];
+    const bad = [], detail = [];
+
+    for (const name of names) {
+      const d = STATE.datasets.find(x => x.name === name);
+      const band = QA.band(d), nodata = d.raster.nodata;
+      const layer = div.layerData[d.id];
+      if (!layer) { bad.push(name + ': no layerData entry'); continue; }
+
+      const counts = {};
+      for (let i = 0; i < div.raster.data.length; i++) {
+        const a = div.raster.data[i];
+        if (a === -1 || !(Number.isFinite(priority[i]) && priority[i] > 0)) continue;
+        counts[a] = (counts[a] || 0) + 1;
+      }
+      const best = Object.entries(counts).sort((x, y) => y[1] - x[1])[0];
+      if (!best) { bad.push(name + ': no analysed cells in any area'); continue; }
+
+      const id = +best[0];
+      let sum = 0;
+      for (let i = 0; i < div.raster.data.length; i++) {
+        if (div.raster.data[i] !== id || band[i] === nodata) continue;
+        if (!(Number.isFinite(priority[i]) && priority[i] > 0)) continue;
+        sum += band[i];
+      }
+      const shown = Math.round(layer.areas[id]?.result?.value ?? NaN);
+      if (shown !== Math.round(sum)) bad.push(name + ': card ' + shown + ', analysed ' + Math.round(sum));
+      detail.push(name + ' ' + shown + ' (area ' + id + ')');
+    }
+
+    QA.verdict('area-card', bad.length === 0, bad.length ? bad.join('; ') : detail.join(', '));
+  })()
+  ```
