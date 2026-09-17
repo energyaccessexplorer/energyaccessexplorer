@@ -230,6 +230,36 @@ step: I remove the default data layers
   echo '{"removed": true}'
   ```
 
+# The ticket's own reproduction: the left panel's "Remove all layers" control,
+# which turns off every dataset including the always-on Outline mask. The
+# analysis then reports an all -1 (transparent) raster — analysis.js returns
+# one deliberately for an analysis with no data behind it.
+step: I remove every data layer
+  ```bash
+  # The layers box renders before the datasets are parsed, and until then the
+  # button sits under the app-loading overlay — a click before that is swallowed
+  # (agent-browser refuses to click a covered element). Wait for the datasets,
+  # then for the button to actually be the topmost element at its own centre.
+  agent-browser wait --fn '(() => { const o = document.getElementById("app-loading"); return (!o || o.offsetParent === null) && STATE.datasets.length > 0; })()' --timeout 25000 > /dev/null
+
+  agent-browser wait --fn '(() => { const b = [...document.querySelectorAll("button")].find(x => /Remove all layers/.test(x.textContent)); if (!b) return false; const r = b.getBoundingClientRect(); if (!r.width) return false; const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!el && (el === b || b.contains(el)); })()' --timeout 25000 > /dev/null
+
+  agent-browser find text "Remove all layers" click > /dev/null
+
+  agent-browser wait --fn 'STATE.datasets.every(d => !d.on || d.category.name === "outline" || d.category.name === "boundaries")' --timeout 20000 > /dev/null
+
+  # Wait for the re-run to land. Both signals are produced by the new run only:
+  # the map's priority raster goes empty in plot_active(), and the prioritization
+  # tab's title is cleared by render_title() a moment later, in update_analysis().
+  agent-browser wait --fn '(() => { const r = MAPBOX.getSource("output-source").raster; for (let i = 0; i < r.length; i++) if (r[i] !== -1) return false; return document.getElementById("tab-title").textContent.trim() === ""; })()' --timeout 25000 > /dev/null
+
+  # graphs() still aggregates the outline and analyses the summary before it
+  # hands the result to the panel, so the empty raster precedes the panel's own
+  # update by a bounce.
+  sleep 2
+  echo '{"removed": "every data layer"}'
+  ```
+
 # ------------------------------------------------------------ behaviours ----
 
 # Layer setup: wait for the layer's catalog control (it is rendered by the
@@ -537,3 +567,58 @@ step: the geography totals are compared with "{a}" / "{b}" / "{c}" tons
   })()
   ```
 
+# ------------------------------------------------- EAE-504 blank state ----
+
+# The Prioritization tab and the Data tab must agree on what "no layers added"
+# means. #analysis-blank-state and #analysis-sections-wrapper belong to the
+# Prioritization tab alone; #data-blank-state is the Data tab's, which the
+# ticket names as the working reference.
+step: the prioritization tab shows its blank state
+  ```js
+  (() => {
+    const visible = el => !!el && getComputedStyle(el).display !== 'none';
+    const blank = document.getElementById('analysis-blank-state');
+    const sections = document.getElementById('analysis-sections-wrapper');
+    const data_blank = document.getElementById('data-blank-state');
+
+    // The ticket quotes the copy verbatim.
+    const title = (blank?.querySelector('.blank-state-title') || {}).textContent.trim();
+    const subtitle = (blank?.querySelector('.blank-state-subtitle') || {}).textContent.trim();
+    const expected_title = 'Add data to prioritize analysis';
+    const expected_subtitle = 'Select a dataset from the left panel to add it to the map and start your prioritization analysis.';
+
+    const mismatches = [
+      visible(blank) ? null : 'the blank state is hidden',
+      visible(sections) ? 'the Area/Population share cards are on screen' : null,
+      title === expected_title ? null : 'title reads "' + title + '"',
+      subtitle === expected_subtitle ? null : 'subtitle reads "' + subtitle + '"',
+      visible(data_blank) ? null : 'the Data tab is not blank'
+    ].filter(Boolean);
+
+    QA.verdict('prioritization-blank', mismatches.length === 0,
+      mismatches.length ? mismatches.join('; ') : 'blank state shown, share cards hidden, Data tab blank too');
+  })()
+  ```
+
+# The other side of the gate: with a layer added the tab must render its cards
+# again, so this pins down that the fix does not simply hide the tab.
+step: the prioritization tab shows the share cards
+  ```js
+  (() => {
+    const visible = el => !!el && getComputedStyle(el).display !== 'none';
+    const blank = document.getElementById('analysis-blank-state');
+    const sections = document.getElementById('analysis-sections-wrapper');
+
+    const m = document.body.innerText.match(/areas spanning ([0-9,]+) km/);
+    const extent = m ? parseInt(m[1].replace(/,/g, ''), 10) : null;
+
+    const mismatches = [
+      visible(sections) ? null : 'the share cards are hidden',
+      visible(blank) ? 'the blank state is on screen' : null,
+      extent > 0 ? null : 'no Area share sentence on screen'
+    ].filter(Boolean);
+
+    QA.verdict('prioritization-cards', mismatches.length === 0,
+      mismatches.length ? mismatches.join('; ') : 'share cards shown over ' + extent + ' km2');
+  })()
+  ```
