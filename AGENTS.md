@@ -106,6 +106,40 @@ Verified sequence (Claude): navigated a workmux worktree subdomain
 (`http://test2.eae.localhost/tool/s/`), screenshotted it, used `find` to
 locate a link element, clicked it, and confirmed the resulting page.
 
+## Spawning and managing worktrees from inside the sandbox
+
+Agents in `pi-sandbox` can run `workmux` directly — spawn worktrees, watch
+other agents, send them prompts — but the `workmux` on the sandbox PATH is
+**not** the real CLI. It is a shim that forwards to a host-side daemon
+(`workmux-ctl`), because workmux drives tmux and tmux access from a sandbox is
+a host-shell escape in one line (`tmux send-keys` into any unsandboxed pane).
+See `notes/workmux-bridge/README.md`; the `~/nix` half is applied from
+`notes/workmux-bridge/workmux-bridge.patch` (see that README for the apply
+steps and the mandatory `git add` — Nix reads the git tree).
+
+From inside the sandbox it looks like the normal CLI:
+
+```sh
+workmux add my-feature --prompt "do the thing"   # worktree + tmux window, agent inside
+workmux ls | status | wait | send | capture | close | rm | merge | rebase
+```
+
+Refused by design: `run` (arbitrary command in an unsandboxed pane),
+`setup`/`claude`/`config`/`sandbox`/`update`/`dashboard`/`sidebar`, unknown
+commands and flags, cross-project `project:handle` targets, and `rm`/`merge` of
+worktrees that were not created through the bridge. Hooks (`post_create`, i.e.
+`nix run .#worktree-setup`) execute host-side and are opt-in via `ALLOW_HOOKS`
+in `~/.sandbox/workmux/policy.env` (nix-managed, default 1).
+
+The project's `.workmux.yaml` is **pinned when pi-sandbox starts**: pane
+commands and hooks come from that copy, so after editing it on the host run
+`workmux-ctl reload`; an edit made inside the sandbox is deliberately ignored
+(otherwise a repo write would become host code execution).
+
+Host-side ops: `workmux-ctl status` (socket, resolved workmux, policy, live
+sessions), `workmux-ctl reload`, and `~/.sandbox/workmux/audit.log` — every
+request with its argv, cwd, injected flags and exit code.
+
 ## Gotchas
 
 - Bash tool calls don't share shell state — see the note above. This is
@@ -145,6 +179,10 @@ locate a link element, clicked it, and confirmed the resulting page.
 | Subdomain 404 with "no dev-server running for worktree" | that worktree's `run-worktree` isn't up yet |
 | Paver-backed action fails immediately ("Paver socket connection failed"), even though the log said "Paver started with PID: ..." | `paver/paver` binary doesn't exist in this worktree (gitignored, never built by `worktree-setup`) — build it once: `nix develop ../.. --command make -C paver build`, then restart `run-worktree` |
 | Links doubled (`/tool/tool/...`) | see `window.BASE` gotcha above |
+| `workmux: command not found` inside a sandbox | the shim isn't installed yet — apply the `~/nix` bridge patch and rebuild, then start a fresh pi-sandbox (see the workmux section above); if it persists, that project's devShell ships its own `workmux`, which is prepended to the sandbox PATH and shadows the shim |
+| `workmux: no workmux bridge in this environment` | `workmux` was run outside pi-sandbox (host: use the real CLI), or the host daemon is down — `workmux-ctl status` on the host |
+| `workmux add` refused: "`.workmux.yaml` was modified since this pi-sandbox started" | the config is pinned at launch; review the edit on the host and run `workmux-ctl reload` there |
+| `workmux: this directory is not part of a live pi-sandbox session` | registering happens at pi-sandbox launch — restart the agent in that checkout |
 
 ## Database access
 

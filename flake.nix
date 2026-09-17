@@ -1019,7 +1019,14 @@ $EXTRA_FIELDS"
             run-worktree
             worktree-setup
             worktree-teardown
-            workmux.packages.${system}.default
+            # NOTE: the real `workmux` is deliberately NOT in the devShell.
+            # The sandbox prepends devShell entries to PATH, so a workmux here
+            # would shadow the workmux-bridge shim (nix/sandbox/workmux-ctl.nix
+            # in ~/nix) and hand sandboxed agents the real CLI — which cannot
+            # reach tmux, and must not: tmux access is a host-shell escape.
+            # Inside the sandbox `workmux` is the bridge shim; on the host it is
+            # the home-manager-installed binary (`workmux` in home/darwin.nix),
+            # and `jira-work` below still runs it straight from the flake input.
             jira-list
             jira-view
             jira-figma
