@@ -17,11 +17,10 @@ pre_remove:
   - nix run .#worktree-teardown
 
 panes:
-  - command: nix develop --command run-worktree
-  # No `nix develop --command` wrapper here: pi-sandbox loads this project's
-  # flake devShell itself (loadFlakeDevEnv), and workmux only resolves the
-  # <agent> placeholder when it is the whole pane command.
+  # One pane: the agent starts/restarts the worktree dev-server itself
+  # (AGENTS.md "Worktree dev-server: you own it").
+  # No `nix develop --command` wrapper: pi-sandbox loads the flake devShell
+  # itself (loadFlakeDevEnv), and workmux only resolves <agent> when it is the
+  # whole pane command.
   - command: <agent>
     focus: true
-    split: vertical
-    percentage: 80

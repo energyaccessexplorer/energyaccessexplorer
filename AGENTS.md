@@ -56,27 +56,54 @@ nix develop --command run   # run_in_background: true
 
 **This checkout's dev-server** — the one that actually serves your URL:
 
-- Main checkout: part of `run` above (also proxies every worktree's subdomain
-  — it must be running for *any* `*.eae.localhost` URL to resolve, including
-  your own worktree's).
-- Worktree: `nix develop --command run-worktree` (also long-running — run in
-  background; refuses to run outside a worktree; listens on
-  `/tmp/eae-dev-<name>.sock`; also starts this worktree's own Paver on
-  `/tmp/paver-server-<name>.sock`). **Paver needs its binary built once per
-  worktree** — `paver/paver` is gitignored, and `worktree-setup` only links
-  the submodule, it never builds it. Check first (`ls paver/paver`); only
-  build if it's missing:
-  ```sh
-  nix develop ../.. --command make -C paver build
-  ```
-  (run from the worktree root; ignore a trailing `envsubst: command not
-  found` error — that's the unrelated `paver.service` templating step, the
-  binary is already built by then). Skip this entirely if `paver/paver`
-  already exists — no need to rebuild on every run.
+- **Main checkout**: part of `run` above (it also proxies every worktree's
+  subdomain — it must be running for *any* `*.eae.localhost` URL to resolve,
+  including your own worktree's).
+- **Worktree**: yours to run. See below.
+
+### Worktree dev-server: you own it
+
+A worktree's `workmux` window holds **one pane: you** — nothing starts
+`run-worktree` for you. That is deliberate: owning the process is what lets you
+restart it when a broken build wedges the watcher (the old separate-pane setup
+left you no handle on it).
 
 ```sh
-ls /tmp/eae-dev-*.sock /tmp/paver-server-*.sock 2>&1   # confirms which worktree dev-servers (and their Pavers) are up
+# start — worktree root; it refuses to run in the main checkout
+nohup run-worktree </dev/null > /tmp/eae-dev-<name>.log 2>&1 &
+echo $! > /tmp/eae-dev-<name>.pid
+
+# wait for the socket (~10-30s; Paver's first macOS launch can take a minute)
+ls /tmp/eae-dev-<name>.sock
+
+# restart — the TERM trap stops Paver too, and removes both sockets + pidfile
+kill $(cat /tmp/eae-dev-<name>.pid)
+
+# no pidfile (killed -9, hand-launched)? find and clear the holders:
+fuser -u /tmp/eae-dev-<name>.sock
+rm -f /tmp/eae-dev-<name>.sock /tmp/paver-server-<name>.sock
 ```
+
+- Both start lines exactly as written: `&` must background `nohup run-worktree`
+  itself — put a `cd … &&` in front and `$!` is a wrapper subshell, so `kill`
+  on it silently does nothing while the dev server keeps running.
+- `nix develop --command run-worktree` if it isn't on `PATH`.
+- Dev server and Paver both log to `/tmp/eae-dev-<name>.log` (Paver lines are
+  prefixed `PAVER:`) — `tail -50` it instead of guessing at a 500.
+- `pgrep`/`ps` are blocked in the sandbox; `fuser` is not.
+- Never leave two dev servers racing for one socket; check
+  `ls /tmp/eae-dev-*.sock /tmp/paver-server-*.sock` before restarting.
+
+**Paver needs its binary built once per worktree** — `paver/paver` is
+gitignored, and `worktree-setup` only links the submodule, it never builds
+it. Check first (`ls paver/paver`); only build if it's missing:
+```sh
+nix develop ../.. --command make -C paver build
+```
+(run from the worktree root; ignore a trailing `envsubst: command not found`
+error — that's the unrelated `paver.service` templating step, the binary is
+already built by then). Skip this entirely if `paver/paver` already exists —
+no need to rebuild on every run.
 
 **One-off DB queries** (e.g. looking up a login email) — single-shot, no
 interactive REPL:
@@ -149,15 +176,18 @@ request with its argv, cwd, injected flags and exit code.
   worktree's — check that first.
 - A worktree's dev-server not up yet shows as a 404 from the main
   dev-server's router with an explicit "no dev-server running for worktree
-  '<name>'" message — that's expected, just run `run-worktree` there.
+  '<name>'" message — that's expected; start it yourself (see "Worktree
+  dev-server: you own it" above).
 - Website changes (`website/`) are **not** watched/rebuilt automatically —
   only `tool/src`, `tool/stylesheets`, `tool/views`, and `admin/src` are.
   Rebuild website manually (`bmake` in `website/`) after edits.
-- If a build breaks and the watcher stops picking up changes, do **not** try
-  to restart the dev server — sandboxed agents can't do this. Instead run
-  `bmake` directly in the affected submodule (`tool/`, `admin/`, or
-  `website/`, you are already inside `nix develop`), read the error, fix it,
-  and re-run `bmake` — repeat until it builds clean.
+- If a build breaks and the watcher stops picking up changes, fix it and
+  then **restart your dev-server** (see "Worktree dev-server: you own it"
+  above) — the watcher won't recover on its own, and in a worktree restarting
+  it is entirely in your hands. While the build is broken, run `bmake`
+  directly in the affected submodule (`tool/`, `admin/`, or `website/`; you
+  are already inside `nix develop`), read the error, fix it, and re-run
+  `bmake` — repeat until it builds clean.
 - `*.eae.localhost` needs a local dnsmasq + `/etc/resolver/localhost` setup
   to resolve via system DNS; Chrome/puppeteer resolve `*.localhost` to
   loopback on their own regardless, so browser-driven testing works even if
@@ -175,9 +205,10 @@ request with its argv, cwd, injected flags and exit code.
 | Binary "not on PATH" though it's in the nix store | ran it in a separate Bash call from `nix develop` — use `nix develop --command <cmd>` as one call |
 | `/tmp/eae-pgrest.sock` (or departer/eae-postgres) missing | `nix develop --command run` (background) in the **main checkout** |
 | `/tmp/paver-server.sock` missing | `nix develop --command run` (background) in the **main checkout** |
-| `/tmp/eae-dev-<name>.sock` or `/tmp/paver-server-<name>.sock` missing | `nix develop --command run-worktree` (background) in that worktree — starts both |
-| Subdomain 404 with "no dev-server running for worktree" | that worktree's `run-worktree` isn't up yet |
-| Paver-backed action fails immediately ("Paver socket connection failed"), even though the log said "Paver started with PID: ..." | `paver/paver` binary doesn't exist in this worktree (gitignored, never built by `worktree-setup`) — build it once: `nix develop ../.. --command make -C paver build`, then restart `run-worktree` |
+| `/tmp/eae-dev-<name>.sock` or `/tmp/paver-server-<name>.sock` missing | in a worktree they're yours to start — see "Worktree dev-server: you own it" above (one command starts both) |
+| Subdomain 404 with "no dev-server running for worktree" | that worktree's dev-server isn't up — start it; a 404 for *every* subdomain means the main checkout's `run` is down instead |
+| Paver-backed action fails immediately ("Paver socket connection failed"), even though the log said "Paver started with PID: ..." | `paver/paver` binary doesn't exist in this worktree (gitignored, never built by `worktree-setup`) — build it once: `nix develop ../.. --command make -C paver build`, then restart the dev-server (`kill $(cat /tmp/eae-dev-<name>.pid)`, start it again) |
+| `kill $(cat /tmp/eae-dev-<name>.pid)` does nothing (sockets still there, log never says "Stopping…") | you recorded a wrapper-subshell pid — the launcher had a `cd … &&` in front of `nohup run-worktree`. `fuser -u /tmp/eae-dev-<name>.sock` for the real holder, kill it, `rm -f` both sockets |
 | Links doubled (`/tool/tool/...`) | see `window.BASE` gotcha above |
 | `workmux: command not found` inside a sandbox | the shim isn't installed yet — apply the `~/nix` bridge patch and rebuild, then start a fresh pi-sandbox (see the workmux section above); if it persists, that project's devShell ships its own `workmux`, which is prepended to the sandbox PATH and shadows the shim |
 | `workmux: no workmux bridge in this environment` | `workmux` was run outside pi-sandbox (host: use the real CLI), or the host daemon is down — `workmux-ctl status` on the host |

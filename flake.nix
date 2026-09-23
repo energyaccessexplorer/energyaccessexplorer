@@ -613,6 +613,9 @@ start the dev-server(s) and open this URL in a real browser (Claude:
 claude-in-chrome; Kimi: kimi-webbridge) — same steps for every worktree,
 just with __NAME__ as your subdomain. See AGENTS.md for the generic
 overview and gotchas.
+
+No pane runs this worktree's dev-server: you start and restart it yourself —
+see "Worktree dev-server: you own it" in AGENTS.md before browsing your URL.
 EOF
           sed -i.bak "s/__NAME__/$NAME/g" WORKTREE.md && rm -f WORKTREE.md.bak
 
@@ -942,8 +945,13 @@ $EXTRA_FIELDS"
           NAME=$(cat .worktree)
           export DEV_SOCKET="/tmp/eae-dev-''${NAME}.sock"
           export PAVER_SOCKET="/tmp/paver-server-''${NAME}.sock"
+          PIDFILE="/tmp/eae-dev-''${NAME}.pid"
 
           rm -f "$DEV_SOCKET"
+
+          # Killing this pid runs the TERM trap below — it is how the agent
+          # restarts the dev server now that no pane runs it.
+          echo $$ > "$PIDFILE"
 
           # Start Paver first: its first-launch GDAL dylib validation on macOS
           # can take a minute or more, so let it warm up while the dev server
@@ -967,7 +975,7 @@ $EXTRA_FIELDS"
                 kill "$pid" 2>/dev/null
               fi
             done
-            rm -f "$DEV_SOCKET" "$PAVER_SOCKET"
+            rm -f "$DEV_SOCKET" "$PAVER_SOCKET" "$PIDFILE"
             exit
           }
 
