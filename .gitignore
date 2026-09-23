@@ -20,3 +20,9 @@ __pycache__
 # PPT export tooling (local, not for commit)
 /ppt-exports
 /tools/libreoffice-headless/result
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/
+
+# RLM scratch (models cache, throwaway scripts run from the repo root).
+/.rlm/
