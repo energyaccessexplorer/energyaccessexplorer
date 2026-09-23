@@ -1,0 +1,193 @@
+# The summary presentation is built entirely in the page: report.js hands a
+# PptxGenJS object to the browser's own download path, with no server round trip
+# and no URL the network could be watched on. The one place the finished bytes
+# exist is the object URL the browser would download from, so that is where the
+# test reads them — the file a user gets, not a re-render with the test's own
+# parameters.
+#
+# The captured state lives in `window.PPT_QA`, not on `QA`: the project's
+# "the QA helpers are installed" step assigns a fresh object to `window.QA`, and
+# it is re-run part way through the scenario's Given block, so anything kept on
+# `QA` would be thrown away before the deck is built.
+
+step: the PowerPoint download is intercepted
+  ```bash
+  agent-browser eval --stdin > /dev/null <<'EOF'
+  (() => {
+    if (!window.PPT_QA) {
+      window.PPT_QA = { "blobs": [], "errors": [] };
+      const create = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = function(blob) {
+        if (blob) window.PPT_QA.blobs.push(blob);
+        return create(blob);
+      };
+    }
+    return { "intercepted": true };
+  })()
+  EOF
+  ```
+
+# The share cards are the reference. Their swatches are computed background
+# colours, so each is normalised to the hex a slide would carry.
+step: the share cards have rendered
+  ```bash
+  agent-browser wait --fn '[...document.querySelectorAll(".index-graphs-section .discrete-scale .scale-item")].length > 1' --timeout 25000 > /dev/null
+  echo '{"share cards": true}'
+  ```
+
+step: the presentation's share cards are read
+  ```js
+  (() => {
+    const to_hex = s => {
+      const m = String(s).match(/\d+/g);
+      return m && m.length >= 3 ? '#' + m.slice(0, 3).map(n => (+n).toString(16).padStart(2, '0')).join('') : String(s);
+    };
+
+    const card = document.querySelector('.index-graphs-section .discrete-scale');
+    if (!card) throw new Error('no share card scale on screen - is the Prioritization tab shown?');
+
+    PPT_QA.cards = [...card.querySelectorAll('.scale-item')].map(item => [
+      item.querySelector('dt > span').textContent.trim(),
+      to_hex(getComputedStyle(item.querySelector('.scale-circle')).backgroundColor),
+    ]);
+
+    if (!PPT_QA.cards.length) throw new Error('the share card scale has no bucket items');
+    return JSON.stringify(PPT_QA.cards);
+  })()
+  ```
+
+# Three clicks stand between the analysis screen and the file, and the deck is
+# only built by the last of them: the export control opens the export options,
+# the summary-presentation option opens the prioritised-locations table, and
+# confirming the download there is what builds the presentation. The first
+# click is skipped if the modal is already up — the earlier scenarios in the
+# suite leave it open.
+step: the summary presentation is generated
+  ```bash
+  agent-browser eval --stdin > /dev/null <<'EOF'
+  (() => {
+    if (!document.getElementById("export-options-modal")) {
+      const opener = document.getElementById("export-button");
+      if (!opener) throw new Error("no export control on the analysis screen");
+      opener.click();
+    }
+    return { "opened": true };
+  })()
+  EOF
+
+  agent-browser wait --fn '[...document.querySelectorAll("#export-options-modal .export-option-card button")].some(b => { const s = b.querySelector("span"); return s && s.getAttribute("data-t") === "modal.export.summary_presentation.button"; })' --timeout 25000 > /dev/null
+
+  agent-browser eval --stdin > /dev/null <<'EOF'
+  (() => {
+    const option = [...document.querySelectorAll("#export-options-modal .export-option-card button")]
+      .find(b => { const s = b.querySelector("span"); return s && s.getAttribute("data-t") === "modal.export.summary_presentation.button"; });
+    if (!option) throw new Error("the export options offer no summary presentation");
+    option.click();
+    return { "chose": "summary presentation" };
+  })()
+  EOF
+
+  agent-browser wait --fn '!!document.querySelector("#high-priority-areas-list-all .modal-footer-bar button")' --timeout 30000 > /dev/null
+
+  agent-browser eval --stdin > /dev/null <<'EOF'
+  (() => {
+    const confirm = document.querySelector("#high-priority-areas-list-all .modal-footer-bar button");
+    if (!confirm) throw new Error("the prioritised-locations table offers no download");
+    confirm.click();
+    return { "confirmed": true };
+  })()
+  EOF
+
+  # The deck is assembled in the page in a second or two; the margin is for a
+  # cold basemap tile and a cold logo fetch, which the deck embeds per map slide.
+  for i in $(seq 1 40); do
+    n=$(agent-browser eval 'window.PPT_QA ? PPT_QA.blobs.length : 0' 2>/dev/null | tail -1 | tr -dc '0-9')
+    [ "${n:-0}" != "0" ] && echo '{"presentation": "downloaded"}' && exit 0
+    sleep 1
+  done
+
+  echo 'the presentation was never handed to its blob sink' >&2
+  agent-browser eval 'JSON.stringify({"blobs": PPT_QA.blobs.length, "errors": PPT_QA.errors, "table": !!document.querySelector("#high-priority-areas-list-all"), "options": !!document.querySelector("#export-options-modal")})' >&2
+  exit 1
+  ```
+
+step: the presentation is unzipped
+  ```js
+  (async () => {
+    if (!PPT_QA.blobs.length) throw new Error('no presentation has been downloaded');
+
+    PPT_QA.zip = await JSZip.loadAsync(PPT_QA.blobs[PPT_QA.blobs.length - 1]);
+    PPT_QA.slides = Object.keys(PPT_QA.zip.files).filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n)).sort();
+
+    if (!PPT_QA.slides.length) throw new Error('the downloaded file carries no slides');
+    return PPT_QA.slides.length;
+  })()
+  ```
+
+# The share table is the only table whose header row is exactly the bucket labels,
+# so the slide is found by looking for that row rather than by slide number — the
+# deck's order is not part of the promise. A row is only a candidate if it has as
+# many cells as there are buckets: the priority areas table's own columns are
+# drawn from the same vocabulary (High/Medium/Low), so matching on the labels
+# alone would happily read that table's class column instead.
+#
+# A cell's fill lives in its `<a:tcPr>`, and the cell's text colour sits before
+# it, so the fill is read from that block rather than from the first colour in
+# the cell.
+step: the presentation's share legend is extracted
+  ```js
+  (async () => {
+    if (!PPT_QA.zip) throw new Error('the presentation has not been unzipped');
+    const labels = PPT_QA.cards.map(c => c[0]);
+
+    for (const name of PPT_QA.slides) {
+      const xml = await PPT_QA.zip.file(name).async('string');
+
+      for (const row of xml.split('<a:tr').slice(1)) {
+        const cells = [...row.matchAll(/<a:tc(?=[ >])[\s\S]*?(?=<a:tc[ >]|<\/a:tr>)/g)].map(m => {
+          const text = [...m[0].matchAll(/<a:t>([^<]*)<\/a:t>/g)].map(t => t[1]).join('').trim();
+          const props = (m[0].match(/<a:tcPr[\s\S]*?<\/a:tcPr>/) || [])[0] || '';
+          const fill = (props.match(/<a:srgbClr val="([0-9A-Fa-f]{6})"/) || [])[1];
+          return [text, fill ? '#' + fill.toLowerCase() : null];
+        }).filter(c => c[0]);
+
+        if (cells.length === labels.length && cells.every(c => labels.some(l => l === c[0]))) {
+          PPT_QA.legend = cells;
+          return name;
+        }
+      }
+    }
+
+    throw new Error('no slide carries the share legend - expected a table headed by the share bucket labels');
+  })()
+  ```
+
+step: the presentation's share legend labels are compared
+  ```js
+  (() => {
+    if (!PPT_QA.legend) throw new Error('the share legend has not been extracted');
+
+    const shown    = PPT_QA.legend.map(c => c[0]).join(' | ');
+    const expected = PPT_QA.cards.map(c => c[0]).join(' | ');
+    return QA.verdict('ppt-legend-labels', shown === expected, 'presentation "' + shown + '", cards "' + expected + '"');
+  })()
+  ```
+
+step: the presentation's share legend colours are compared
+  ```js
+  (() => {
+    if (!PPT_QA.legend) throw new Error('the share legend has not been extracted');
+
+    const shown    = PPT_QA.legend.map(c => c[1]).join(',');
+    const expected = PPT_QA.cards.map(c => c[1]).join(',');
+    return QA.verdict('ppt-legend-colours', PPT_QA.legend.every((c, i) => c[1] === PPT_QA.cards[i][1]), 'presentation ' + shown + ', cards ' + expected);
+  })()
+  ```
+
+Composite: the presentation's share legend labels match the share cards
+  When the presentation's share legend labels are compared
+  Then I should see "ppt-legend-labels: OK"
+
+Composite: the presentation's share legend colours match the share cards
+  When the presentation's share legend colours are compared
+  Then I should see "ppt-legend-colours: OK"
