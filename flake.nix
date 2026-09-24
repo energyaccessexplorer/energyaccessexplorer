@@ -535,6 +535,157 @@
           echo "Done. Local database loaded with production data."
         '';
 
+        update-submodules = pkgs.writeShellScriptBin "update-submodules" ''
+          set -eu
+
+          # Submodules live at the repo root, one per entry in .gitmodules,
+          # and in worktrees they are separate worktrees of those repos on the
+          # worktree's branch. 'main' would already be checked out in the main
+          # checkout, so this only makes sense there.
+          if [ -f .worktree ]; then
+            echo "Error: this is a worktree (.worktree marker present)."
+            echo "Its submodules are on the worktree's branch, and 'main' is checked"
+            echo "out in the main checkout — run this there instead."
+            exit 1
+          fi
+
+          echo "Fetching and fast-forwarding submodules to their upstream..."
+          echo ""
+          echo "(each submodule's checked-out branch -> its @{u}; in practice"
+          echo " origin/main for most, origin/trunk and origin/master for the rest)"
+          echo ""
+
+          # Names are git config identifiers (no spaces), so the word-split loop
+          # is safe; paths are then read back verbatim per name.
+          NAMES=$(${pkgs.git}/bin/git config --file .gitmodules --name-only --get-regexp '\.path$' \
+            | ${pkgs.gnused}/bin/sed 's/^submodule\.//; s/\.path$//')
+
+          FAILED=""
+          for name in $NAMES; do
+            sub=$(${pkgs.git}/bin/git config --file .gitmodules "submodule.$name.path")
+
+            if [ ! -e "$sub/.git" ]; then
+              printf '  skip   %-10s (not initialized)\n' "$sub"
+              continue
+            fi
+
+            if ! ${pkgs.git}/bin/git -C "$sub" fetch --all --quiet; then
+              printf '  FAIL   %-10s (fetch failed)\n' "$sub"
+              FAILED="$FAILED $sub"
+              continue
+            fi
+
+            branch=$(${pkgs.git}/bin/git -C "$sub" rev-parse --abbrev-ref HEAD)
+            if [ "$branch" = "HEAD" ]; then
+              printf '  skip   %-10s (detached HEAD)\n' "$sub"
+              continue
+            fi
+
+            # Submodules here are not all on 'main' (database and departer use
+            # 'trunk', offroad uses 'master'), so track the checked-out branch's
+            # upstream rather than hardcoding one branch name.
+            upstream=$(${pkgs.git}/bin/git -C "$sub" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null) \
+              || upstream="origin/$branch"
+            if ! ${pkgs.git}/bin/git -C "$sub" rev-parse --verify --quiet "$upstream" >/dev/null; then
+              printf '  skip   %-10s (no upstream for %s)\n' "$sub" "$branch"
+              continue
+            fi
+
+            before=$(${pkgs.git}/bin/git -C "$sub" rev-parse --short HEAD)
+            if ${pkgs.git}/bin/git -C "$sub" merge --ff-only "$upstream" >/dev/null 2>&1; then
+              after=$(${pkgs.git}/bin/git -C "$sub" rev-parse --short HEAD)
+              if [ "$before" = "$after" ]; then
+                printf '  ok     %-10s (already at %s, %s)\n' "$sub" "$upstream" "$after"
+              else
+                printf '  ok     %-10s (%s -> %s, %s)\n' "$sub" "$before" "$after" "$upstream"
+              fi
+            else
+              printf '  FAIL   %-10s (cannot fast-forward %s to %s)\n' "$sub" "$branch" "$upstream"
+              FAILED="$FAILED $sub"
+            fi
+          done
+
+          echo ""
+          if [ -n "$FAILED" ]; then
+            echo "Some submodules could not be updated:$FAILED"
+            echo "(dirty tree or diverged branch — resolve manually in each)"
+            exit 1
+          fi
+
+          echo "All submodules up to date with their upstream."
+          echo "Note: the recorded submodule pointers in this repo are now stale"
+          echo "— 'git status' will show them; commit the new ones if you want to pin them."
+        '';
+
+        push-submodules = pkgs.writeShellScriptBin "push-submodules" ''
+          set -eu
+
+          # Pushes each submodule's currently checked-out branch to origin,
+          # setting its upstream on the first push (`git push -u origin HEAD`).
+          # Unlike update-submodules this is safe in a worktree too: there the
+          # submodules are worktrees on the worktree's branch, and pushing them
+          # is exactly how the branch gets shared — but note this pushes only
+          # committed work, and never the superproject itself.
+          echo "Pushing submodules' checked-out branches (git push -u origin HEAD)..."
+          echo ""
+
+          # Names are git config identifiers (no spaces), so the word-split loop
+          # is safe; paths are then read back verbatim per name.
+          NAMES=$(${pkgs.git}/bin/git config --file .gitmodules --name-only --get-regexp '\.path$' \
+            | ${pkgs.gnused}/bin/sed 's/^submodule\.//; s/\.path$//')
+
+          FAILED=""
+          for name in $NAMES; do
+            sub=$(${pkgs.git}/bin/git config --file .gitmodules "submodule.$name.path")
+
+            if [ ! -e "$sub/.git" ]; then
+              printf '  skip   %-10s (not initialized)\n' "$sub"
+              continue
+            fi
+
+            branch=$(${pkgs.git}/bin/git -C "$sub" rev-parse --abbrev-ref HEAD)
+            if [ "$branch" = "HEAD" ]; then
+              printf '  skip   %-10s (detached HEAD)\n' "$sub"
+              continue
+            fi
+
+            # How many commits are not on the upstream yet — also tells us when
+            # there is nothing to do. No upstream yet (a brand-new branch) is
+            # precisely the case -u exists for.
+            if upstream=$(${pkgs.git}/bin/git -C "$sub" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null); then
+              pending=$(${pkgs.git}/bin/git -C "$sub" rev-list --count "$upstream..HEAD")
+            else
+              upstream="origin/$branch"
+              pending="new"
+            fi
+
+            if [ "$pending" = "0" ]; then
+              printf '  ok     %-10s (already up to date with %s)\n' "$sub" "$upstream"
+              continue
+            fi
+
+            if out=$(${pkgs.git}/bin/git -C "$sub" push -u origin HEAD 2>&1); then
+              case "$pending" in
+                new) printf '  ok     %-10s (new branch %s -> %s)\n' "$sub" "$branch" "$upstream" ;;
+                *)   printf '  ok     %-10s (%s -> %s, %s new commit(s))\n' "$sub" "$upstream" "$branch" "$pending" ;;
+              esac
+            else
+              printf '  FAIL   %-10s (push failed)\n' "$sub"
+              printf '%s\n' "$out" | ${pkgs.gnused}/bin/sed '/^$/!s/^/         /'
+              FAILED="$FAILED $sub"
+            fi
+          done
+
+          echo ""
+          if [ -n "$FAILED" ]; then
+            echo "Some submodules could not be pushed:$FAILED"
+            echo "(no access, non-fast-forward, or no commits on the branch — resolve manually)"
+            exit 1
+          fi
+
+          echo "All submodules pushed."
+        '';
+
         # libreoffice-bin's stock .app crashes headless on Darwin (its
         # NSApplicationLoad-calling spellchecker aborts without a
         # WindowServer session) -- tools/libreoffice-headless patches that.
@@ -1043,6 +1194,8 @@ $EXTRA_FIELDS"
             database
             prod-database
             prod-pull
+            update-submodules
+            push-submodules
             soffice
           ];
 
@@ -1099,6 +1252,8 @@ $EXTRA_FIELDS"
             echo "  stop            - Stop all services"
             echo "  database        - Open database shell (psql)"
             echo "  prod-database   - Open production database shell via eae-prod (SSH)"
+            echo "  update-submodules - Fetch and fast-forward every submodule to its upstream (origin/main for most)"
+            echo "  push-submodules - Push every submodule's current branch to origin (git push -u origin HEAD)"
             echo "  workmux add <n> - Create a worktree + tmux window for parallel agents"
             echo "  jira-list       - List EAE tickets assigned to you"
             echo "  jira-view <KEY> - View a ticket and download its attachments to jira-attachments/<KEY>"
