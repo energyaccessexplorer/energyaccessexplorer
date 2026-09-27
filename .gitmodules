@@ -19,3 +19,6 @@
 [submodule "offroad"]
 	path = offroad
 	url = git@github.com:energyaccessexplorer/offroad.git
+[submodule "maas"]
+	path = maas
+	url = git@github.com:energyaccessexplorer/maas.git
