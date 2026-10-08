@@ -1,0 +1,156 @@
+# Vocabulary for the EAE-519 reproduction.
+#
+# The "filtered areas" are the cells that satisfy every active data layer's
+# own criteria, applied to the map by the Timeline-epic toggle "Only show
+# areas that meet all data layer criteria" (tool/src/a.js apply_criteria_mask()).
+# The report's trigger is a range filter on one data layer — Global Horizontal
+# Irradiation narrowed to 2000-2800 kWh/m² — with points and lines active as
+# other data layers.
+#
+# The observation is a `step:` leaf that rebuilds the mask the way
+# apply_criteria_mask() does and then checks the two known escape hatches for
+# the vector layers. It publishes one line into the fixed #qa-verdict banner so
+# the scenario's Actual:/Expected: branches read it as ordinary visible text.
+
+# The analysis screen opens with a geography's default layers already active.
+# The EAE-519 report kept the two raster layers active and turned the rest off
+# (the outline cannot be deactivated, so it is never touched).
+step: I keep only the "{a}" and "{b}" data layers
+  ```bash
+  agent-browser eval '(() => { const keep = new Set(["{a}", "{b}"]); let n = 0; for (const d of [...STATE.datasets]) { if (d.on && d.category.name !== "outline" && !keep.has(d.name)) { d.turn(false); n++; } } return "off:" + n; })()' > /dev/null
+
+  agent-browser wait --fn '(() => { const on = STATE.datasets.filter(d => d.on && d.category.name !== "outline").map(d => d.name); return on.length === 2 && on.indexOf("{a}") > -1 && on.indexOf("{b}") > -1; })()' --timeout 25000 > /dev/null
+  echo '{"kept": ["{a}", "{b}"]}'
+  ```
+
+# A data layer's own range filter (the card's min/max slider). The slider's
+# end_callback commits exactly this state: the _domain pair, then
+# COMMIT("datasets"), which re-runs the analysis and re-applies the mask.
+step: the "{name}" data layer is restricted to "{min}" to "{max}"
+  ```bash
+  agent-browser eval '(() => { const d = STATE.datasets.find(x => x.name === "{name}"); if (!d) throw new Error("no dataset named {name}"); d._domain.min = parseFloat("{min}"); d._domain.max = parseFloat("{max}"); COMMIT("datasets"); return JSON.stringify(d._domain); })()' > /dev/null
+
+  agent-browser wait --fn '(() => { const d = STATE.datasets.find(x => x.name === "{name}"); return d && d._domain.min === parseFloat("{min}") && d._domain.max === parseFloat("{max}"); })()' --timeout 15000 > /dev/null
+  echo '{"restricted": "{name}"}'
+  ```
+
+# Points and lines fetch and parse their GeoJSON asynchronously into
+# vectors.data.features — separately from the rasterised copy the analysis uses.
+step: the vector data layers have parsed
+  ```bash
+  agent-browser wait --fn '(() => { const v = STATE.datasets.filter(d => d.on && d.vectors); return v.length > 0 && v.every(d => d.vectors.data && d.vectors.data.features && d.vectors.data.features.length); })()' --timeout 30000 > /dev/null
+  echo '{"vectors": true}'
+  ```
+
+# Tick the toggle (its own onchange handler) and wait for apply_criteria_mask()
+# to mark every dataset it can mask — the same predicate the function uses.
+step: the filtered areas are applied to every data layer
+  ```bash
+  agent-browser eval '(() => { const c = document.getElementById("timeline-filters-toggle"); if (!c) throw new Error("no filtered-areas toggle"); if (!c.checked) { c.checked = true; c.dispatchEvent(new Event("change", { bubbles: true })); } return "enabled"; })()' > /dev/null
+
+  agent-browser wait --fn '(() => STATE.datasets.filter(d => d.on && d.type !== "polygons-boundaries" && ((d.raster && d.raster.canvas) || (d.vectors && d.vectors.data))).every(d => d._masked === true))()' --timeout 30000 > /dev/null
+  agent-browser wait --fn 'MAPBOX.loaded()' --timeout 25000 > /dev/null
+  echo '{"filtered": true}'
+  ```
+
+# The observation. Rebuilds criteria_mask() + compoundMask() the way
+# apply_criteria_mask() does, then checks the two escape hatches:
+#   - lines: rasters.js intersect() over __rasterindexes is any-pixel-wins, so
+#     a line with ANY pixel inside the mask is drawn whole, across the
+#     filtered-out cells as well;
+#   - points: the cluster layer (id + "-clusters", filter ['has','point_count'])
+#     carries no __visible check, so clusters of filtered-out points render.
+# Visible features are read from the map sources, so this is what the map is
+# actually drawing, not a re-derivation of __visible alone.
+step: the point and line layers are compared with the filtered areas
+  ```js
+  (() => {
+    const type = STATE.index;
+    const list = STATE.datasets
+      .filter(d => d.on)
+      .filter(d => d.raster && d.analysis)
+      .filter(d => {
+        if (d.type === 'polygons-boundaries') return false;
+        return !!(d.domain && d._domain);
+      });
+
+    const mask = new Int8Array(OUTLINE.raster.data.length).fill(1);
+    const afns = list.map(d => d._afn(type));
+
+    for (let i = 0; i < mask.length; i += 1) {
+      for (let j = 0; j < list.length; j += 1) {
+        const c = list[j];
+        const v = c.raster.data[i];
+
+        if (v === c.raster.nodata) { mask[i] = -1; break; }
+
+        const sv = afns[j](v);
+        if (sv < 0 || sv > 1) { mask[i] = -1; break; }
+      }
+    }
+
+    const merc = new SphericalMercator({ size: 1 });
+    const bx = merc.forward([GEOGRAPHY.envelope[0], GEOGRAPHY.envelope[3]])[0];
+    const by = merc.forward([GEOGRAPHY.envelope[0], GEOGRAPHY.envelope[3]])[1];
+    const resolution = GEOGRAPHY.resolution;
+    const pixel = (lng, lat) => {
+      const m = merc.forward([lng, lat]);
+      const x = Math.round((m[0] - bx) / resolution);
+      const y = Math.round((by - m[1]) / resolution);
+      return (y * OUTLINE.raster.width) + x;
+    };
+
+    // Out of the geography envelope there is no mask cell; treat as passing
+    // (consistent with the intersect() contract for out-of-bounds vertices).
+    const in_mask = c => {
+      const i = pixel(c[0], c[1]);
+      return (i < 0 || i >= mask.length) ? true : mask[i] !== -1;
+    };
+
+    // Lines: read the map sources, not vectors.data — after clipping, the
+    // source holds the derived (split) geometry, which is what the map draws.
+    // A clipped line ends one vertex past the mask boundary, so an
+    // out-of-mask vertex only counts as leaking when none of its neighbours
+    // in the same part is in-mask.
+    const line_datasets = STATE.datasets.filter(d => d.on && /^lines/.test(d.type) && d.vectors && d.vectors.data);
+    const drawn = line_datasets
+      .flatMap(d => {
+        const s = MAPBOX.getSource(d.id);
+        return (s && s._data && s._data.features) || [];
+      })
+      .filter(f => f.properties.__visible !== false);
+
+    const lines_over = drawn.filter(f =>
+      (f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates)
+        .some(part => part.some((c, i) =>
+          !in_mask(c)
+          && !(i > 0 && in_mask(part[i - 1]))
+          && !(i < part.length - 1 && in_mask(part[i + 1])))));
+
+    // Points: cluster features can't carry __visible, so the source
+    // aggregates it (__visible_count via clusterProperties) and the clusters
+    // layer filters on it. The leak is a rendered cluster containing zero
+    // visible points. Read the filter off the live layer so this checks the
+    // real rendering rule rather than a copy of it. (A cluster that does
+    // contain visible points may still sit near the mask edge — its centroid
+    // is computed from all members; that is inherent to clustering.)
+    let clusters = 0;
+    let clusters_over = 0;
+
+    for (const d of STATE.datasets.filter(d => d.on && /^points/.test(d.type))) {
+      const layer = MAPBOX.getLayer(d.id + '-clusters');
+      const rendered = MAPBOX.querySourceFeatures(d.id, { filter: (layer && layer.filter) || ['has', 'point_count'] });
+      clusters += rendered.length;
+
+      clusters_over += rendered.filter(f => !f.properties.__visible_count).length;
+    }
+
+    const ok = lines_over.length === 0 && clusters_over === 0;
+
+    QA.verdict('filtered-vector-layers', ok,
+      lines_over.length + ' of ' + drawn.length + ' drawn line features cross filtered-out areas, '
+      + clusters_over + ' of ' + clusters + ' point clusters sit on filtered-out areas');
+
+    return { "lines_over": lines_over.length, "clusters_over": clusters_over, "clusters": clusters };
+  })()
+  ```
