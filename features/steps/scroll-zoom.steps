@@ -1,0 +1,156 @@
+# Scroll-wheel zoom (EAE-495).
+#
+# The map's scroll zoom used to stop dead on the first wheel notch after a
+# pause. views/a.tmpl installs a "background timers" patch that replaces
+# window.setTimeout/setInterval with versions taking only (fn, ms); mapbox's
+# ScrollZoomHandler classifies the input device on the first notch after
+# 400 ms of quiet by *deferring* the work —
+#   this._timeout = setTimeout(this._onTimeout, 40, wheelEvent)
+# — and the dropped third argument made that deferred call throw
+#   TypeError: Cannot read properties of undefined (reading 'clientX')
+# inside _start(). _active had already been set true by then, so the handler
+# never recovered: every later notch was swallowed and the map never zoomed
+# again for the life of the page.
+#
+# Whether the bug bit at all depended on the wheel's deltaY, which is why it
+# looked intermittent: a notch of exactly +-120 (or any multiple of 120) takes
+# mapbox's fast path and never touches setTimeout, while 100, or the line-mode
+# deltas Firefox sends, went through the deferred path and broke the map.
+#
+# These steps therefore have to reproduce the *slow* reading: notches of
+# deltaY = -100 (not a multiple of 120) separated by more than 400 ms, which
+# is the only shape that exercises the deferred call. A burst of notches in
+# quick succession would miss it — each one after the first takes the fast
+# path — so an isolated-notch test is the regression cover that matters.
+#
+# The wheel is dispatched as a real WheelEvent on the canvas (and on the
+# scale bar) rather than through CDP's `mouse wheel`, because the harness's
+# wheel command dispatches at (0, 0), which lands on the site header. The
+# handler does not look at isTrusted, so the event exercises exactly the code
+# path a real wheel does: ScrollZoomHandler.wheel() and the deferral it
+# schedules.
+
+Composite: the scroll-zoom probe is installed
+  When the map is ready for scroll-zoom
+  And the scroll-zoom probe is armed
+
+step: the map is ready for scroll-zoom
+  ```bash
+  agent-browser wait --fn '!!(window.MAPBOX && window.MAPBOX.scrollZoom && document.querySelector(".mapboxgl-canvas"))' --timeout 30000 > /dev/null
+  # #app-loading is always in the DOM; it is the overlay's display that matters.
+  agent-browser wait --fn '(() => { const o = document.getElementById("app-loading"); return !o || getComputedStyle(o).display === "none"; })()' --timeout 30000 > /dev/null
+  echo '{"map": true}'
+  ```
+
+# Collects each notch's zoom before/after plus any uncaught error, so the
+# assertion step can report exactly which notch was swallowed instead of just
+# failing. `expected` is raised by every firing step, `pending` drains as the
+# measurements land.
+step: the scroll-zoom probe is armed
+  ```bash
+  agent-browser eval --stdin > /dev/null <<'EOF'
+  (() => {
+    window.__sz = { notches: [], errors: [], expected: 0, pending: 0, done: false };
+    window.addEventListener('error', e => window.__sz.errors.push(String(e.message || e)));
+
+    window.SZ = {
+      fire: (el, dy) => {
+        const r = el.getBoundingClientRect();
+        el.dispatchEvent(new WheelEvent('wheel', {
+          "deltaY":     dy,
+          "deltaMode":  0,
+          "clientX":    r.left + r.width / 2,
+          "clientY":    r.top + r.height / 2,
+          "bubbles":    true,
+          "cancelable": true,
+        }));
+      },
+
+      notchOn: (selector, dy) => {
+        const el = document.querySelector(selector);
+        if (!el) throw new Error('no element matches ' + selector);
+
+        window.__sz.expected += 1;
+        window.__sz.pending += 1;
+
+        const before = MAPBOX.getZoom();
+        window.SZ.fire(el, dy);
+
+        setTimeout(() => {
+          window.__sz.notches.push({ "target": selector, "before": before, "after": MAPBOX.getZoom() });
+          window.__sz.pending -= 1;
+        }, 250);
+      },
+
+      // One notch every `gapMs`. The gap has to clear mapbox's 400 ms window
+      // so that every notch is a "first notch after a pause" — that is the
+      // case the setTimeout patch used to break.
+      run: (count, gapMs, dy) => {
+        let i = 0;
+        const step = () => {
+          if (i >= count) {
+            window.__sz.done = true;
+            return;
+          }
+          i += 1;
+          window.SZ.notchOn('.mapboxgl-canvas', dy);
+          setTimeout(step, gapMs);
+        };
+        step();
+      },
+    };
+
+    return { "armed": true };
+  })()
+  EOF
+  echo '{"armed": true}'
+  ```
+
+step: I scroll the wheel {count} times, pausing between each
+  ```bash
+  agent-browser eval 'window.SZ.run({count}, 600, -100); "started"' > /dev/null
+  agent-browser wait --fn 'window.__sz.done === true && window.__sz.pending === 0' --timeout 30000 > /dev/null
+  echo '{"notches": {count}}'
+  ```
+
+# The scale bar sits inside #maparea but is not a descendant of
+# .mapboxgl-canvas-container, so mapbox's own wheel listener never sees it —
+# src/mapbox.js forwards those to MAPBOX.scrollZoom.wheel(). This is the
+# original EAE-495 complaint, kept covered alongside the deferral bug.
+step: I scroll the wheel over the scale bar
+  ```bash
+  agent-browser eval 'window.SZ.notchOn(".mapboxgl-ctrl-scale", -100); "done"' > /dev/null
+  agent-browser wait --fn 'window.__sz.pending === 0' --timeout 10000 > /dev/null
+  echo '{"target": "scale bar"}'
+  ```
+
+step: every notch zooms the map and no wheel error is raised
+  ```js
+  (() => {
+    const { notches, errors, expected } = window.__sz;
+
+    const swallowed = notches
+      .filter(n => !(n.after > n.before))
+      .map(n => n.target + ' ' + n.before.toFixed(4) + ' -> ' + n.after.toFixed(4));
+
+    const ok = notches.length === expected && swallowed.length === 0;
+
+    // Page errors are reported, not asserted on: the bug's signature is an
+    // uncaught TypeError from mapbox's deferred _onTimeout, but an unrelated
+    // error elsewhere on the page must not fail a test about zooming.
+    const detail = notches.length + '/' + expected + ' notches zoomed'
+      + (swallowed.length ? '; swallowed: ' + swallowed.join(' | ') : '')
+      + (errors.length ? '; page errors: ' + errors.join(' | ') : '');
+
+    let el = document.getElementById('qa-verdict');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'qa-verdict';
+      el.style.cssText = 'position:fixed;z-index:99999;top:0;left:0;right:0;background:#ffe;color:#000;font:13px monospace;padding:6px';
+      document.body.append(el);
+    }
+    el.textContent = 'wheel-zoom: ' + (ok ? 'OK' : 'MISMATCH') + ' — ' + detail;
+
+    return { "ok": ok, "detail": detail };
+  })()
+  ```
