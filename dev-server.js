@@ -82,6 +82,7 @@ const PAVER_SOCKET = process.env.PAVER_SOCKET || '/tmp/paver-server.sock';
 const DEPARTER_SOCKET = '/tmp/departer-server.sock';
 const DEPARTER_BUILDS = path.join(__dirname, 'data/departer-builds');
 const CACHE_DIR = path.join(__dirname, 'cache/s3-proxy');
+const GEOTIFF_TEST_DIR = path.join(__dirname, 'cache/geotiff-test');
 
 // Temporary store for presigned URLs so the proxy handler can forward to S3
 const presignCache = new Map(); // fileId → { presignedUrl, contentType }
@@ -739,6 +740,25 @@ const server = http.createServer((req, res) => {
     req.on('close', () => clients.delete(res));
 
     res.write('data: {"action":"connected"}\n\n');
+    return;
+  }
+
+  // Re-encoded rasters under test; the local database points at them by absolute URL.
+  if (url.startsWith('/geotiff-test/')) {
+    const filePath = safeJoin(GEOTIFF_TEST_DIR, url.replace('/geotiff-test/', ''));
+    if (!filePath || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+      res.writeHead(404, { 'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': '*' });
+      res.end('Not Found');
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': 'image/tiff',
+      'Content-Length': fs.statSync(filePath).size,
+      'Access-Control-Allow-Origin': '*',
+      // Each file is a new key that never changes; /s3-proxy/ caches the same way.
+      'Cache-Control': 'public, max-age=31536000',
+    });
+    fs.createReadStream(filePath).pipe(res);
     return;
   }
 
