@@ -251,6 +251,21 @@ export async function routine(obj, { edit_modal, pre }) {
 		break;
 	}
 
+	// A type that matched no case above (e.g. mutant types slipping through)
+	// must not crash at fn.name/fn(...) below — report it as an error object
+	// like any other routine failure.
+	if (!fn) {
+		const msg = t('admin.paver.no_routine_for_type', { type: data.type }, "No paver routine for dataset type '{{type}}'.");
+
+		console.error(msg, data);
+
+		return {
+			"error":   msg,
+			"routine": null,
+			payload,
+		};
+	}
+
 	await obj.fetch();
 
 	const ok = await payload_fill(data, payload, datasets_func);
@@ -403,11 +418,11 @@ export async function routine(obj, { edit_modal, pre }) {
 	paver_modal.show();
 };
 
-function flag(id) {
-	API.patch(
+function flag(id, flagged = true) {
+	return API.patch(
 		'datasets',
 		{ "id": `eq.${id}` },
-		{ "payload": { "flagged": true } },
+		{ "payload": { flagged } },
 	);
 };
 
@@ -513,12 +528,10 @@ async function submit(routine, dataset_id, payload, { paver_modal, pre }) {
 			if (!r.ok) {
 				const msg = await r.text();
 
-				if (!infopre) {
+				if (!infopre)
 					console.error(msg);
-					return;
-				}
-
-				infopre.innerText += `
+				else
+					infopre.innerText += `
 
 ${r.status} - ${r.statusText}
 
@@ -589,7 +602,7 @@ async function admin_boundaries($, payload, { paver_modal }) {
 async function clip_proximity($, payload, { paver_modal }) {
 	let f;
 	if (f = maybe($, 'vectors_configuration', 'vectors_id'))
-		payload.fields = payload.fields.push('vectors_id');
+		payload.fields.push('vectors_id');
 
 	if (f = maybe($, 'vectors_configuration', 'attributes_map'))
 		payload.fields = payload.fields.concat(f.map(x => x['dataset']));
@@ -603,18 +616,20 @@ async function clip_proximity($, payload, { paver_modal }) {
 	payload.fields = Array.from(new Set(payload.fields)).sort();
 
 	const points = $.type.match(/points/);
+	const simplify_default = maybe($.category, 'vectors', 'paver', 'simplify') || 0;
 
 	if (paver_modal) {
 		bind(paver_modal.content, {
 			"points":     points,
-			"simplify":   maybe($.category, 'vectors', 'paver', 'simplify') || 0,
+			"simplify":   simplify_default,
 			"selectable": select_attributes($, payload),
 		});
 	}
 
 	return function() {
-		payload.dissolve = points ? false :  paver_modal.content.querySelector('form input[name=dissolve]').checked;
-		payload.simplify = points ?   0   : +paver_modal.content.querySelector('form input[name=simplify]').value;
+		// no modal in the headless clip_datasets flow
+		payload.dissolve = points ? false : paver_modal ? paver_modal.content.querySelector('form input[name=dissolve]').checked : false;
+		payload.simplify = points ?   0   : paver_modal ? +paver_modal.content.querySelector('form input[name=simplify]').value : simplify_default;
 
 		return submit('clip-proximity', $.id, payload, { paver_modal });
 	};
@@ -730,7 +745,7 @@ async function subgeography(row, { results, cid, vectors, csv, obj, resolution, 
 			"adm":        obj.adm + level,
 			"resolution": parseInt(resolution),
 			"circle":     obj.circle,
-			"deployment": ['protected'],
+			"deployment": obj.deployment,
 		},
 	});
 
@@ -757,16 +772,17 @@ async function subgeography(row, { results, cid, vectors, csv, obj, resolution, 
 	});
 	await d.create().then(r => did = r.id);
 
-	// patch()'s validators read data.category, which create() doesn't return
+	// routine() branches on type/category_name, which create() does not return
 	await d.fetch();
 
-	d.patch({
-		"deployment":      ['protected'],
-		"processed_files": [],
-		source_files,
+	// dt.object.patch() refuses 'public' for a dataset with no content_date,
+	// which a freshly paven outline does not have.
+	await API.patch('datasets', { "id": `eq.${did}` }, {
+		"payload": { "deployment": obj.deployment },
+		"one":     true,
 	});
 
-	g.patch({
+	await g.patch({
 		"configuration": {
 			"divisions": [{
 				"name":       "Outline",
@@ -775,10 +791,182 @@ async function subgeography(row, { results, cid, vectors, csv, obj, resolution, 
 		},
 	});
 
-	return d.fetch()
+	await d.fetch()
 		.then(_ => routine(d, {}))
-		.then(go => go())
-		.then(result => result ? ds_patch(did, result) : null);
+		.then(e => e())
+		.then(r => r ? ds_patch(did, r) : null);
+
+	const errors = await clip_datasets(obj.id, gid, { "deployment": obj.deployment });
+
+	return { gid, errors };
+};
+
+// DS.id in tool/src/ds.js: `name` falling back to the category name.
+const ds_key = d => d.name || d.category_name;
+
+export async function clip_datasets(parent_id, geography_id, { pre, deployment } = {}) {
+	// Whitelist pavable types instead of blacklisting: mutant types
+	// (raster-mutant, raster-valued-mutant, ...) have no routine and would
+	// crash the whole loop below. Mutants are handled separately at the end.
+	const datasets = await API.get('datasets', {
+		"select":        "*,category_name",
+		"geography_id":  'eq.' + parent_id,
+		"category_name": 'not.in.(indicator,timeline-indicator,boundaries,admin-tiers,outline)',
+		"type":          'in.(points,lines,polygons,polygons-timeline,raster,raster-valued)',
+	});
+
+	// What the target geography already holds. A row with no processed_files
+	// is an unfinished clone left by an interrupted or failed run: it gets
+	// re-paved in place, rather than skipped (which would make the failure
+	// permanent) or cloned again (which would duplicate it). That makes
+	// re-running the inheritance both idempotent and a way to resume.
+	const existing = new Map();
+	const paved = new Set();
+
+	for (const e of await API.get('datasets', {
+		"select":       "*,category_name",
+		"geography_id": 'eq.' + geography_id,
+	})) {
+		existing.set(ds_key(e), e);
+
+		if ((e.processed_files || []).length) paved.add(ds_key(e));
+	}
+
+	const errors = [];
+
+	for (const d of datasets) {
+		const key = ds_key(d);
+
+		// One bad dataset must not abort the clipping of all the others.
+		try {
+			if (paved.has(key)) {
+				errors.push({
+					"data":    d,
+					"routine": null,
+					"error":   t('admin.paver.clip_already_present', {}, "Already present in this geography, skipped."),
+					"skipped": true,
+				});
+				continue;
+			}
+
+			if (!(d.source_files || []).length) {
+				errors.push({
+					"data":    d,
+					"routine": null,
+					"error":   t('admin.paver.clip_no_source_files', {}, "No source files to clip from, skipped."),
+					"skipped": true,
+				});
+				continue;
+			}
+
+			if (d.source_files.find(f => f.func === 'csv')) {
+				errors.push({
+					"data":    d,
+					"routine": null,
+					"error":   t('admin.paver.clip_csv_source', {}, "CSV-sourced dataset: column mapping must be redone by hand, skipped."),
+					"skipped": true,
+				});
+				continue;
+			}
+
+			const resume = existing.get(key);
+
+			const n = resume
+				? new dt.object({ "module": datasets_module, "data": resume })
+				: await (new dt.object({ "module": datasets_module, "data": d })).clone({
+					"deployment":      deployment,
+					"processed_files": [],
+					"geography_id":    geography_id,
+					"source_files":    d.source_files,
+					"name":            d.name,
+				});
+
+			await n.fetch();
+
+			const run_routine = await routine(n, { pre });
+
+			if (typeof run_routine !== 'function') {
+				await flag(n.data.id);
+				existing.set(key, n.data);
+				errors.push(Object.assign({}, run_routine, { "data": n.data }));
+				continue;
+			}
+
+			const x = await run_routine();
+
+			if (!x) {
+				await flag(n.data.id);
+				existing.set(key, n.data);
+				errors.push({ "data": n.data, "error": t('admin.paver.clip_routine_failed', {}, "Routine failed, see FLASH/console.") });
+				continue;
+			}
+
+			await ds_patch(n.data.id, x);
+
+			if (n.data.flagged) await flag(n.data.id, false);
+
+			existing.set(key, n.data);
+			paved.add(key);
+		} catch (err) {
+			console.error(err);
+			errors.push({ "data": d, "error": err.message });
+		}
+	}
+
+	return errors.concat(await clip_mutants(parent_id, geography_id, existing, paved, deployment));
+};
+
+// Mutants hold no data of their own: tool/src/ds.js `mutate()` borrows the
+// raster/vectors/colorscale of whichever host is selected, resolved by name
+// within the geography being viewed. So there is nothing to pave — the row
+// just needs to exist, and its hosts need to have been paved in the child.
+async function clip_mutants(parent_id, geography_id, existing, paved, deployment) {
+	const mutants = await API.get('datasets', {
+		"select":               "*,category_name",
+		"geography_id":         'eq.' + parent_id,
+		"category_name":        'not.in.(indicator,timeline-indicator,boundaries,admin-tiers,outline)',
+		"mutant_configuration": 'not.is.null',
+	});
+
+	const errors = [];
+
+	for (const m of mutants) {
+		try {
+			if (existing.has(ds_key(m))) continue;
+
+			const missing = (maybe(m, 'mutant_configuration', 'hosts') || [])
+				.filter(h => !paved.has(h));
+
+			if (missing.length) {
+				errors.push({
+					"data":    m,
+					"routine": null,
+					"error":   t('admin.paver.clip_mutant_hosts_missing', { hosts: missing.join(', ') }, "Mutant skipped, hosts missing from this geography: {{hosts}}."),
+					"skipped": true,
+				});
+				continue;
+			}
+
+			const o = new dt.object({
+				"module": datasets_module,
+				"data":   m,
+			});
+
+			const n = await o.clone({
+				"deployment":      deployment,
+				"processed_files": [],
+				"geography_id":    geography_id,
+				"name":            m.name,
+			});
+
+			existing.set(ds_key(m), n.data);
+		} catch (err) {
+			console.error(err);
+			errors.push({ "data": m, "error": err.message });
+		}
+	}
+
+	return errors;
 };
 
 async function load_division(division) {
@@ -807,8 +995,23 @@ async function load_division(division) {
 	return { csv, vectors, table };
 };
 
+// division CSVs and hand-made geographies disagree on accents and case
+// ('Galápagos' vs 'Galapagos'): compare the words, not the bytes
+function name_key(s) {
+	return (s ?? "")
+		.normalize('NFD')
+		.replace(/[\u0300-\u036f]/g, "")
+		.trim()
+		.toLowerCase();
+}
+
 export async function subgeographies(obj, { divisions }) {
 	const cid = (await API.get('categories', { "name": "eq.outline", 'select': ['id'] }, { "one": true }))['id'];
+
+	const children = await API.get('geographies', {
+		"parent_id": `eq.${obj.id}`,
+		"select":    ["name", "adm"],
+	});
 
 	const paver_modal = new modal({
 		"content": await remote_tmpl("geographies/paver-subgeographies.html"),
@@ -852,11 +1055,22 @@ export async function subgeographies(obj, { divisions }) {
 			return;
 		}
 
-		current = Object.assign({ "level": division.level }, loaded);
+		// a child geography named after the division row already exists at
+		// this level: paver would recreate it, so it is not on offer
+		const taken = new Set(children
+			.filter(c => c.adm === obj.adm + division.level)
+			.map(c => name_key(c.name)));
+
+		const available = loaded.table
+			.filter(row => !taken.has(name_key(row[loaded.csv.column])));
+
+		current = Object.assign({ "level": division.level }, loaded, {
+			"available": available,
+		});
 
 		names_select.append(
 			ce('option', t('admin.paver.all', {}, 'All'), { "value": "" }),
-			...loaded.table.map(row => ce('option', row[loaded.csv.column], { "value": row[loaded.csv.id] })),
+			...available.map(row => ce('option', row[loaded.csv.column], { "value": row[loaded.csv.id] })),
 		);
 
 		names_select.options[0].selected = true;
@@ -886,7 +1100,23 @@ export async function subgeographies(obj, { divisions }) {
 
 		if (!current) return;
 
-		const { level, csv, vectors, table } = current;
+		const run = current;
+
+		const { level, csv, vectors, available } = run;
+
+		const resolution = qs('[name=resolution]', f).value;
+		const selected = [...names_select.selectedOptions].map(o => o.value).filter(v => v !== "");
+		const rows = selected.length ? available.filter(row => selected.includes(row[csv.id])) : available;
+
+		if (!rows.length) {
+			FLASH.push({
+				"type":    'info',
+				"title":   t('admin.paver.nothing_to_create', {}, "Nothing to create"),
+				"message": t('admin.paver.nothing_to_create_message', {}, "Every area of this admin level already has a sub-geography."),
+			});
+
+			return;
+		}
 
 		const payload = {
 			"dataseturl": vectors.endpoint,
@@ -894,30 +1124,52 @@ export async function subgeographies(obj, { divisions }) {
 			"s3bucket":   await bucket_for_geography(obj.id),
 		};
 
-		const resolution = qs('[name=resolution]', f).value;
-		const selected = [...names_select.selectedOptions].map(o => o.value).filter(v => v !== "");
-		const rows = selected.length ? table.filter(row => selected.includes(row[csv.id])) : table;
-
 		submit('subgeographies', obj.id, payload, { paver_modal })
 			.then(async results => {
 				if (!results) return;
 
 				const failed = [];
+				const created = [];
+				const clip_failed = [];
 
 				for (const row of rows) {
 					try {
-						await subgeography(row, { obj, results, csv, cid, vectors, resolution, level });
+						const { errors } = await subgeography(row, { obj, results, csv, cid, vectors, resolution, level });
+
+						created.push(row[csv.id]);
+
+						if (errors.length) {
+							console.error(`clip errors for ${row[csv.column]}`, errors);
+							clip_failed.push(`${row[csv.column]}: ` + errors.map(e => `${maybe(e, 'data', 'category_name') || 'dataset'} — ${e.error}`).join('; '));
+						}
 					} catch (err) {
 						console.error(err);
 						failed.push(row[csv.column]);
 					}
 				}
 
+				// the modal stays open: what was just created is no longer on offer
+				if (created.length && run === current) {
+					run.available = run.available.filter(row => !created.includes(row[csv.id]));
+
+					for (const o of [...names_select.options])
+						if (created.includes(o.value)) o.remove();
+				}
+				const infopre = c.querySelector('#infopre');
+				if (infopre) infopre.innerText += "\n\n" + t_text('admin.paver.done', {}, "Done.");
+
 				if (failed.length)
 					FLASH.push({
 						"type":    'error',
 						"title":   t('admin.paver.could_not_create_some_subgeographies', {}, 'Could not create some subgeographies'),
 						"message": failed.join(', '),
+					});
+
+				if (clip_failed.length)
+					FLASH.push({
+						"type":    'error',
+						"title":   t('admin.paver.some_layers_not_auto_clipped', {}, "Some layers were not auto-clipped"),
+						"message": clip_failed.join(', '),
 					});
 			})
 			.catch(err => {

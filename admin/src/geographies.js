@@ -23,8 +23,6 @@ import {
 
 import * as paver from './paver.js';
 
-import * as datasets_module from './datasets.js';
-
 import deployment_options from './deployment-options.js';
 
 import { export_entries, make_zip } from './offroad-export.js';
@@ -34,8 +32,6 @@ import { is_abort, save_stream } from './offroad-sink.js';
 let ADM = 0;
 
 const FLASH = dt.FLASH;
-
-const API = dt.API;
 
 export const base = 'geographies';
 
@@ -272,67 +268,56 @@ async function generate_subgeographies() {
 };
 
 function inherit_datasets() {
-	API.get('datasets', {
-		"select":        "*,category_name",
-		"geography_id":  'eq.' + this.data.parent_id,
-		"category_name": 'not.in.(indicator,timeline-indicator,boundaries,admin-tiers,outline)',
-		"type":          'not.in.(raster-mutant)',
-	}).then(async datasets => {
-		const content = await remote_tmpl("geographies/paver-inherit-datasets.html");
-
+	remote_tmpl("geographies/paver-inherit-datasets.html").then(async content => {
 		const m = new modal({
 			content,
 		});
 
 		m.show();
 
-		const errors = [];
+		const infopre = content.querySelector('pre') || document.querySelector('pre');
 
-		for (const d of datasets) {
-			const infopre = content.querySelector('pre') || document.querySelector('pre');
-			infopre.innerText = "";
+		let errors;
 
-			const o = new dt.object({
-				"module": datasets_module,
-				"data":   d,
-			});
+		try {
+			errors = await paver.clip_datasets(this.data.parent_id, this.data.id, { "pre": infopre, "deployment": this.data.deployment });
+		} catch (err) {
+			console.error(err);
 
-			const n = await o.clone({
-				"deployment":      ['protected'],
-				"processed_files": [],
-				"geography_id":    this.data.id,
-				"source_files":    d.source_files,
-				"name":            d.name,
-			});
-
-			await n.fetch();
-
-			const routine = await paver.routine(n, { "pre": infopre });
-
-			if (typeof routine !== 'function') {
-				errors.push(Object.assign(routine,n));
-				continue;
-			}
-
-			const x = await routine();
-			if (x.error) errors.push(Object.assign(x,n));
-		}
-
-		for (const e of errors)
 			dt.FLASH.push({
 				"type":    "error",
-				"title":   maybe(e, 'data', 'category_name'),
-				"message": t('admin.geographies_ui.inherit_routine_error', {
-					"routine": maybe(e, 'routine') ?? '',
-					"error":   maybe(e, 'error') ?? '',
-				}, 'Routine: {{routine}} - {{error}}'),
+				"title":   t('admin.geographies_ui.inherit_failed', {}, 'Inheritance failed'),
+				"message": err.message,
 			});
 
-		dt.FLASH.push({
-			"type":    "error",
-			"title":   t('admin.geographies_ui.inherit_errors_title', {}, 'Inheritance errors'),
-			"message": t('admin.geographies_ui.inherit_errors_message', {}, 'The following datasets were created and flagged.'),
-		});
+			return;
+		}
+
+		if (!errors.length) return;
+
+		// One flash per dataset buries the screen under toasts on any
+		// reasonably sized geography, and a deliberate skip is not an error.
+		const line = e => `${maybe(e, 'data', 'category_name') || '?'}: ${maybe(e, 'error')}`;
+
+		const skipped = errors.filter(e => e.skipped);
+		const failed = errors.filter(e => !e.skipped);
+
+		if (skipped.length)
+			dt.FLASH.push({
+				"type":    "info",
+				"title":   t('admin.geographies_ui.inherit_layers_skipped', { count: skipped.length }, '{{count}} layer(s) skipped'),
+				"message": skipped.map(line).join("\n"),
+			});
+
+		// Persistent: a run can take long enough that a self-dismissing flash
+		// is gone before anyone looks at it.
+		if (failed.length)
+			dt.FLASH.push({
+				"type":    "error",
+				"title":   t('admin.geographies_ui.inherit_layers_failed', { count: failed.length }, '{{count}} layer(s) could not be cloned/paved'),
+				"message": failed.map(line).join("\n"),
+				"timeout": 0,
+			});
 
 		console.error(errors);
 	});
@@ -343,7 +328,7 @@ function external_link(object, form) {
 };
 
 function subgeographies_button(object, _, edit_modal) {
-	if (!and(!object.data.has_subgeographies, subgeography_divisions(object.data).length)) return;
+	if (!subgeography_divisions(object.data).length) return;
 
 	const p = ce('button', ce('i', null, { "class": 'bi-filter', "title": t('admin.geographies_ui.subgeographies', {}, 'Subgeographies') }));
 	p.onclick = _ => generate_subgeographies.call(object.data);

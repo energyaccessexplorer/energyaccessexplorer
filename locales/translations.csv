@@ -1007,9 +1007,9 @@ Sélectionnez « Annuler » si vous n'êtes pas sûr ou si quelqu'un a déjà 
 如果不确定，或已有人员将某些数据集自定义为仅在部分部署中显示，请选择“取消”。"
 admin.geographies_ui.header,Geographies,Géographies,地理区域
 admin.geographies_ui.inherit,Inherit,Hériter,继承
-admin.geographies_ui.inherit_errors_message,The following datasets were created and flagged.,Les jeux de données suivants ont été créés et signalés.,以下数据集已创建并被标记。
-admin.geographies_ui.inherit_errors_title,Inheritance errors,Erreurs d'héritage,继承错误
-admin.geographies_ui.inherit_routine_error,Routine: {{routine}} - {{error}},Routine : {{routine}} - {{error}},例程：{{routine}} - {{error}}
+admin.geographies_ui.inherit_failed,Inheritance failed,Échec de l'héritage,继承失败
+admin.geographies_ui.inherit_layers_failed,{{count}} layer(s) could not be cloned/paved,{{count}} couche(s) n'ont pas pu être clonées/pavées,{{count}} 个图层无法克隆/铺装
+admin.geographies_ui.inherit_layers_skipped,{{count}} layer(s) skipped,{{count}} couche(s) ignorée(s),已跳过 {{count}} 个图层
 admin.geographies_ui.not_deployed_in_protected,NOT deployed in protected,Non déployée dans l'environnement protected,未部署到 protected 环境
 admin.geographies_ui.not_deployed_in_public,NOT deployed in public,Non déployée dans l'environnement public,未部署到 public 环境
 admin.geographies_ui.not_deployed_in_test,NOT deployed in test,Non déployée dans l'environnement test,未部署到 test 环境
@@ -1046,6 +1046,11 @@ admin.nav.users,Users,Utilisateurs,用户
 admin.paver.admin_level,Admin level,Niveau administratif,行政级别
 admin.paver.all,All,Tout,全部
 admin.paver.areas,Areas,Zones,区域
+admin.paver.clip_already_present,"Already present in this geography, skipped.","Déjà présente dans cette géographie, ignorée.",此地理区域中已存在，已跳过。
+admin.paver.clip_csv_source,"CSV-sourced dataset: column mapping must be redone by hand, skipped.","Jeu de données issu d'un CSV : le mappage des colonnes doit être refait manuellement, ignoré.",CSV 来源的数据集：列映射必须手动重做，已跳过。
+admin.paver.clip_mutant_hosts_missing,"Mutant skipped, hosts missing from this geography: {{hosts}}.","Mutant ignoré, hôtes absents de cette géographie : {{hosts}}.",已跳转变体，此地理区域缺少宿主：{{hosts}}。
+admin.paver.clip_no_source_files,"No source files to clip from, skipped.","Aucun fichier source à partir duquel découper, ignoré.",没有可裁剪的源文件，已跳过。
+admin.paver.clip_routine_failed,"Routine failed, see FLASH/console.","Échec de la routine, consultez FLASH/console.",例程失败，请查看 FLASH/控制台。
 admin.paver.attribute_missing,Attribute '{{attribute}}' does not exist.,L'attribut « {{attribute}} » n'existe pas.,属性“{{attribute}}”不存在。
 admin.paver.config_failed,Failed. Looks like a configuration error.,Échec. Il semble s'agir d'une erreur de configuration.,失败。看起来是配置错误。
 admin.paver.configuration_error,Configuration error,Erreur de configuration,配置错误
@@ -1055,6 +1060,7 @@ admin.paver.could_not_create_some_subgeographies,Could not create some subgeogra
 admin.paver.could_not_create_subgeographies,Could not create subgeographies,Impossible de créer les sous-géographies,无法创建下级地理区域
 admin.paver.could_not_load_division,Could not load division '{{name}}',Impossible de charger la division « {{name}} »,无法加载分区“{{name}}”
 admin.paver.dissolve,dissolve,Dissoudre,融合
+admin.paver.done,Done.,Terminé.,完成。
 admin.paver.fields,fields,Champs,字段
 admin.paver.header_admin_boundaries,Admin Boundaries,Limites administratives,行政边界
 admin.paver.header_clip_proximity,Clip Proximity,Découpage et proximité,裁剪与邻近度
@@ -1074,6 +1080,9 @@ admin.paver.missing_source_endpoint,Could not get endpoint for the {{func}} sour
 admin.paver.multiselect_hint,"Ctrl-click to toggle areas, Shift-click to select a range","Ctrl-clic pour basculer des zones, Maj-clic pour sélectionner une plage",按住 Ctrl 点击可切换区域，按住 Shift 点击可选择范围
 admin.paver.multiselect_hint_html,<strong>Hint:</strong> Hold the CTRL key to toggle items without losing the current selection.<br>Hold SHIFT key to select a contiguous range of items.,<strong>Astuce :</strong> Maintenez la touche CTRL enfoncée pour basculer des éléments sans perdre la sélection en cours.<br>Maintenez la touche MAJ enfoncée pour sélectionner une plage contiguë d'éléments.,<strong>提示：</strong>按住 CTRL 键可切换项目而不丢失当前选择。<br>按住 SHIFT 键可选择连续范围内的项目。
 admin.paver.multiselect_hint_mac,"⌘-click to toggle areas, ⇧-click to select a range","⌘-clic pour basculer des zones, ⇧-clic pour sélectionner une plage",按住 ⌘ 点击可切换区域，按住 ⇧ 点击可选择范围
+admin.paver.no_routine_for_type,No paver routine for dataset type '{{type}}'.,Aucune routine paver pour le type de jeu de données « {{type}} ».,没有适用于数据集类型“{{type}}”的 paver 例程。
+admin.paver.nothing_to_create,Nothing to create,Rien à créer,没有可创建的内容
+admin.paver.nothing_to_create_message,Every area of this admin level already has a sub-geography.,Chaque zone de ce niveau administratif possède déjà une sous-géographie.,该行政级别的每个区域都已有一个下级地理区域。
 admin.paver.pave_it,Pave it!,Paver !,铺装！
 admin.paver.paver_unreachable_message,PAVER UNREACHABLE: {{message}},PAVER INJOIGNABLE : {{message}},PAVER 无法访问：{{message}}
 admin.paver.paver_unreachable_retry,Paver unreachable ({{status}}). Re-attaching...,Paver injoignable ({{status}}). Reconnexion en cours...,Paver 无法访问（{{status}}）。正在重新连接...
@@ -1085,6 +1094,7 @@ admin.paver.resolution,Resolution,Résolution,分辨率
 admin.paver.routine_failed,{{routine}} failed,Échec de {{routine}},{{routine}} 失败
 admin.paver.select_one,Select one,Sélectionnez-en un,请选择一个
 admin.paver.simplify,simplify,Simplifier,简化
+admin.paver.some_layers_not_auto_clipped,Some layers were not auto-clipped,Certaines couches n'ont pas été découpées automatiquement,部分图层未自动裁剪
 admin.paver.status_code,Status code {{status}},Code d'état {{status}},状态码 {{status}}
 admin.paver.unreachable_message,Paver unreachable: {{message}},Paver injoignable : {{message}},Paver 无法访问：{{message}}
 admin.paver.unreachable_status,Paver unreachable: {{status}},Paver injoignable : {{status}},Paver 无法访问：{{status}}
