@@ -54,6 +54,18 @@
           -----END PUBLIC KEY-----
         '';
 
+        # Self-hosted production's schema: database/sql/ at the last revision
+        # that described it.
+        legacy-schema = pkgs.writeShellScript "legacy-schema" ''
+          set -eu
+          rev=23e0714
+          ${pkgs.git}/bin/git -C database show "$rev:split/schema-header.sql"
+          ${pkgs.git}/bin/git -C database show "$rev:sql/include.txt" | while read -r file; do
+            ${pkgs.git}/bin/git -C database show "$rev:''${file#./}"
+            printf '\n\n'
+          done
+        '';
+
         run-postgres = pkgs.writeShellScriptBin "run-postgres" ''
           echo "Starting PostgreSQL..."
 
@@ -114,23 +126,17 @@
               -d eae \
               -c "CREATE EXTENSION IF NOT EXISTS pgjwt CASCADE;"
             
-            # Run schema build if schema file exists and no tables exist yet
-            if [ -f "./database/dumps/schema-latest" ]; then
-              TABLE_COUNT=$(${postgresql}/bin/psql \
-                --host="$PGHOST" \
-                -d eae \
-                -tAc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public';")
+            TABLE_COUNT=$(${postgresql}/bin/psql \
+              --host="$PGHOST" \
+              -d eae \
+              -tAc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public';")
 
-              if [ "$TABLE_COUNT" = "0" ]; then
-                echo "Loading schema from ./database/dumps/schema-latest..."
-                cd database && \
-                ${pkgs.bmake}/bin/bmake build schema=./dumps/schema-latest && \
-                cd ..
-              else
-                echo "Schema already loaded (found $TABLE_COUNT tables)"
-              fi
+            if [ "$TABLE_COUNT" = "0" ]; then
+              echo "Loading the self-hosted schema..."
+              ${legacy-schema} | ${postgresql}/bin/psql \
+                --host="$PGHOST" -d eae --quiet -v ON_ERROR_STOP=1 > /dev/null
             else
-              echo "Schema file not found, skipping schema load"
+              echo "Schema already loaded (found $TABLE_COUNT tables)"
             fi
             
             echo "Database setup completed"
@@ -231,11 +237,18 @@
           rm -f "$SOCKET"
           mkdir -p "$REPO/data/paver"
 
+          # The local stack's bucket set when run-supabase has written one, so
+          # paver writes into local Storage, never the real buckets.
+          BUCKETS="$REPO/paver/paver-buckets.json"
+          if [ -f "$REPO/data/supabase/paver-buckets.json" ]; then
+            BUCKETS="$REPO/data/supabase/paver-buckets.json"
+          fi
+
           "$REPO/paver/paver" \
             -pubkey "$REPO/ea-public.pem" \
             -socket "$SOCKET" \
             -tmpdir "$REPO/data/paver" \
-            -buckets "$REPO/paver/paver-buckets.json" \
+            -buckets "$BUCKETS" \
             -log "$REPO/data/paver/paver.log" &
 
           PAVER_PID=$!
@@ -299,6 +312,91 @@
 
           echo "Departer started with PID: $DEPARTER_PID"
           wait $DEPARTER_PID
+        '';
+
+        # Renders a Markdown report with embedded ```mermaid blocks to a
+        # single self-contained HTML file. Defaults to
+        # eae-infrastructure-report.md; pass another path as $1 to render a
+        # different report (e.g. eae-stack-overview.md). Turning the result
+        # into a PDF (e.g. printing from a browser) is left to the caller.
+        #
+        # Diagrams are rendered to SVG and inlined directly into the HTML
+        # body (not referenced via <img>), so the page's own <style> block
+        # can cascade into them if needed. An <img>-embedded SVG is an
+        # opaque black box to the parent document's CSS; an inlined <svg>
+        # is not.
+        #
+        # nixpkgs has no aarch64-darwin build of chromium, so mermaid-cli's
+        # diagram rendering goes through a puppeteer-managed
+        # chrome-headless-shell instead (downloaded once per machine into
+        # ~/.cache/puppeteer, then reused).
+        build-infra-html = pkgs.writeShellScriptBin "build-infra-html" ''
+          set -euo pipefail
+
+          REPORT="''${1:-eae-infrastructure-report.md}"
+          OUT="''${REPORT%.md}.html"
+
+          if [ ! -f "$REPORT" ]; then
+            echo "Run this from the repo root ($REPORT not found here)." >&2
+            exit 1
+          fi
+
+          RENDER_DIR="$(mktemp -d)"
+          trap 'rm -rf "$RENDER_DIR"' EXIT
+
+          echo "Ensuring a headless Chrome is available for diagram rendering..."
+          npx --yes puppeteer browsers install chrome-headless-shell >/dev/null
+          CHROME="$(find "$HOME/.cache/puppeteer/chrome-headless-shell" -type f -name 'chrome-headless-shell' 2>/dev/null | sort -V | tail -n1)"
+          if [ -z "$CHROME" ]; then
+            echo "Could not locate chrome-headless-shell after install." >&2
+            exit 1
+          fi
+
+          echo "Extracting Mermaid diagrams from $REPORT..."
+          awk -v dir="$RENDER_DIR" '
+            /```mermaid/ { n++; skip=1; fname=dir "/diagram" n ".mmd"; next }
+            skip && /```/ { skip=0; print "<!--MERMAID_DIAGRAM_" n "-->"; next }
+            skip { print > fname; next }
+            { print }
+          ' "$REPORT" > "$RENDER_DIR/final.md"
+
+          echo "Rendering diagrams to SVG..."
+          export PUPPETEER_EXECUTABLE_PATH="$CHROME"
+          for f in "$RENDER_DIR"/diagram*.mmd; do
+            [ -e "$f" ] || continue
+            mmdc -i "$f" -o "''${f%.mmd}.svg" -b white
+            sed -i.bak '/<?xml/d; /<!DOCTYPE/d' "''${f%.mmd}.svg" && rm -f "''${f%.mmd}.svg.bak"
+          done
+
+          echo "Building HTML..."
+          cat > "$RENDER_DIR/style.css" <<'CSS'
+body { font-family: -apple-system, Helvetica, Arial, sans-serif; max-width: 760px; margin: 40px auto; line-height: 1.5; color: #222; }
+h1, h2, h3 { border-bottom: 1px solid #ddd; padding-bottom: 4px; }
+table { border-collapse: collapse; width: 100%; margin: 1em 0; }
+th, td { border: 1px solid #ccc; padding: 6px 10px; text-align: left; font-size: 0.85em; }
+th { background: #f4f4f4; }
+img, svg { max-width: 100%; height: auto; display: block; margin: 1em auto; }
+code { background: #f4f4f4; padding: 1px 4px; border-radius: 3px; font-size: 0.9em; }
+hr { border: none; border-top: 1px solid #ddd; margin: 2em 0; }
+CSS
+          pandoc "$RENDER_DIR/final.md" -o "$RENDER_DIR/pre.html" \
+            --standalone --embed-resources -c "$RENDER_DIR/style.css"
+
+          echo "Inlining rendered diagrams..."
+          awk -v dir="$RENDER_DIR" '
+            /<!--MERMAID_DIAGRAM_[0-9]+-->/ {
+              line = $0
+              sub(/.*MERMAID_DIAGRAM_/, "", line)
+              sub(/-->.*/, "", line)
+              svg = dir "/diagram" line ".svg"
+              while ((getline svgline < svg) > 0) print svgline
+              close(svg)
+              next
+            }
+            { print }
+          ' "$RENDER_DIR/pre.html" > "$PWD/$OUT"
+
+          echo "Wrote $OUT"
         '';
 
         run = pkgs.writeShellScriptBin "run" ''
@@ -492,6 +590,25 @@
           exec ${postgresql}/bin/psql --host="$PGHOST" -d eae
         '';
 
+        # The database submodule packages db in its own flake; a flake cannot
+        # read submodule contents, so this resolves it at run time.
+        db = pkgs.writeShellScriptBin "db" ''
+          export DB_PLATFORM=${supabase-platform}/bin/supabase-platform
+          dir=$PWD
+          until [ -f "$dir/database/flake.nix" ] || [ -f "$dir/nix/db.sh" ] || [ "$dir" = / ]; do
+            dir=$(dirname "$dir")
+          done
+          if [ -f "$dir/nix/db.sh" ]; then
+            flake=$dir
+          elif [ -f "$dir/database/flake.nix" ]; then
+            flake=$dir/database
+          else
+            echo "db: no EAE checkout at or above $PWD" >&2
+            exit 1
+          fi
+          exec nix --extra-experimental-features 'nix-command flakes' run "$flake#db" -- "$@"
+        '';
+
         prod-database = pkgs.writeShellScriptBin "prod-database" ''
           echo "Connecting to production database via eae-prod..."
           exec ssh -t eae-prod psql
@@ -504,10 +621,11 @@
           export PGHOST=/tmp/eae-postgres
           LOCAL_DB="postgres://maca@/eae?host=$PGHOST"
 
-          echo "Rebuilding local schema from sql/ source files..."
-          (cd database && ${pkgs.bmake}/bin/bmake drop create)
+          echo "Rebuilding the local self-hosted schema..."
+          ${postgresql}/bin/dropdb --force --if-exists eae
+          ${postgresql}/bin/createdb eae
           ${postgresql}/bin/psql "$LOCAL_DB" -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'guest') THEN CREATE ROLE guest; END IF; END \$\$;"
-          (cd database && ${pkgs.bmake}/bin/bmake join && ${pkgs.bmake}/bin/bmake build schema="$(ls -t tmp/schema-join-*.sql | head -1)")
+          ${legacy-schema} | ${postgresql}/bin/psql "$LOCAL_DB" --quiet -v ON_ERROR_STOP=1 > /dev/null
 
           echo "Streaming production data via SSH tunnel..."
           PROD_URI=$(ssh eae-prod "awk -F'\"' '/^db-uri/{print \$2}' /etc/postgrest/ea.conf")
@@ -696,6 +814,73 @@
           then ''exec ${pkgs.callPackage ./tools/libreoffice-headless { }}/bin/soffice "$@"''
           else ''exec ${pkgs.libreoffice}/bin/soffice "$@"''
         );
+
+        # Replaces the Supabase test project's data with production's, users
+        # included (prod-pull leaves those out of local databases).
+        #
+        # Production's role (eae) neither owns users nor bypasses RLS, so users
+        # is read with user.role set to 'root', which its "superusers" policy
+        # admits; PostgREST sets the same GUC through private.user_credentials().
+        #
+        # export SUPABASE_DB_PASSWORD="$(pass show supabase/eae-db/dbpassword)"
+        supabase-pull = pkgs.writeShellScriptBin "supabase-pull" ''
+          set -e
+
+          : "''${SUPABASE_DB_PASSWORD:?SUPABASE_DB_PASSWORD not set — export it from your password manager first}"
+
+          SUPABASE_HOST="aws-0-eu-central-1.pooler.supabase.com"
+          SUPABASE_USER="postgres.fjuzeptiewrqfxunivnu"
+          TABLES="categories geographies datasets access datasets_permissions follows snapshots"
+
+          WORK="$(mktemp -d)"
+          trap 'pkill -f "ssh.*-L 15450" 2>/dev/null || true; rm -rf "$WORK"' EXIT
+
+          echo "Tunneling to production Postgres via eae-prod..."
+          ssh -f -N -L 15450:70.34.195.147:5432 eae-prod
+
+          PROD_URI=$(ssh eae-prod "awk -F'\"' '/^db-uri/{print \$2}' /etc/postgrest/ea.conf")
+          TUNNEL_URI=$(echo "$PROD_URI" | sed 's|@[^/]*/|@localhost:15450/|')
+
+          echo "Dumping standard tables from production..."
+          ${postgresql}/bin/pg_dump "$TUNNEL_URI" --data-only --no-owner --enable-row-security \
+            $(for t in $TABLES; do echo "--table=$t"; done) \
+            > "$WORK/standard.sql"
+
+          echo "Extracting users (RLS-protected, unlocked via root-role GUC)..."
+          ${postgresql}/bin/psql "$TUNNEL_URI" --quiet \
+            -c "select set_config('user.role', 'root', false);" \
+            -c "\copy (select email, about, id, rwid, disabled, role from public.users order by email) to '$WORK/users.copy' with (format text)"
+
+          {
+            echo "COPY public.users (email, about, id, rwid, disabled, role) FROM stdin;"
+            cat "$WORK/users.copy"
+            echo '\.'
+          } > "$WORK/users.sql"
+
+          pkill -f "ssh.*-L 15450" 2>/dev/null || true
+
+          echo "Loading into Supabase (truncate + reload)..."
+          PGPASSWORD="$SUPABASE_DB_PASSWORD" ${postgresql}/bin/psql \
+            -h "$SUPABASE_HOST" -p 5432 -U "$SUPABASE_USER" -d postgres \
+            --quiet -v ON_ERROR_STOP=1 \
+            -c "SET session_replication_role = replica;" \
+            -c "TRUNCATE public.categories, public.geographies, public.datasets, public.access, public.datasets_permissions, public.follows, public.snapshots, public.users CASCADE;" \
+            -f "$WORK/standard.sql" \
+            -f "$WORK/users.sql"
+
+          # The truncate dropped the public.users rows of accounts created
+          # through Supabase Auth, and handle_new_user() does not refire.
+          echo "Repairing any auth.users accounts orphaned by the reload..."
+          PGPASSWORD="$SUPABASE_DB_PASSWORD" ${postgresql}/bin/psql \
+            -h "$SUPABASE_HOST" -p 5432 -U "$SUPABASE_USER" -d postgres \
+            --quiet -v ON_ERROR_STOP=1 \
+            -c "insert into public.users (id, email)
+                select id, email from auth.users
+                where id not in (select id from public.users)
+                on conflict (id) do nothing;"
+
+          echo "Done. Supabase now mirrors production."
+        '';
 
         worktree-setup = pkgs.writeShellScriptBin "worktree-setup" ''
           # workmux post_create hook: via `nix run` (not `nix develop --command`, which
@@ -1134,6 +1319,316 @@ $EXTRA_FIELDS"
 
           wait
         '';
+
+        supabase-storage = pkgs.callPackage ./nix/supabase/storage.nix { };
+
+        # sign-jwt.js <private-jwk> <role> [kid]: a ten-year RS256 API key.
+        sign-jwt = pkgs.writeText "sign-jwt.js" ''
+          const fs = require('fs');
+          const crypto = require('crypto');
+          const jwk = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          const role = process.argv[3];
+          const kid = process.argv[4] || 'eae-dev';
+          const key = crypto.createPrivateKey({ key: jwk, format: 'jwk' });
+          const b64u = (b) => Buffer.from(b).toString('base64url');
+          const now = Math.floor(Date.now() / 1000);
+          const input = b64u(JSON.stringify({ alg: 'RS256', kid, typ: 'JWT' })) + '.' +
+            b64u(JSON.stringify({ role, iss: 'supabase-local', iat: now, exp: now + 10 * 365 * 86400 }));
+          process.stdout.write(input + '.' + b64u(crypto.sign('RSA-SHA256', Buffer.from(input), key)));
+        '';
+
+        # What Supabase Cloud provides before any user migration: roles, the
+        # auth and storage schemas from their own migrations, public buckets.
+        # Idempotent; <postgres-url> names a superuser.
+        supabase-platform = pkgs.writeShellScriptBin "supabase-platform" ''
+          set -eu
+          url="''${1:?usage: supabase-platform <postgres-url>}"
+          dir=$PWD
+          until [ -f "$dir/database/supabase/platform.sql" ]; do
+            dir=$(dirname "$dir")
+            if [ "$dir" = / ]; then
+              echo "supabase-platform: no database checkout at or above $PWD" >&2
+              exit 1
+            fi
+          done
+          platform="$dir/database/supabase/platform.sql"
+
+          psql() { ${postgresql}/bin/psql "$url" -X -q -v ON_ERROR_STOP=1 "$@"; }
+
+          psql -f "$platform"
+
+          auth_url=$(printf '%s' "$url" | ${pkgs.gnused}/bin/sed 's#://[^@/]*@#://supabase_auth_admin@#')
+          GOTRUE_DB_DRIVER=postgres \
+          GOTRUE_DB_DATABASE_URL="$auth_url" \
+          API_EXTERNAL_URL=http://127.0.0.1:54331 \
+          GOTRUE_SITE_URL=http://eae.localhost \
+          GOTRUE_URI_ALLOW_LIST=http://*.eae.localhost,https://*.eae.localhost \
+          GOTRUE_JWT_SECRET=supabase-local \
+            ${pkgs.gotrue-supabase}/bin/auth migrate
+
+          storage_url=$(printf '%s' "$url" | ${pkgs.gnused}/bin/sed 's#://[^@/]*@#://supabase_storage_admin@#')
+          DATABASE_URL="$storage_url" \
+          AUTH_JWT_SECRET=supabase-local \
+          UPLOAD_FILE_SIZE_LIMIT=52428800000 \
+            ${supabase-storage}/bin/supabase-storage-migrate
+
+          psql -c "insert into storage.buckets (id, name, public)
+                   values ('wri-public-data', 'wri-public-data', true),
+                          ('energyaccess-storage', 'energyaccess-storage', true),
+                          ('geotiff-test', 'geotiff-test', true)
+                   on conflict (id) do nothing;"
+        '';
+
+        # Auth (GoTrue) on :54331, Storage on :54332, PostgREST on :54333.
+        run-supabase = pkgs.writeShellScriptBin "run-supabase" ''
+          set -eu
+
+          REPO="$PWD"
+          DB_LOCAL="''${DB_LOCAL:-localhost:5432}"
+          DB_NAME="''${DB_NAME:-eae_supabase}"
+          DB_URL="postgresql://postgres@$DB_LOCAL/$DB_NAME"
+          SUPABASE_URL="''${SUPABASE_URL:-http://eae.localhost}"
+          KID=eae-dev
+          AUTH_PORT=54331
+          STORAGE_PORT=54332
+          PGREST_PORT=54333
+          MAIL_SMTP_PORT=54334
+
+          jq() { ${pkgs.jq}/bin/jq "$@"; }
+          node() { ${pkgs.nodejs}/bin/node "$@"; }
+
+          mkdir -p "$REPO/data/supabase/storage"
+
+          [ -f "$REPO/ea-private.jwk" ] || cp -f ${dev-jwk-private} "$REPO/ea-private.jwk"
+          [ -f "$REPO/ea.jwk" ]          || cp -f ${dev-jwk-public}  "$REPO/ea.jwk"
+          [ -f "$REPO/ea-public.pem" ]   || cp -f ${dev-pubkey-pem} "$REPO/ea-public.pem"
+          chmod 600 "$REPO/ea-private.jwk"
+
+          # The shared ea.* stay kid-less (the legacy mock-auth path verifies
+          # without kid); Supabase services sign and verify with kid eae-dev.
+          PRIVATE_JWK=$(jq -c --arg kid "$KID" '. + {kid: $kid, use: "sig", key_ops: ["sign"]}' "$REPO/ea-private.jwk")
+          # Storage signs its own signed upload/download URLs with an HMAC key;
+          # it has to be in keys[] as well, or Storage cannot verify them.
+          URL_SIGNING_JWK=$(node -e 'const c = require("node:crypto"); process.stdout.write(JSON.stringify({kty: "oct", k: c.randomBytes(64).toString("base64url"), alg: "HS512", kid: "storage-url-signing"}))')
+          JWKS=$(jq -cn --arg kid "$KID" \
+            --argjson key "$(jq -c . "$REPO/ea.jwk")" \
+            --argjson signing "$URL_SIGNING_JWK" \
+            '{keys: [($key + {kid: $kid, alg: "RS256"}), $signing], urlSigningKey: $signing}')
+
+          # Kept across restarts: paver-buckets.json and served pages hold these.
+          KEYS="$REPO/data/supabase/keys.env"
+          if [ ! -f "$KEYS" ]; then
+            {
+              printf 'SUPABASE_URL=%s\n' "$SUPABASE_URL"
+              printf 'SUPABASE_ANON_KEY=%s\n' "$(node ${sign-jwt} "$REPO/ea-private.jwk" anon)"
+              printf 'SUPABASE_SERVICE_ROLE_KEY=%s\n' "$(node ${sign-jwt} "$REPO/ea-private.jwk" service_role)"
+              printf 'SUPABASE_S3_ACCESS_KEY_ID=%s\n' "$(${pkgs.openssl}/bin/openssl rand -hex 16)"
+              printf 'SUPABASE_S3_SECRET_ACCESS_KEY=%s\n' "$(${pkgs.openssl}/bin/openssl rand -hex 32)"
+              printf 'SUPABASE_S3_REGION=local\n'
+            } > "$KEYS"
+            chmod 600 "$KEYS"
+          fi
+          key() { ${pkgs.gnused}/bin/sed -n "s/^$1=//p" "$KEYS"; }
+          ANON_KEY=$(key SUPABASE_ANON_KEY)
+          SERVICE_KEY=$(key SUPABASE_SERVICE_ROLE_KEY)
+          S3_ACCESS_KEY_ID=$(key SUPABASE_S3_ACCESS_KEY_ID)
+          S3_SECRET_ACCESS_KEY=$(key SUPABASE_S3_SECRET_ACCESS_KEY)
+
+          # Paver's bucket set for this stack: every platform it writes to is a
+          # public bucket here, and only "local" is disposable.
+          PUBLIC_BASE="''${SUPABASE_URL%/}/storage/v1/object/public"
+          ${pkgs.jq}/bin/jq -n \
+            --arg key "$S3_ACCESS_KEY_ID" \
+            --arg secret "$S3_SECRET_ACCESS_KEY" \
+            --arg region "$(key SUPABASE_S3_REGION)" \
+            --arg public "$PUBLIC_BASE" \
+            '[{name: "world", provider: "supabase", bucket: "wri-public-data", directory: "EnergyAccess/paver-outputs"},
+              {name: "india", provider: "supabase", bucket: "energyaccess-storage", directory: "paver-outputs"},
+              {name: "local", provider: "supabase", bucket: "geotiff-test", directory: "repave", scratch: true}]
+             | map(. + {endpoint: "http://127.0.0.1:54332/s3", public: $public, region: $region, key: $key, secret: $secret})' \
+            > "$REPO/data/supabase/paver-buckets.json"
+          chmod 600 "$REPO/data/supabase/paver-buckets.json"
+
+          # Create, bootstrap and migrate eae_supabase when it is missing.
+          DB_EXISTS=$(${postgresql}/bin/psql "postgresql://$DB_LOCAL/postgres" -X -Atc "select 1 from pg_database where datname = '$DB_NAME'")
+          if [ -z "$DB_EXISTS" ]; then
+            ${postgresql}/bin/psql "postgresql://$DB_LOCAL/postgres" -X -q -v ON_ERROR_STOP=1 \
+              -c "do \$\$ begin if not exists (select from pg_roles where rolname = 'postgres') then create role postgres superuser login; end if; end \$\$" \
+              -c "create database \"$DB_NAME\" owner postgres"
+            ${supabase-platform}/bin/supabase-platform "$DB_URL"
+          fi
+          export DB_LOCAL DB_NAME
+          ${db}/bin/db migration up
+
+          PIDS=""
+          AUTH_LOG="$REPO/data/supabase/auth.log"
+          STORAGE_LOG="$REPO/data/supabase/storage.log"
+          PGREST_LOG="$REPO/data/supabase/postgrest.log"
+          MAIL_LOG="$REPO/data/supabase/mail.log"
+
+          (
+            export GOTRUE_DB_DRIVER=postgres
+            export GOTRUE_DB_DATABASE_URL="postgresql://supabase_auth_admin@$DB_LOCAL/$DB_NAME"
+            export GOTRUE_API_HOST=127.0.0.1
+            export GOTRUE_API_PORT="$AUTH_PORT"
+            export API_EXTERNAL_URL="$SUPABASE_URL/auth/v1"
+            export GOTRUE_SITE_URL="$SUPABASE_URL"
+            export GOTRUE_URI_ALLOW_LIST="http://*.eae.localhost/**,https://*.eae.localhost/**,$SUPABASE_URL/**"
+            export GOTRUE_JWT_SECRET=supabase-local
+            export GOTRUE_JWT_KEYS="[$PRIVATE_JWK]"
+            export GOTRUE_JWT_AUD=authenticated
+            export GOTRUE_JWT_DEFAULT_GROUP_NAME=authenticated
+            export GOTRUE_JWT_ADMIN_ROLES=service_role
+            export GOTRUE_JWT_EXP=3600
+            export GOTRUE_JWT_ISSUER="$SUPABASE_URL/auth/v1"
+            export GOTRUE_SMTP_HOST=127.0.0.1
+            export GOTRUE_SMTP_PORT="$MAIL_SMTP_PORT"
+            export GOTRUE_SMTP_ADMIN_EMAIL=dev@eae.localhost
+            export GOTRUE_MAILER_URLPATHS_CONFIRMATION=/auth/v1/verify
+            export GOTRUE_MAILER_URLPATHS_RECOVERY=/auth/v1/verify
+            export GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE=/auth/v1/verify
+            export GOTRUE_MAILER_AUTOCONFIRM=true
+            export GOTRUE_DISABLE_SIGNUP=false
+            export GOTRUE_EXTERNAL_EMAIL_ENABLED=true
+            export GOTRUE_EXTERNAL_PHONE_ENABLED=false
+            export GOTRUE_LOG_LEVEL=info
+            exec ${pkgs.gotrue-supabase}/bin/auth serve
+          ) >>"$AUTH_LOG" 2>&1 &
+          PIDS="$PIDS $!"
+
+          (
+            export SERVER_HOST=127.0.0.1
+            export SERVER_PORT="$STORAGE_PORT"
+            export DATABASE_URL="postgresql://supabase_storage_admin@$DB_LOCAL/$DB_NAME"
+            export STORAGE_BACKEND=file
+            export STORAGE_FILE_BACKEND_PATH="$REPO/data/supabase/storage"
+            export TENANT_ID=local
+            export SERVER_REGION=local
+            export AUTH_JWT_SECRET=supabase-local
+            export AUTH_JWT_ALGORITHM=RS256
+            export JWT_JWKS="$JWKS"
+            export ANON_KEY="$ANON_KEY"
+            export SERVICE_KEY="$SERVICE_KEY"
+            export UPLOAD_FILE_SIZE_LIMIT=52428800000
+            export UPLOAD_FILE_SIZE_LIMIT_STANDARD=5242880000
+            export S3_PROTOCOL_ENABLED=true
+            export S3_PROTOCOL_ACCESS_KEY_ID="$S3_ACCESS_KEY_ID"
+            export S3_PROTOCOL_ACCESS_KEY_SECRET="$S3_SECRET_ACCESS_KEY"
+            export STORAGE_S3_REGION=local
+            export OTEL_METRICS_ENABLED=false
+            export PROMETHEUS_METRICS_ENABLED=false
+            export LOG_LEVEL=info
+            exec ${supabase-storage}/bin/supabase-storage
+          ) >>"$STORAGE_LOG" 2>&1 &
+          PIDS="$PIDS $!"
+
+          (
+            export PGRST_DB_URI="postgresql://authenticator@$DB_LOCAL/$DB_NAME"
+            export PGRST_DB_SCHEMAS=public
+            export PGRST_DB_ANON_ROLE=anon
+            export PGRST_JWT_SECRET="$JWKS"
+            export PGRST_JWT_ROLE_CLAIM_KEY=.role
+            export PGRST_SERVER_HOST=127.0.0.1
+            export PGRST_SERVER_PORT="$PGREST_PORT"
+            exec ${pkgs.postgrest}/bin/postgrest
+          ) >>"$PGREST_LOG" 2>&1 &
+          PIDS="$PIDS $!"
+
+          (
+            exec node ${./nix/supabase/mail-sink.js} "$REPO/data/supabase/mailbox.mbox" "$MAIL_SMTP_PORT"
+          ) >>"$MAIL_LOG" 2>&1 &
+          PIDS="$PIDS $!"
+
+          tail -f "$AUTH_LOG" 2>/dev/null | sed 's/.*/\x1b[31mAUTH: &\x1b[0m/' &
+          PIDS="$PIDS $!"
+          tail -f "$STORAGE_LOG" 2>/dev/null | sed 's/.*/\x1b[32mSTORAGE: &\x1b[0m/' &
+          PIDS="$PIDS $!"
+          tail -f "$PGREST_LOG" 2>/dev/null | sed 's/.*/\x1b[33mPGREST: &\x1b[0m/' &
+          PIDS="$PIDS $!"
+          tail -f "$MAIL_LOG" 2>/dev/null | sed 's/.*/\x1b[35mMAIL: &\x1b[0m/' &
+          PIDS="$PIDS $!"
+
+          cleanup() {
+            echo ""
+            echo "Stopping Supabase services..."
+            for pid in $PIDS; do
+              kill "$pid" 2>/dev/null || true
+            done
+            wait 2>/dev/null || true
+            exit
+          }
+          trap cleanup INT TERM
+
+          echo "Supabase stack:"
+          echo "  Auth:      http://127.0.0.1:$AUTH_PORT"
+          echo "  Storage:   http://127.0.0.1:$STORAGE_PORT"
+          echo "  PostgREST: http://127.0.0.1:$PGREST_PORT"
+          echo "  Mailbox:   $REPO/data/supabase/mailbox.mbox"
+          echo "  keys:      $REPO/data/supabase/keys.env"
+          echo "Press Ctrl+C to stop."
+          wait
+        '';
+
+        # Replaces eae_supabase's public data with the legacy eae database's,
+        # consolidates case-variant duplicate users, and gives every
+        # public.users row an Auth account: same id and email, password
+        # eae-local-dev, app_metadata.role from public.users.role.
+        supabase-local-data = pkgs.writeShellScriptBin "supabase-local-data" ''
+          set -eu
+
+          REPO="$PWD"
+          DB_LOCAL="''${DB_LOCAL:-localhost:5432}"
+          DB_NAME="''${DB_NAME:-eae_supabase}"
+          AUTH_HTTP="http://127.0.0.1:54331"
+          LEGACY_URL="postgresql://postgres@$DB_LOCAL/eae"
+          NEW_URL="postgresql://postgres@$DB_LOCAL/$DB_NAME"
+
+          keys="$REPO/data/supabase/keys.env"
+          [ -f "$keys" ] || { echo "supabase-local-data: run-supabase first ($keys missing)" >&2; exit 1; }
+          SERVICE_KEY=$(${pkgs.gnused}/bin/sed -n 's/^SUPABASE_SERVICE_ROLE_KEY=//p' "$keys")
+
+          (
+            echo "SET session_replication_role = replica;"
+            echo "TRUNCATE public.categories, public.geographies, public.users, public.datasets, public.access, public.datasets_permissions, public.follows, public.snapshots CASCADE;"
+            for t in categories geographies users datasets access datasets_permissions follows snapshots; do
+              ${postgresql}/bin/pg_dump "$LEGACY_URL" --data-only --table="public.$t" --no-owner
+            done
+          ) | ${postgresql}/bin/psql "$NEW_URL" -X -q -v ON_ERROR_STOP=1
+          ${postgresql}/bin/psql "$NEW_URL" -X -q -v ON_ERROR_STOP=1 \
+            -v base="$(${pkgs.gnused}/bin/sed -n 's/^SUPABASE_URL=//p' "$keys")" \
+            -f "$REPO/database/scripts/geotiff-endpoints-local.sql"
+          ${postgresql}/bin/psql "$NEW_URL" -X -q -v ON_ERROR_STOP=1 -f "$REPO/database/scripts/dedupe-users.sql"
+
+          failed=0
+          while IFS=$'\t' read -r id email role; do
+            [ -n "$id" ] || continue
+            body=$(${pkgs.jq}/bin/jq -nc --arg id "$id" --arg email "$email" --arg role "$role" \
+              '{id: $id, aud: "authenticated", email: $email, password: "eae-local-dev", email_confirm: true,
+                app_metadata: {role: $role, provider: "email", providers: ["email"]}}')
+            status=$(${pkgs.curl}/bin/curl -s -o /dev/null -w '%{http_code}' \
+              -X POST "$AUTH_HTTP/admin/users" \
+              -H "Authorization: Bearer $SERVICE_KEY" \
+              -H "Content-Type: application/json" \
+              -d "$body")
+            if [ "$status" = "422" ] || [ "$status" = "409" ]; then
+              update=$(${pkgs.jq}/bin/jq -nc --arg role "$role" \
+                '{app_metadata: {role: $role, provider: "email", providers: ["email"]}}')
+              status=$(${pkgs.curl}/bin/curl -s -o /dev/null -w '%{http_code}' \
+                -X PUT "$AUTH_HTTP/admin/users/$id" \
+                -H "Authorization: Bearer $SERVICE_KEY" \
+                -H "Content-Type: application/json" \
+                -d "$update")
+            fi
+            if [ "$status" != "200" ] && [ "$status" != "201" ]; then
+              echo "no Auth account for $email ($id): HTTP $status" >&2
+              failed=$((failed + 1))
+            fi
+          done < <(${postgresql}/bin/psql "$NEW_URL" -X -At -F $'\t' \
+            -c "select id, email, coalesce(role::text, 'guest') from public.users")
+
+          echo "Copied public data; $failed users without an Auth account."
+        '';
+
       in
       {
         # Run without entering the devShell (avoids the shellHook's npm
@@ -1146,6 +1641,28 @@ $EXTRA_FIELDS"
         apps.worktree-teardown = {
           type = "app";
           program = "${worktree-teardown}/bin/worktree-teardown";
+        };
+
+        apps.supabase-platform = {
+          type = "app";
+          program = "${supabase-platform}/bin/supabase-platform";
+        };
+
+        apps.run-supabase = {
+          type = "app";
+          program = "${run-supabase}/bin/run-supabase";
+        };
+
+        apps.supabase-local-data = {
+          type = "app";
+          program = "${supabase-local-data}/bin/supabase-local-data";
+        };
+
+        packages = {
+          # The service launchers are packaged as well as put on the devShell's
+          # PATH: the devShell pulls the whole toolchain (and its LibreOffice
+          # download), which a restart of one service should not need.
+          inherit supabase-storage supabase-platform run-supabase supabase-local-data run-paver run-worktree;
         };
 
         devShells.default = pkgs.mkShell {
@@ -1167,8 +1684,12 @@ $EXTRA_FIELDS"
             zsh
             pkg-config
             gdal
+            typescript
             zip
             jira-cli-go
+            pandoc
+            mermaid-cli
+            supabase-cli
             run
             run-postgres
             run-postgrest
@@ -1194,9 +1715,16 @@ $EXTRA_FIELDS"
             database
             prod-database
             prod-pull
+            db
+            supabase-platform
+            run-supabase
+            supabase-local-data
+            gotrue-supabase
             update-submodules
             push-submodules
             soffice
+            supabase-pull
+            build-infra-html
           ];
 
           shellHook = ''

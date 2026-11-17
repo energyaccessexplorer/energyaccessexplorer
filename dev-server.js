@@ -11,112 +11,71 @@ const crypto = require('crypto');
 
 const PORT = 80;
 
-// Worktree mode: listen on a unix socket instead of port 80. The main
-// instance (no DEV_SOCKET) routes <name>.eae.localhost to /tmp/eae-dev-<name>.sock.
+// Set in worktrees; the main instance routes <name>.eae.localhost to it.
 const DEV_SOCKET = process.env.DEV_SOCKET || null;
 
-// Mock auth — private key for signing dev JWTs (RS256)
-let MOCK_AUTH_PRIVATE_KEY = null;
-try {
-  const jwk = JSON.parse(fs.readFileSync(path.join(__dirname, 'ea-private.jwk'), 'utf8'));
-  MOCK_AUTH_PRIVATE_KEY = crypto.createPrivateKey({ key: jwk, format: 'jwk' });
-  console.log('[AUTH] Mock auth enabled (ea-private.jwk loaded)');
-} catch (_) {
-  console.warn('[AUTH] ea-private.jwk not found — mock auth disabled');
+// Supabase's public paths; the prefix is stripped before the request goes upstream.
+const AUTH_TARGET    = 'http://127.0.0.1:54331';
+const STORAGE_TARGET = 'http://127.0.0.1:54332';
+const PGREST_TARGET  = 'http://127.0.0.1:54333';
+
+const SUPABASE_ROUTES = [
+  ['/auth/v1', AUTH_TARGET],
+  ['/storage/v1', STORAGE_TARGET],
+  ['/rest/v1', PGREST_TARGET],
+  ['/api', PGREST_TARGET],
+];
+
+// Baked into the builds; swapped for this stack's values when served.
+const PROD_SUPABASE_URL      = 'https://fjuzeptiewrqfxunivnu.supabase.co';
+const PROD_SUPABASE_ANON_KEY = 'sb_publishable_fyBFmd4Q_XsbecX6_9-h_w_1_EQz0lF';
+const SHARED_ORIGIN          = 'http://eae.localhost';
+
+function readEnvFile(file) {
+  const out = {};
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (_) { return out; }
+  for (const line of text.split('\n')) {
+    const m = line.match(/^([A-Za-z0-9_]+)=(.*)$/);
+    if (m) out[m[1]] = m[2];
+  }
+  return out;
 }
 
-function generateJWT(claims) {
-  const header  = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
-  const payload = Buffer.from(JSON.stringify(claims)).toString('base64url');
-  const input   = `${header}.${payload}`;
-  const sig     = crypto.sign('RSA-SHA256', Buffer.from(input), MOCK_AUTH_PRIVATE_KEY).toString('base64url');
-  return `${input}.${sig}`;
+// Written by run-supabase.
+const SUPABASE_KEYS = readEnvFile(path.join(__dirname, 'data/supabase/keys.env'));
+const SUPABASE_ANON_KEY = SUPABASE_KEYS.SUPABASE_ANON_KEY || null;
+const SUPABASE_SERVICE_ROLE_KEY = SUPABASE_KEYS.SUPABASE_SERVICE_ROLE_KEY || null;
+if (!SUPABASE_ANON_KEY) {
+  console.warn('[SUPABASE] data/supabase/keys.env missing — anon key left as built');
 }
 
-const PG_SOCKET_DIR = '/tmp/eae-postgres';
-
-function lookupUserId(email) {
-  const query = `SELECT id FROM users WHERE email='${email.replace(/'/g, "''")}' LIMIT 1`;
-  return new Promise(resolve => {
-    exec(`psql -h "${PG_SOCKET_DIR}" -U maca -d eae -t -c "${query}"`, (err, stdout) => {
-      resolve(err ? null : stdout.trim() || null);
-    });
-  });
-}
-
-// AWS SigV4 pre-signed S3 PUT URL (mirrors what noop.nu/auth/s3-signed-url does in prod)
-function s3PresignedPut(objectKey, contentType) {
-  const now      = new Date();
-  const dateStr  = now.toISOString().slice(0, 10).replace(/-/g, '');
-  const dtStr    = now.toISOString().replace(/[-:.]/g, '').slice(0, 15) + 'Z';
-  const host     = `${S3_BUCKET}.s3.amazonaws.com`;
-  const scope    = `${dateStr}/${S3_REGION}/s3/aws4_request`;
-  const signedHeaders = 'content-type;host;x-amz-acl';
-
-  const params = [
-    ['X-Amz-Algorithm',    'AWS4-HMAC-SHA256'],
-    ['X-Amz-Credential',   `${S3_KEY}/${scope}`],
-    ['X-Amz-Date',         dtStr],
-    ['X-Amz-Expires',      '3600'],
-    ['X-Amz-SignedHeaders', signedHeaders],
-  ].sort(([a], [b]) => a < b ? -1 : 1);
-
-  const qs = params.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
-  const canonicalUri = `/${objectKey}`;
-  const canonicalHeaders = `content-type:${contentType}\nhost:${host}\nx-amz-acl:public-read\n`;
-  const canonicalRequest = ['PUT', canonicalUri, qs, canonicalHeaders, signedHeaders, 'UNSIGNED-PAYLOAD'].join('\n');
-  const reqHash = crypto.createHash('sha256').update(canonicalRequest).digest('hex');
-  const stringToSign = `AWS4-HMAC-SHA256\n${dtStr}\n${scope}\n${reqHash}`;
-
-  const hmac = (k, d) => crypto.createHmac('sha256', k).update(d).digest();
-  const signingKey = hmac(hmac(hmac(hmac(`AWS4${S3_SECRET}`, dateStr), S3_REGION), 's3'), 'aws4_request');
-  const sig = crypto.createHmac('sha256', signingKey).update(stringToSign).digest('hex');
-
-  return `https://${host}${canonicalUri}?${qs}&X-Amz-Signature=${sig}`;
-}
-
-const PGREST_SOCKET = process.env.PGREST_SOCKET || '/tmp/eae-pgrest.sock';
-// Worktree mode gets its own Paver socket (named after the worktree, set by
-// run-worktree); the main instance uses the shared /tmp/paver-server.sock.
 const PAVER_SOCKET = process.env.PAVER_SOCKET || '/tmp/paver-server.sock';
 const DEPARTER_SOCKET = '/tmp/departer-server.sock';
 const DEPARTER_BUILDS = path.join(__dirname, 'data/departer-builds');
-const CACHE_DIR = path.join(__dirname, 'cache/s3-proxy');
-const GEOTIFF_TEST_DIR = path.join(__dirname, 'cache/geotiff-test');
 
-// Temporary store for presigned URLs so the proxy handler can forward to S3
-const presignCache = new Map(); // fileId → { presignedUrl, contentType }
+// S3 buckets the apps address directly; served from the Storage bucket of the
+// same name, which is filled from S3 on first request.
+const MIRRORS = [
+  { origin: 'https://wri-public-data.s3.amazonaws.com', bucket: 'wri-public-data' },
+  { origin: 'https://energyaccess-storage.s3.amazonaws.com', bucket: 'energyaccess-storage' },
+].map(m => ({ ...m, publicPrefix: `/storage/v1/object/public/${m.bucket}/` }));
 
-// S3 credentials from paver-buckets.json (gitignored — absent in worktrees, so presigned uploads are disabled there).
-let S3_KEY, S3_SECRET, S3_REGION = 'us-east-1', S3_BUCKET = 'wri-public-data';
-try {
-  const bucketsPath = process.env.PAVER_BUCKETS || path.join(__dirname, 'paver/paver-buckets.json');
-  const paverBuckets = JSON.parse(fs.readFileSync(bucketsPath, 'utf8'));
-  const s3WorldBucket = paverBuckets.find(b => b.name === 'world');
-  S3_KEY    = s3WorldBucket?.key;
-  S3_SECRET = s3WorldBucket?.secret;
-  S3_REGION = s3WorldBucket?.region || S3_REGION;
-  S3_BUCKET = s3WorldBucket?.bucket || S3_BUCKET;
-} catch (_) {
-  console.warn('[S3] paver-buckets.json not found — presigned S3 uploads disabled');
-}
-const S3_UPLOADS_DIR = 'EnergyAccess/uploads';
+// Keys are paths: encode the segments, not the slashes.
+const encodeKey = key => key.split('/').map(encodeURIComponent).join('/');
+const storagePath = (bucket, key) => `/object/${bucket}/${encodeKey(key)}`;
+const READTHROUGH_TMP = fs.mkdtempSync(path.join(require('os').tmpdir(), 'eae-readthrough-'));
 
-// WebSocket clients for live reload (using Server-Sent Events)
-const clients = new Set();
+// In-flight imports by bucket/key; concurrent requests share one.
+const readThrough = new Map();
 
-// Create proxy for PostgREST
-const proxy = createProxyServer({
-  target: { socketPath: PGREST_SOCKET }
-});
+const reloadClients = new Set();
 
-// Proxies for the paver and departer unix-socket services (mirrors prod nginx)
+const supabaseProxy = createProxyServer({});
 const paverProxy = createProxyServer({ target: { socketPath: PAVER_SOCKET } });
 const departerProxy = createProxyServer({ target: { socketPath: DEPARTER_SOCKET } });
 
-// Subdomain router (main instance only): <name>.eae.localhost → the worktree
-// dev-server listening on /tmp/eae-dev-<name>.sock. Socket existence is checked
-// per-request so worktrees can come and go without restarting this server.
+// Sockets are checked per request so worktrees can come and go.
 const worktreeProxy = createProxyServer({});
 
 function worktreeSocketFor(hostHeader) {
@@ -128,20 +87,16 @@ function worktreeSocketFor(hostHeader) {
   return fs.existsSync(sock) ? sock : { missing: m[1] };
 }
 
-// Catches the confusing case of a `<name>.localhost` host that's missing the
-// `.eae.` segment (e.g. `subgeographies.localhost` instead of
-// `subgeographies.eae.localhost`): without this it silently falls through
-// and gets served by the main checkout instead of the intended worktree.
+// `<name>.localhost` (no `.eae.`) would otherwise be served by the main checkout.
 function unqualifiedWorktreeHost(hostHeader) {
-  if (DEV_SOCKET) return null; // only the main instance owns this ambiguity
+  if (DEV_SOCKET) return null;
   const host = (hostHeader || '').split(':')[0];
   if (host === 'eae.localhost') return null;
   const m = host.match(/^([A-Za-z0-9_-]+)\.localhost$/);
   return m ? m[1] : null;
 }
 
-// Don't let a service hiccup take down the dev server
-for (const p of [proxy, paverProxy, departerProxy, worktreeProxy]) {
+for (const p of [supabaseProxy, paverProxy, departerProxy, worktreeProxy]) {
   p.on('error', (err, req, res) => {
     console.error(`[PROXY] ${err.code || err.message}`);
     if (res && res.writeHead && !res.headersSent) {
@@ -151,156 +106,179 @@ for (const p of [proxy, paverProxy, departerProxy, worktreeProxy]) {
   });
 }
 
-// Ensure cache directory exists
-if (!fs.existsSync(CACHE_DIR)) {
-  fs.mkdirSync(CACHE_DIR, { recursive: true });
-  console.log(`[CACHE] Created cache directory: ${CACHE_DIR}`);
+// GoTrue answers CORS preflights itself; Storage and PostgREST do not.
+const CORS_ALLOW_HEADERS = 'accept, accept-profile, apikey, authorization, cache-control, content-profile, content-type, prefer, range, x-client-info, x-upsert';
+const CORS_EXPOSE_HEADERS = 'content-length, content-range, content-type, etag, last-modified, location, range, x-upsert';
+
+function corsPreflight(req, res) {
+  res.writeHead(204, {
+    'Access-Control-Allow-Origin': req.headers.origin || '*',
+    'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': req.headers['access-control-request-headers'] || CORS_ALLOW_HEADERS,
+    'Access-Control-Expose-Headers': CORS_EXPOSE_HEADERS,
+    'Access-Control-Max-Age': '600',
+    'Vary': 'Origin',
+  });
+  res.end();
 }
 
-// S3 caching proxy function
-function proxyCachedS3File(s3Url, res) {
-  // Create a hash of the URL to use as filename
-  const urlHash = crypto.createHash('md5').update(s3Url).digest('hex');
-  const cacheFile = path.join(CACHE_DIR, urlHash);
-  const metaFile = cacheFile + '.meta';
+function addCorsHeaders(req, proxyRes) {
+  if (!req.headers.origin) return;
+  proxyRes.headers['access-control-allow-origin'] = req.headers.origin;
+  proxyRes.headers['access-control-expose-headers'] = CORS_EXPOSE_HEADERS;
+  const vary = proxyRes.headers['vary'];
+  proxyRes.headers['vary'] = vary ? `${vary}, Origin` : 'Origin';
+}
 
-  // Check if file exists in cache. Existence alone is not enough: a partial
-  // download can leave a truncated cache file behind, so verify the body's
-  // real size against the recorded one and treat a mismatch as a miss.
-  if (fs.existsSync(cacheFile) && fs.existsSync(metaFile)) {
-    let meta = null;
-    try { meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')); } catch { meta = null; }
+supabaseProxy.on('proxyRes', (proxyRes, req) => addCorsHeaders(req, proxyRes));
 
-    const expected = Number(meta && meta.contentLength);
-    const actual = fs.existsSync(cacheFile) ? fs.statSync(cacheFile).size : -1;
-
-    if (meta && Number.isFinite(expected) && expected > 0 && actual === expected) {
-      console.log(`[CACHE HIT] ${s3Url}`);
-
-      res.writeHead(200, {
-        'Content-Type': meta.contentType || 'application/octet-stream',
-        'Content-Length': expected,
-        'Cache-Control': 'public, max-age=31536000',
-        'X-Cache': 'HIT'
-      });
-
-      const readStream = fs.createReadStream(cacheFile);
-      readStream.pipe(res);
-      return;
-    }
-
-    // Incomplete/corrupt entry — drop it and fall through to a fetch.
-    console.warn(`[CACHE CORRUPT] ${s3Url} (have ${actual}, want ${expected}) — refetching`);
-    try { fs.unlinkSync(cacheFile); } catch {}
-    try { fs.unlinkSync(metaFile); } catch {}
+function supabaseRoute(url) {
+  for (const [prefix, target] of SUPABASE_ROUTES) {
+    if (url === prefix || url.startsWith(prefix + '/')) return { prefix, target };
   }
+  return null;
+}
 
-  // Cache miss - fetch from S3
-  console.log(`[CACHE MISS] Fetching ${s3Url}`);
-
-  https.get(s3Url, (s3Res) => {
-    if (s3Res.statusCode !== 200) {
-      res.writeHead(s3Res.statusCode, s3Res.headers);
-      s3Res.pipe(res);
-      return;
+function mirrorKeyFor(url) {
+  for (const mirror of MIRRORS) {
+    if (!url.startsWith(mirror.publicPrefix)) continue;
+    try {
+      return { "bucket": mirror.bucket, "key": decodeURIComponent(url.slice(mirror.publicPrefix.length)) };
+    } catch (_) {
+      return null;
     }
+  }
+  return null;
+}
 
-    const contentType = s3Res.headers['content-type'] || 'application/octet-stream';
-    const contentLength = Number(s3Res.headers['content-length']) || undefined;
-
-    // Stream through a temp file and only promote it to a real cache entry
-    // (temp + rename, meta written last) once the body has fully landed, so a
-    // partial download can never become a valid, servable entry.
-    const tmpFile = cacheFile + '.tmp';
-    const writeStream = fs.createWriteStream(tmpFile);
-    let bytes = 0;
-    s3Res.on('data', c => { bytes += c.length; });
-
-    const finishMeta = () => {
-      if (contentLength !== undefined && bytes !== contentLength) {
-        throw new Error(`short body: got ${bytes}, expected ${contentLength}`);
-      }
-      fs.writeFileSync(metaFile + '.tmp', JSON.stringify({
-        url: s3Url,
-        contentType,
-        contentLength: bytes,
-        cachedAt: new Date().toISOString()
-      }));
-      fs.renameSync(tmpFile, cacheFile);
-      fs.renameSync(metaFile + '.tmp', metaFile);
-      console.log(`[CACHE] Saved ${s3Url} to cache (${bytes} bytes)`);
-    };
-
-    res.writeHead(200, {
-      'Content-Type': contentType,
-      'Content-Length': contentLength,
-      'Cache-Control': 'public, max-age=31536000',
-      'X-Cache': 'MISS'
+// Storage answers a missing public object with 400, not 404.
+function storageObjectExists(bucket, key) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({
+      host: '127.0.0.1', port: 54332, method: 'HEAD',
+      path: storagePath('public/' + bucket, key),
+    }, r => {
+      r.resume();
+      resolve(r.statusCode === 200);
     });
-
-    s3Res.pipe(writeStream);
-    s3Res.pipe(res);
-
-    writeStream.on('finish', () => {
-      try { finishMeta(); }
-      catch (err) {
-        console.error(`[CACHE ERROR] ${s3Url}:`, err.message);
-        try { fs.unlinkSync(tmpFile); } catch {}
-      }
-    });
-
-    // A stall/abort mid-body leaves a short response with a Content-Length
-    // outstanding; destroying the response makes the browser reject the
-    // fetch() instead of waiting forever on a body that will never arrive.
-    const discard = (err) => {
-      console.error(`[CACHE ERROR] Failed to cache ${s3Url}:`, err.message);
-      try { fs.unlinkSync(tmpFile); } catch {}
-      try { fs.unlinkSync(metaFile + '.tmp'); } catch {}
-      if (!res.writableEnded) res.destroy();
-    };
-    writeStream.on('error', discard);
-
-    // These fire on the response stream, not the request, so without them a
-    // mid-body ECONNRESET/abort leaves the client connection open forever.
-    s3Res.on('error', discard);
-    s3Res.on('aborted', () => discard(new Error('S3 response aborted')));
-    s3Res.on('close', () => {
-      if (contentLength !== undefined && bytes !== contentLength) discard(new Error('S3 response closed early'));
-    });
-  }).on('error', (err) => {
-    console.error(`[S3 FETCH ERROR] ${s3Url}:`, err.message);
-    if (!res.headersSent) {
-      res.writeHead(502, { 'Content-Type': 'text/plain' });
-      res.end('Bad Gateway: Failed to fetch from S3');
-    } else {
-      res.destroy();
-    }
+    req.on('error', reject);
+    req.end();
   });
 }
 
-// Watch source files and trigger rebuilds
-console.log('[DEV-SERVER] Starting file watcher for source files...');
-console.log('[DEV-SERVER] Watching: tool/src/, tool/stylesheets/, tool/views/, tool/locales/');
-console.log('[DEV-SERVER] Watching: admin/src/');
+function storeObject(bucket, key, file, contentType, size) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({
+      host: '127.0.0.1', port: 54332, method: 'POST',
+      path: storagePath(bucket, key),
+      headers: {
+        'authorization': `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+        'content-type': contentType,
+        'content-length': size,
+        'x-upsert': 'true',
+      },
+    }, r => {
+      let body = '';
+      r.on('data', c => { body += c; });
+      r.on('end', () => {
+        if (r.statusCode >= 200 && r.statusCode < 300) resolve();
+        else reject(new Error(`Storage answered ${r.statusCode}: ${body.slice(0, 200)}`));
+      });
+    });
+
+    req.on('error', reject);
+    fs.createReadStream(file).pipe(req);
+  });
+}
+
+// Only a complete body is stored; a truncated download never becomes an object.
+function fetchAndStore(bucket, key) {
+  const tmpFile = path.join(READTHROUGH_TMP, crypto.randomBytes(8).toString('hex'));
+  const mirror = MIRRORS.find(m => m.bucket === bucket);
+  const s3Url = `${mirror.origin}/${encodeKey(key)}`;
+
+  return new Promise((resolve, reject) => {
+    const unlink = () => fs.unlink(tmpFile, () => {});
+    const fail = err => { unlink(); reject(err); };
+
+    https.get(s3Url, s3Res => {
+      if (s3Res.statusCode !== 200) {
+        s3Res.resume();
+        fail(new Error(`S3 answered ${s3Res.statusCode} for ${key}`));
+        return;
+      }
+
+      const contentType = s3Res.headers['content-type'] || 'application/octet-stream';
+      const expected = Number(s3Res.headers['content-length']);
+      const writeStream = fs.createWriteStream(tmpFile);
+
+      let bytes = 0;
+      s3Res.on('data', c => { bytes += c.length; });
+      s3Res.pipe(writeStream);
+
+      const discard = err => {
+        s3Res.destroy();
+        writeStream.destroy();
+        fail(err);
+      };
+
+      writeStream.on('error', discard);
+      s3Res.on('error', discard);
+      s3Res.on('aborted', () => discard(new Error(`S3 response aborted for ${key}`)));
+      s3Res.on('close', () => {
+        if (Number.isFinite(expected) && bytes !== expected)
+          discard(new Error(`short body for ${key}: ${bytes} of ${expected}`));
+      });
+
+      writeStream.on('finish', () => {
+        if (Number.isFinite(expected) && bytes !== expected) {
+          discard(new Error(`short body for ${key}: ${bytes} of ${expected}`));
+          return;
+        }
+
+        storeObject(bucket, key, tmpFile, contentType, bytes)
+          .then(() => {
+            unlink();
+            console.log(`[READ-THROUGH] ${bucket}/${key} (${bytes} bytes, ${contentType})`);
+            resolve();
+          }, fail);
+      });
+    }).on('error', fail);
+  });
+}
+
+function importObject(bucket, key) {
+  const id = `${bucket}/${key}`;
+  const running = readThrough.get(id);
+  if (running) return running;
+
+  const p = fetchAndStore(bucket, key).finally(() => readThrough.delete(id));
+  readThrough.set(id, p);
+  return p;
+}
+
+async function serveMirroredObject(bucket, key, req, res, fullUrl) {
+  try {
+    if (!await storageObjectExists(bucket, key)) await importObject(bucket, key);
+  } catch (err) {
+    // Storage's own answer is still the one to return.
+    console.warn(`[READ-THROUGH] ${bucket}/${key}: ${err.message}`);
+  }
+
+  req.url = fullUrl.slice('/storage/v1'.length);
+  supabaseProxy.web(req, res, { target: STORAGE_TARGET });
+}
 
 let buildInProgress = false;
 let pendingBuild = false;
 
-// Watch-triggered rebuilds must skip the `lint` target: it runs
-// `eslint --fix` directly on the watched src/ directory, which rewrites
-// files there and re-triggers the watcher, causing an endless
-// build -> lint -> change -> build loop. Linting still runs via the
-// normal `bmake`/`bmake default` entry point outside this dev loop.
+// No `lint`: its `eslint --fix` rewrites watched files and would loop.
 const BUILD_TARGETS = {
   tool: 'reconfig build',
   admin: 'build',
 };
 
-// A single git operation (merge, checkout, rebase --continue) can touch
-// dozens of watched files in one burst, each on its own chokidar timer —
-// without debouncing, that fires a build per file instead of one build for
-// the whole burst. 500ms of quiet after the last change is plenty for a
-// human edit but short enough that it doesn't feel laggy.
+// One git operation touches many files; build once per burst.
 const BUILD_DEBOUNCE_MS = 500;
 const debounceTimers = {};
 let loggedMidMergeSkip = false;
@@ -310,10 +288,7 @@ function scheduleBuild(project) {
   debounceTimers[project] = setTimeout(() => runBuild(project), BUILD_DEBOUNCE_MS);
 }
 
-// While a merge/rebase/cherry-pick is unresolved, source files routinely
-// contain conflict markers and git keeps touching files as the user stages
-// resolutions — every one of those touches would otherwise queue a build
-// that's doomed to fail on broken syntax. Skip until the repo is clean.
+// Conflicted sources cannot build; wait until the merge or rebase is done.
 function isMidMergeOrRebase() {
   let gitDir;
   try {
@@ -335,10 +310,7 @@ function runBuild(project) {
       console.log('[BUILD] Skipping — repo has an unresolved merge/rebase; will resume once it\'s clean');
       loggedMidMergeSkip = true;
     }
-    // Resolving a merge doesn't necessarily touch files again (the working
-    // tree already holds the resolved content), so nothing may fire a
-    // 'change' event once MERGE_HEAD goes away — poll instead so the build
-    // actually resumes rather than sitting stale until an unrelated edit.
+    // Resolving may not touch any file again, so poll for it.
     waitingForMergeResolution.add(project);
     if (!mergeWatchTimer) {
       mergeWatchTimer = setInterval(() => {
@@ -379,17 +351,15 @@ function runBuild(project) {
 
     console.log(`[BUILD] ${project} build complete`);
 
-    // Notify clients to reload CSS
-    console.log(`[RELOAD] Notifying ${clients.size} connected clients`);
-    clients.forEach(client => {
+    console.log(`[RELOAD] Notifying ${reloadClients.size} connected clients`);
+    reloadClients.forEach(client => {
       try {
         client.write(`data: ${JSON.stringify({ action: 'reload' })}\n\n`);
       } catch (e) {
-        clients.delete(client);
+        reloadClients.delete(client);
       }
     });
 
-    // Run pending build if any
     if (pendingBuild) {
       const project = pendingBuild;
       pendingBuild = false;
@@ -398,7 +368,6 @@ function runBuild(project) {
   });
 }
 
-// Watch tool source files
 const toolWatcher = chokidar.watch([
   'tool/src',
   'tool/stylesheets',
@@ -438,7 +407,6 @@ toolWatcher.on('error', (error) => {
   console.error('[WATCHER ERROR] tool:', error);
 });
 
-// Watch admin source files
 const adminWatcher = chokidar.watch([
   'admin/src'
 ], {
@@ -475,24 +443,31 @@ adminWatcher.on('error', (error) => {
   console.error('[WATCHER ERROR] admin:', error);
 });
 
-// S3 proxy fetch interceptor
-const S3_PROXY_SCRIPT = `
+// Object URLs in data name S3 or the shared host; fetch them through this one.
+const OBJECT_FETCH_SCRIPT = `
 <script>
 (function() {
+  const mirrors = ${JSON.stringify([
+    ...MIRRORS.map(m => [m.origin + '/', m.publicPrefix]),
+    [SHARED_ORIGIN + '/storage/v1/', '/storage/v1/'],
+  ])};
   const originalFetch = window.fetch;
   window.fetch = function(url, options) {
-    if (typeof url === 'string' && url.includes('wri-public-data.s3.amazonaws.com')) {
-      url = url.replace('https://wri-public-data.s3.amazonaws.com/', '/s3-proxy/');
-      console.log('[S3 Proxy] Redirected to:', url);
+    if (typeof url === 'string') {
+      for (const [origin, prefix] of mirrors) {
+        if (url.startsWith(origin)) {
+          url = prefix + url.slice(origin.length);
+          break;
+        }
+      }
     }
     return originalFetch.call(this, url, options);
   };
-  console.log('[S3 Proxy] Fetch interceptor installed');
+  console.log('[objects] fetch interceptor installed');
 })();
 </script>
 `;
 
-// Live reload client script
 const RELOAD_SCRIPT = `
 <script>
 (function() {
@@ -535,10 +510,9 @@ function serveStatic(filePath, res, url, fullUrl, host) {
 
   const stat = fs.statSync(filePath);
 
-  // If directory, redirect to URL with trailing slash to fix relative paths
+  // Relative asset paths need the trailing slash.
   if (stat.isDirectory()) {
     if (url && !url.endsWith('/')) {
-      // Preserve query string in redirect
       const queryString = fullUrl && fullUrl.includes('?') ? fullUrl.substring(fullUrl.indexOf('?')) : '';
       res.writeHead(301, { 'Location': url + '/' + queryString });
       res.end();
@@ -575,23 +549,30 @@ function serveStatic(filePath, res, url, fullUrl, host) {
   const contentType = contentTypes[ext] || 'application/octet-stream';
   let content = fs.readFileSync(filePath);
 
-  // Inject S3 proxy and live reload scripts into HTML files
+  if (ext === '.html' || ext === '.js' || ext === '.json') {
+    const origin = `http://${host}`;
+    const swaps = [
+      [PROD_SUPABASE_URL, origin],
+      [PROD_SUPABASE_ANON_KEY, SUPABASE_ANON_KEY],
+      [SHARED_ORIGIN + '/api', origin + '/api'],
+      [SHARED_ORIGIN + '/storage/v1/', origin + '/storage/v1/'],
+    ];
+    let text = content.toString();
+    let changed = false;
+    for (const [from, to] of swaps) {
+      if (!to || from === to || !text.includes(from)) continue;
+      text = text.replaceAll(from, to);
+      changed = true;
+    }
+    if (changed) content = Buffer.from(text);
+  }
+
+  // After the swaps: the fetch script must keep naming the shared origin.
   if (ext === '.html') {
     let html = content.toString();
     if (html.includes('</head>')) {
-      html = html.replace('</head>', `${S3_PROXY_SCRIPT}${RELOAD_SCRIPT}</head>`);
+      html = html.replace('</head>', `${OBJECT_FETCH_SCRIPT}${RELOAD_SCRIPT}</head>`);
       content = Buffer.from(html);
-    }
-  }
-
-  // Rewrite production auth server URL to local mock for .html and .js files
-  if (ext === '.html' || ext === '.js') {
-    let text = content.toString();
-    // Plain URL (used in config.js) and base64-encoded URL (used in login.html)
-    if (text.includes('noop.nu/auth') || text.includes('aHR0cHM6Ly9ub29wLm51L2F1dGg=')) {
-      text = text.replaceAll('https://noop.nu/auth', `http://${host}/auth`);
-      text = text.replaceAll('aHR0cHM6Ly9ub29wLm51L2F1dGg=', Buffer.from(`http://${host}/auth`).toString('base64'));
-      content = Buffer.from(text);
     }
   }
 
@@ -607,12 +588,11 @@ function serveStatic(filePath, res, url, fullUrl, host) {
   res.end(content);
 }
 
+// Routes follow the production nginx config.
 const server = http.createServer((req, res) => {
   const fullUrl = req.url;
-  // Strip query string for static file serving (but preserve for API)
   const url = fullUrl.split('?')[0];
 
-  // Route worktree subdomains before anything else
   const wtSock = worktreeSocketFor(req.headers.host);
   if (wtSock) {
     if (wtSock.missing) {
@@ -631,103 +611,20 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // Mock auth service — handles login requests locally instead of noop.nu
-  if (url === '/auth/login') {
-    res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-
-    if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
-
-    if (!MOCK_AUTH_PRIVATE_KEY) {
-      res.writeHead(503); res.end('Mock auth not configured (ea-private.jwk missing)'); return;
-    }
-
-    let body = '';
-    req.on('data', chunk => body += chunk);
-    req.on('end', async () => {
-      try {
-        const { email } = JSON.parse(body);
-        const userId = await lookupUserId(email);
-        if (!userId) { res.writeHead(401); res.end('Unknown user'); return; }
-        const now   = Math.floor(Date.now() / 1000);
-        const token = generateJWT({ id: userId, iat: now, exp: now + 86400 });
-        res.writeHead(200, { 'Content-Type': 'text/plain' });
-        res.end(token);
-        console.log(`[AUTH] Mock token issued for ${email}`);
-      } catch (e) {
-        res.writeHead(400); res.end('Bad request');
-      }
-    });
+  const mirrorKey = mirrorKeyFor(url);
+  if (mirrorKey && (req.method === 'GET' || req.method === 'HEAD')) {
+    serveMirroredObject(mirrorKey.bucket, mirrorKey.key, req, res, fullUrl);
     return;
   }
 
-  // S3 pre-signed URL — mirrors noop.nu/auth/s3-signed-url used in production
-  if (url === '/auth/s3-signed-url') {
-    res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-
-    if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
-
-    if (!S3_KEY) {
-      res.writeHead(503); res.end('S3 uploads not configured (paver-buckets.json missing)'); return;
-    }
-
-    let body = '';
-    req.on('data', c => body += c);
-    req.on('end', () => {
-      try {
-        const { path: fileId, 'content-type': contentType } = JSON.parse(body);
-        const objectKey = `${S3_UPLOADS_DIR}/${fileId}`;
-        const presignedUrl = s3PresignedPut(objectKey, contentType);
-        presignCache.set(fileId, { presignedUrl, contentType });
-        setTimeout(() => presignCache.delete(fileId), 7200000); // expire after 2h
-        // Return a local proxy URL — browser PUTs here (same origin, no CORS),
-        // and the dev-server forwards to S3 server-side.
-        const proxyUrl = `http://${req.headers.host}/s3-proxy-put/${fileId}`;
-        console.log(`[S3-PRESIGN] ${objectKey} → proxy ${proxyUrl}`);
-        res.writeHead(200, { 'Content-Type': 'text/plain' });
-        res.end(proxyUrl);
-      } catch (e) {
-        console.error('[S3-PRESIGN ERROR]', e.message);
-        res.writeHead(400); res.end('Bad request');
-      }
-    });
+  const sup = supabaseRoute(url);
+  if (sup) {
+    if (req.method === 'OPTIONS') { corsPreflight(req, res); return; }
+    req.url = fullUrl.slice(sup.prefix.length) || '/';
+    supabaseProxy.web(req, res, { target: sup.target });
     return;
   }
 
-  // S3 upload proxy — browser PUTs here (same origin), we forward to S3 (no CORS needed)
-  if (url.startsWith('/s3-proxy-put/') && req.method === 'PUT') {
-    const fileId = url.replace('/s3-proxy-put/', '');
-    const cached = presignCache.get(fileId);
-    if (!cached) { res.writeHead(404); res.end('Unknown upload ID'); return; }
-
-    const { presignedUrl, contentType } = cached;
-    const s3Url = new URL(presignedUrl);
-    const s3Req = https.request({
-      hostname: s3Url.hostname,
-      path:     s3Url.pathname + s3Url.search,
-      method:   'PUT',
-      headers:  {
-        'content-type':   contentType,
-        'x-amz-acl':      'public-read',
-        'content-length': req.headers['content-length'],
-      },
-    }, (s3Res) => {
-      console.log(`[S3-PROXY-PUT] ${fileId} → S3 ${s3Res.statusCode}`);
-      res.writeHead(s3Res.statusCode === 200 ? 200 : s3Res.statusCode);
-      s3Res.pipe(res);
-    });
-
-    s3Req.on('error', (e) => {
-      console.error('[S3-PROXY-PUT ERROR]', e.message);
-      if (!res.headersSent) { res.writeHead(502); res.end('S3 upload failed'); }
-    });
-
-    req.pipe(s3Req);
-    return;
-  }
-
-  // Live reload event stream
   if (url === '/__live_reload__') {
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
@@ -736,70 +633,32 @@ const server = http.createServer((req, res) => {
       'Access-Control-Allow-Origin': '*'
     });
 
-    clients.add(res);
-    req.on('close', () => clients.delete(res));
+    reloadClients.add(res);
+    req.on('close', () => reloadClients.delete(res));
 
     res.write('data: {"action":"connected"}\n\n');
     return;
   }
 
-  // Re-encoded rasters under test; the local database points at them by absolute URL.
-  if (url.startsWith('/geotiff-test/')) {
-    const filePath = safeJoin(GEOTIFF_TEST_DIR, url.replace('/geotiff-test/', ''));
-    if (!filePath || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
-      res.writeHead(404, { 'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': '*' });
-      res.end('Not Found');
-      return;
-    }
-    res.writeHead(200, {
-      'Content-Type': 'image/tiff',
-      'Content-Length': fs.statSync(filePath).size,
-      'Access-Control-Allow-Origin': '*',
-      // Each file is a new key that never changes; /s3-proxy/ caches the same way.
-      'Cache-Control': 'public, max-age=31536000',
-    });
-    fs.createReadStream(filePath).pipe(res);
-    return;
-  }
-
-  // S3 caching proxy for wri-public-data
-  if (url.startsWith('/s3-proxy/')) {
-    const s3Path = url.replace('/s3-proxy/', '');
-    const s3Url = `https://wri-public-data.s3.amazonaws.com/${s3Path}`;
-    proxyCachedS3File(s3Url, res);
-    return;
-  }
-
-  // Proxy /api/ requests to PostgREST
-  if (url.startsWith('/api/')) {
-    req.url = fullUrl.replace('/api', '');
-    proxy.web(req, res);
-    return;
-  }
-
-  // Serve finished departer offline builds + logs (nginx: alias /var/www/departer/)
-  // Must come before the /departer proxy below.
+  // Before the /departer proxy.
   if (url.startsWith('/departer/builds')) {
     const buildPath = url.replace(/^\/departer\/builds\/?/, '');
     serveStatic(path.join(DEPARTER_BUILDS, buildPath), res, url, fullUrl, req.headers.host);
     return;
   }
 
-  // Proxy /departer/ to the departer service (nginx: rewrite ^/departer/(.*) /$1)
   if (url.startsWith('/departer/') || url === '/departer') {
     req.url = fullUrl.replace('/departer', '') || '/';
     departerProxy.web(req, res);
     return;
   }
 
-  // Proxy /paver/ to the paver service (nginx: proxy_pass unix:.../)
   if (url.startsWith('/paver/') || url === '/paver') {
     req.url = fullUrl.replace('/paver', '') || '/';
     paverProxy.web(req, res);
     return;
   }
 
-  // Serve /tool/ from tool/dist (nginx: alias /path/to/tool/dist/)
   if (url.startsWith('/tool/') || url === '/tool') {
     const urlPath = url.replace(/^\/tool\/?/, '');
     const filePath = safeJoin(path.join(__dirname, 'tool/dist'), urlPath);
@@ -808,7 +667,6 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // Serve /admin/ from admin/dist (nginx: alias /path/to/admin/dist/)
   if (url.startsWith('/admin/') || url === '/admin') {
     const urlPath = url.replace(/^\/admin\/?/, '');
     const filePath = safeJoin(path.join(__dirname, 'admin/dist'), urlPath);
@@ -817,13 +675,12 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // Serve / from website/dist (nginx: alias /path/to/website/dist/)
   const filePath = safeJoin(path.join(__dirname, 'website/dist'), url === '/' ? '/index.html' : url);
   if (!filePath) { res.writeHead(404); res.end('Not Found'); return; }
   serveStatic(filePath, res, url, fullUrl, req.headers.host);
 });
 
-// Proxy websocket upgrades for paver's progress socket (/paver/socket)
+// Paver's progress websocket (/paver/socket).
 server.on('upgrade', (req, socket, head) => {
   socket.on('error', (err) => {
     console.error(`[UPGRADE] ${err.code || err.message}`);
@@ -855,16 +712,17 @@ server.listen(DEV_SOCKET || PORT, () => {
   console.log('  / -> website/dist/');
   console.log('  /tool/ -> tool/dist/');
   console.log('  /admin/ -> admin/dist/');
-  console.log('  /api/ -> PostgREST (unix socket)');
+  console.log('  /api/, /rest/v1/ -> PostgREST :54333 (eae_supabase)');
+  console.log('  /auth/v1/ -> Auth :54331');
+  console.log('  /storage/v1/ -> Storage :54332');
   console.log('  /paver/ -> Paver (unix socket, +ws /paver/socket)');
   console.log('  /departer/ -> Departer (unix socket)');
   console.log('  /departer/builds/ -> data/departer-builds/ (offline zips + logs)');
-  console.log('  /s3-proxy/ -> wri-public-data.s3.amazonaws.com (cached)');
-  console.log('  /auth/s3-signed-url -> S3 pre-signed PUT URL (mirrors noop.nu/auth)');
   console.log('  /__live_reload__ -> SSE endpoint');
   console.log('');
-  console.log(`S3 Cache directory: ${CACHE_DIR}`);
-  console.log('');
+  for (const m of MIRRORS)
+    console.log(`Storage mirror: ${m.bucket} <- ${m.origin}`);
+
   console.log('Watching for changes:');
   console.log('  tool/src/, tool/stylesheets/, tool/views/, admin/src/');
 });

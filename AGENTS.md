@@ -229,6 +229,48 @@ Connect with:
 Never run `run-postgres` from a worktree — it manages the shared instance
 and should only be started from the main checkout.
 
+The `eae` database holds the self-hosted schema (frozen at database revision
+`23e0714`). Schema work for Supabase goes through `db` (see
+`database/README.md`): edit `database/sql/`, then `db migration new <name>`;
+it works on a separate `eae_supabase` database and creates Supabase's API
+roles on the shared cluster the first time it runs.
+
+## Local Supabase (Auth, Storage, PostgREST)
+
+The apps log in through Supabase Auth and read objects from Supabase
+Storage. `run-supabase` runs the same services the Supabase CLI's
+`supabase start` does, natively and without Docker, against `eae_supabase` on
+the shared cluster: Auth on `127.0.0.1:54331`, Storage on `:54332` (file
+backend in `data/supabase/storage`), PostgREST on `:54333`. One stack serves
+every checkout; start it once, in the background:
+
+```sh
+nohup run-supabase </dev/null > /tmp/eae-supabase.log 2>&1 &
+echo $! > /tmp/eae-supabase.pid
+```
+
+The first start creates `eae_supabase` (`supabase-platform`, then
+`db migration up`) and writes `data/supabase/keys.env` (anon and service-role
+keys, Storage's S3 credentials) and `data/supabase/paver-buckets.json`;
+both are kept across restarts.
+
+- `supabase-local-data` replaces `eae_supabase`'s data with the local `eae`
+  database's, consolidates users whose emails differ only in case (keeping the
+  highest-privilege row; see `database/scripts/dedupe-users.sql`), and gives
+  every user an Auth account with the same id, password `eae-local-dev` and
+  `app_metadata.role` from `public.users.role`.
+- Outbound email (password resets and the like) lands in the sink on
+  `127.0.0.1:54334`, appended to `data/supabase/mailbox.mbox` — a plain mbox;
+  nothing leaves the machine.
+
+The dev-server is the gateway: `/auth/v1`, `/storage/v1` and `/rest/v1`
+(and `/api`) reach the three services, and served pages get the local URL and
+anon key in place of the production project's. Objects the apps request from
+`wri-public-data` or `energyaccess-storage` on S3 are served from the
+Storage bucket of the same name, fetched from S3 on first request. Local
+paver writes to Storage through `data/supabase/paver-buckets.json`, never
+to AWS.
+
 ## Jira
 
 Look up tickets (project EAE, https://gfw.atlassian.net) from the terminal:

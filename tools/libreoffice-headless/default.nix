@@ -10,9 +10,11 @@
 stdenvNoCC.mkDerivation rec {
   pname = "libreoffice-headless";
   version = "26.8.0";
+  build = "3";
 
+  # stable/ only holds current releases; the archive keeps every build.
   src = fetchurl {
-    url = "https://download.documentfoundation.org/libreoffice/stable/${version}/mac/aarch64/LibreOffice_${version}_MacOS_aarch64.dmg";
+    url = "https://downloadarchive.documentfoundation.org/libreoffice/old/${version}.${build}/mac/aarch64/LibreOffice_${version}.${build}_MacOS_aarch64.dmg";
     sha256 = "sha256-iFjYBY2k+GL0dVlIaBTmXvwnKU2mfF5LtWsAax7ln4k=";
   };
 
