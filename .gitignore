@@ -26,3 +26,4 @@ __pycache__
 
 # RLM scratch (models cache, throwaway scripts run from the repo root).
 /.rlm/
+/supabase/.temp/

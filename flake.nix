@@ -1573,61 +1573,34 @@ $EXTRA_FIELDS"
         # consolidates case-variant duplicate users, and gives every
         # public.users row an Auth account: same id and email, password
         # eae-local-dev, app_metadata.role from public.users.role.
-        supabase-local-data = pkgs.writeShellScriptBin "supabase-local-data" ''
-          set -eu
+        # ssh comes from the caller's PATH: the sandbox's is a gate shim.
+        # pg_dump must be at least production's major version.
+        supabase-load = pkgs.writeShellApplication {
+          name = "supabase-load";
+          runtimeInputs = [ pkgs.postgresql_18 pkgs.jq pkgs.curl pkgs.coreutils pkgs.gawk pkgs.gnused pkgs.diffutils pkgs.gnugrep ];
+          text = builtins.readFile ./nix/supabase/load.sh;
+        };
 
-          REPO="$PWD"
-          DB_LOCAL="''${DB_LOCAL:-localhost:5432}"
-          DB_NAME="''${DB_NAME:-eae_supabase}"
-          AUTH_HTTP="http://127.0.0.1:54331"
-          LEGACY_URL="postgresql://postgres@$DB_LOCAL/eae"
-          NEW_URL="postgresql://postgres@$DB_LOCAL/$DB_NAME"
+        # paver is the checkout's build: a submodule is not in the flake's source.
+        supabase-repave = pkgs.writeShellApplication {
+          name = "supabase-repave";
+          runtimeInputs = [ pkgs.postgresql_18 pkgs.jq pkgs.curl pkgs.coreutils pkgs.findutils pkgs.gawk pkgs.gdal ];
+          text = builtins.readFile ./nix/supabase/repave.sh;
+        };
 
-          keys="$REPO/data/supabase/keys.env"
-          [ -f "$keys" ] || { echo "supabase-local-data: run-supabase first ($keys missing)" >&2; exit 1; }
-          SERVICE_KEY=$(${pkgs.gnused}/bin/sed -n 's/^SUPABASE_SERVICE_ROLE_KEY=//p' "$keys")
+        # Reruns the routine a dataset publishes with until its output
+        # reproduces the published file: paver is the checkout's build.
+        supabase-params = pkgs.writeShellApplication {
+          name = "supabase-params";
+          runtimeInputs = [ pkgs.postgresql_18 pkgs.jq pkgs.curl pkgs.coreutils pkgs.findutils pkgs.gawk pkgs.gdal ];
+          text = builtins.readFile ./nix/supabase/params.sh;
+        };
 
-          (
-            echo "SET session_replication_role = replica;"
-            echo "TRUNCATE public.categories, public.geographies, public.users, public.datasets, public.access, public.datasets_permissions, public.follows, public.snapshots CASCADE;"
-            for t in categories geographies users datasets access datasets_permissions follows snapshots; do
-              ${postgresql}/bin/pg_dump "$LEGACY_URL" --data-only --table="public.$t" --no-owner
-            done
-          ) | ${postgresql}/bin/psql "$NEW_URL" -X -q -v ON_ERROR_STOP=1
-          ${postgresql}/bin/psql "$NEW_URL" -X -q -v ON_ERROR_STOP=1 \
-            -v base="$(${pkgs.gnused}/bin/sed -n 's/^SUPABASE_URL=//p' "$keys")" \
-            -f "$REPO/database/scripts/geotiff-endpoints-local.sql"
-          ${postgresql}/bin/psql "$NEW_URL" -X -q -v ON_ERROR_STOP=1 -f "$REPO/database/scripts/dedupe-users.sql"
-
-          failed=0
-          while IFS=$'\t' read -r id email role; do
-            [ -n "$id" ] || continue
-            body=$(${pkgs.jq}/bin/jq -nc --arg id "$id" --arg email "$email" --arg role "$role" \
-              '{id: $id, aud: "authenticated", email: $email, password: "eae-local-dev", email_confirm: true,
-                app_metadata: {role: $role, provider: "email", providers: ["email"]}}')
-            status=$(${pkgs.curl}/bin/curl -s -o /dev/null -w '%{http_code}' \
-              -X POST "$AUTH_HTTP/admin/users" \
-              -H "Authorization: Bearer $SERVICE_KEY" \
-              -H "Content-Type: application/json" \
-              -d "$body")
-            if [ "$status" = "422" ] || [ "$status" = "409" ]; then
-              update=$(${pkgs.jq}/bin/jq -nc --arg role "$role" \
-                '{app_metadata: {role: $role, provider: "email", providers: ["email"]}}')
-              status=$(${pkgs.curl}/bin/curl -s -o /dev/null -w '%{http_code}' \
-                -X PUT "$AUTH_HTTP/admin/users/$id" \
-                -H "Authorization: Bearer $SERVICE_KEY" \
-                -H "Content-Type: application/json" \
-                -d "$update")
-            fi
-            if [ "$status" != "200" ] && [ "$status" != "201" ]; then
-              echo "no Auth account for $email ($id): HTTP $status" >&2
-              failed=$((failed + 1))
-            fi
-          done < <(${postgresql}/bin/psql "$NEW_URL" -X -At -F $'\t' \
-            -c "select id, email, coalesce(role::text, 'guest') from public.users")
-
-          echo "Copied public data; $failed users without an Auth account."
-        '';
+        migrate-infra = pkgs.writeShellApplication {
+          name = "migrate-infra";
+          runtimeInputs = [ supabase-load supabase-params supabase-repave pkgs.postgresql_18 pkgs.coreutils pkgs.gnused ];
+          text = builtins.readFile ./nix/supabase/migrate-infra.sh;
+        };
 
       in
       {
@@ -1653,16 +1626,16 @@ $EXTRA_FIELDS"
           program = "${run-supabase}/bin/run-supabase";
         };
 
-        apps.supabase-local-data = {
+        apps.migrate-infra = {
           type = "app";
-          program = "${supabase-local-data}/bin/supabase-local-data";
+          program = "${migrate-infra}/bin/migrate-infra";
         };
 
         packages = {
           # The service launchers are packaged as well as put on the devShell's
           # PATH: the devShell pulls the whole toolchain (and its LibreOffice
           # download), which a restart of one service should not need.
-          inherit supabase-storage supabase-platform run-supabase supabase-local-data run-paver run-worktree;
+          inherit supabase-storage supabase-platform run-supabase migrate-infra run-paver run-worktree supabase-params;
         };
 
         devShells.default = pkgs.mkShell {
@@ -1718,7 +1691,7 @@ $EXTRA_FIELDS"
             db
             supabase-platform
             run-supabase
-            supabase-local-data
+            migrate-infra
             gotrue-supabase
             update-submodules
             push-submodules

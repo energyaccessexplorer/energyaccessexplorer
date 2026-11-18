@@ -254,11 +254,15 @@ The first start creates `eae_supabase` (`supabase-platform`, then
 keys, Storage's S3 credentials) and `data/supabase/paver-buckets.json`;
 both are kept across restarts.
 
-- `supabase-local-data` replaces `eae_supabase`'s data with the local `eae`
-  database's, consolidates users whose emails differ only in case (keeping the
-  highest-privilege row; see `database/scripts/dedupe-users.sql`), and gives
-  every user an Auth account with the same id, password `eae-local-dev` and
-  `app_metadata.role` from `public.users.role`.
+- `migrate-infra local db` replaces `eae_supabase`'s data with the local `eae`
+  database's (checked table by table), consolidates users whose emails differ
+  only in case (keeping the highest-privilege row; see
+  `database/scripts/dedupe-users.sql`), and gives every user an Auth account
+  with the same id, password `eae-local-dev` and `app_metadata.role` from
+  `public.users.role`. `migrate-infra local repave` and `… originals` move
+  the datasets' processed files and unpaved originals into local Storage, as
+  `staging` and `production` do for those projects; they need the main
+  checkout's dev-server, the gateway.
 - Outbound email (password resets and the like) lands in the sink on
   `127.0.0.1:54334`, appended to `data/supabase/mailbox.mbox` — a plain mbox;
   nothing leaves the machine.
