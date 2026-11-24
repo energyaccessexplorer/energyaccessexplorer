@@ -5,34 +5,37 @@
 # SOURCE_SSH) or SOURCE_DB_URL, loads them into TARGET_DB_URL, checks every
 # table against the source, merges users whose emails differ only in case,
 # and gives every user an Auth account with the same id, app_metadata.role
-# and no password (EVERY_PASSWORD when set). Existing Auth accounts keep
+# and no password (LOAD_PASSWORD when set). Existing Auth accounts keep
 # their password; reruns replace the public data and refresh roles.
+#
+# Run through migrate-infra, which sets these from the flake's migrate-targets:
 #
 #   TARGET_DB_URL       postgresql://postgres.<ref>@<pooler>:5432/postgres
 #   TARGET_DB_PASSWORD  its password, if it takes one (kept out of the URL: it needs no encoding)
 #   TARGET_URL          https://<ref>.supabase.co
 #   TARGET_SECRET_KEY   a secret API key (sb_secret_…)
-#   SOURCE_DB_URL       the legacy database, if not production's
-#   SOURCE_NAME         what to call it in the output (production)
-#   SOURCE_SSH          ssh host whose /etc/postgrest/ea.conf names production (eae-prod)
-#   EVERY_PASSWORD      optional password for every account it creates
-#   TEST_USERS          optional comma-separated emails that get TEST_PASSWORD
+#   SOURCE_DB_URL       the legacy database; production's, through SOURCE_SSH, when empty
+#   SOURCE_NAME         what to call it in the output
+#   SOURCE_SSH          ssh host whose /etc/postgrest/ea.conf names production
+#   SOURCE_TUNNEL_PORT  local port of the tunnel to production
+#   LOAD_PASSWORD       optional password for every account it creates
+#   LOAD_TEST_USERS     optional comma-separated emails that get LOAD_TEST_PASSWORD
 
 set -euo pipefail
 
 : "${TARGET_DB_URL:?}" "${TARGET_URL:?}" "${TARGET_SECRET_KEY:?}"
 TARGET_DB_PASSWORD=${TARGET_DB_PASSWORD:-}
-SOURCE_SSH=${SOURCE_SSH:-eae-prod}
-EVERY_PASSWORD=${EVERY_PASSWORD:-}
-SOURCE_NAME=${SOURCE_NAME:-production}
-TEST_USERS=${TEST_USERS:-}
+: "${SOURCE_NAME:?}"
+SOURCE_DB_URL=${SOURCE_DB_URL:-}
+[ -n "$SOURCE_DB_URL" ] || : "${SOURCE_SSH:?}" "${SOURCE_TUNNEL_PORT:?}"
+LOAD_PASSWORD=${LOAD_PASSWORD:-}
+LOAD_TEST_USERS=${LOAD_TEST_USERS:-}
 TABLES=(categories geographies users datasets access datasets_permissions follows snapshots events_queue)
 # Production keeps every table in public; the Supabase schema moved these.
 declare -A MOVED=([events_queue]=private)
 target_table() {
 	echo "${MOVED[$1]:-public}.$1"
 }
-TUNNEL_PORT=15450
 REPO=${REPO:-$PWD}
 
 WORK=$(mktemp -d)
@@ -53,7 +56,7 @@ target() {
 	PGPASSWORD=$TARGET_DB_PASSWORD psql "$TARGET_DB_URL" -X -q -v ON_ERROR_STOP=1 "$@"
 }
 
-if [ -n "${SOURCE_DB_URL:-}" ]; then
+if [ -n "$SOURCE_DB_URL" ]; then
 	source_uri=$SOURCE_DB_URL
 else
 	step "Reading production's connection from $SOURCE_SSH..."
@@ -63,8 +66,8 @@ else
 	prod_port=5432
 	[ "$prod_addr" = "$prod_host" ] || prod_port=${prod_addr##*:}
 	ssh -f -N -M -S "$WORK/ssh.sock" -o ExitOnForwardFailure=yes \
-		-L "$TUNNEL_PORT:$prod_host:$prod_port" "$SOURCE_SSH"
-	source_uri=$(sed -E "s|@[^/?]*|@localhost:$TUNNEL_PORT|" <<<"$prod_uri")
+		-L "$SOURCE_TUNNEL_PORT:$prod_host:$prod_port" "$SOURCE_SSH"
+	source_uri=$(sed -E "s|@[^/?]*|@localhost:$SOURCE_TUNNEL_PORT|" <<<"$prod_uri")
 fi
 
 # Legacy RLS reads the role from this GUC; root sees every row. Not pg_dump:
@@ -163,7 +166,7 @@ progress() {
 while IFS=$'\t' read -r id email role; do
 	done_=$((done_ + 1))
 	meta=$(jq -nc --arg role "$role" '{role: $role, provider: "email", providers: ["email"]}')
-	status=$(auth POST "" "$(jq -nc --arg id "$id" --arg email "$email" --argjson meta "$meta" --arg password "$EVERY_PASSWORD" \
+	status=$(auth POST "" "$(jq -nc --arg id "$id" --arg email "$email" --argjson meta "$meta" --arg password "$LOAD_PASSWORD" \
 		'{id: $id, email: $email, email_confirm: true, app_metadata: $meta} + if $password == "" then {} else {password: $password} end')")
 	case $status in
 		200 | 201) created=$((created + 1)); progress; continue ;;
@@ -184,13 +187,13 @@ target -c "insert into public.users (id, email)
 	select id, email from auth.users where id not in (select id from public.users)
 	on conflict do nothing"
 
-if [ -n "$TEST_USERS" ]; then
-	: "${TEST_PASSWORD:?TEST_USERS needs TEST_PASSWORD}"
-	IFS=, read -ra test_users <<<"$TEST_USERS"
+if [ -n "$LOAD_TEST_USERS" ]; then
+	: "${LOAD_TEST_PASSWORD:?LOAD_TEST_USERS needs LOAD_TEST_PASSWORD}"
+	IFS=, read -ra test_users <<<"$LOAD_TEST_USERS"
 	for email in "${test_users[@]}"; do
 		id=$(echo "select id from auth.users where lower(email) = lower(:'email')" | target -At -v email="$email")
 		[ -n "$id" ] || { echo "no Auth account for test user $email" >&2; failed=$((failed + 1)); continue; }
-		status=$(auth PUT "/$id" "$(jq -nc --arg p "$TEST_PASSWORD" '{password: $p}')")
+		status=$(auth PUT "/$id" "$(jq -nc --arg p "$LOAD_TEST_PASSWORD" '{password: $p}')")
 		[ "$status" = 200 ] || { echo "password for $email: HTTP $status" >&2; failed=$((failed + 1)); }
 	done
 fi

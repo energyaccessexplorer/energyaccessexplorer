@@ -9,53 +9,107 @@
 #   supabase-repave originals  the unpaved originals: source files
 #                              (paver/files.sql) and the file-store URLs in the
 #                              datasets' text (links.sql), copied as they are;
-#                              Outlook Safe Links are unwrapped first
+#                              Outlook Safe Links are unwrapped first; and the
+#                              files the apps name by path (REPAVE_ASSETS),
+#                              copied under their keys
 #   supabase-repave rollback   point the datasets back at what they named
+#   supabase-repave check      read only: every published raster's header,
+#                              for the layout repave writes -- in its bucket,
+#                              DEFLATE, one plane per band in 64-row strips,
+#                              and three bands where crop-raster made it; every
+#                              file the datasets name in Storage, for a key
+#                              with an extension and a type the CDN compresses
+#                              where it can; and what is still outside the
+#                              buckets
 #
 # A copy is made once per country, under the highest geography naming the file
 # there, as <sha256>.<ext>; every dataset in the country then shares it. A
 # country's files go to its bucket in REPAVE_COUNTRY_BUCKETS, the rest to
-# REPAVE_BUCKET. Files already in their bucket are not listed again and the
-# manifests resume, so a rerun picks up only what is left. Each step ends with
-# one transaction that repoints the datasets, after checking every result
-# against storage.objects; every change is appended to REPAVE_DIR/repoints.jsonl.
-# Originals are never deleted.
+# REPAVE_BUCKET. A country bucket that REPAVE_BUCKETS_FILE defines outside
+# Supabase (India's, in AWS) is written as it is defined there; the others are
+# created in the project's Storage. Files already in their bucket are not
+# listed again and the manifests resume, so a rerun picks up only what is left.
+# Each step ends with one transaction that repoints the datasets, after checking
+# every result's size, in storage.objects or by its URL; every change is
+# appended to MIGRATE_DIR/repoints.jsonl. Originals are never deleted.
 #
 #   TARGET_DB_URL, TARGET_DB_PASSWORD, TARGET_URL, TARGET_SECRET_KEY
-#                          as for supabase-load
-#   REPAVE_BUCKET          Storage bucket for files, created public (paver-outputs)
-#   REPAVE_COUNTRY_BUCKETS <country id>=<bucket>,… for countries with their own
-#   REPAVE_ONLY            a country (or geography) id: only its files
-#   REPAVE_JOBS            rasters processed at once (4); copies run twice as many
-#   REPAVE_LINK_HOSTS      regular expression for the hosts whose links in the
-#                          text are files to copy (amazonaws\.com)
-#   REPAVE_DIR             manifests, repoints and scratch space (data/repave/<project host>)
-#   PAVER                  the paver binary (paver/paver)
-#   MIGRATE_TARGET         the migrate-infra target, for the undo hint
+#                           as for supabase-load
+#   REPAVE_BUCKET           Storage bucket for files, created public
+#   REPAVE_COUNTRY_BUCKETS  <country id>=<bucket>,… for countries with their own
+#   REPAVE_EXTERNAL_BUCKETS buckets, comma-separated, that must be defined
+#                           outside Supabase in REPAVE_BUCKETS_FILE
+#   REPAVE_BUCKETS_FILE     paver's buckets file, for country buckets outside
+#                           Supabase
+#   REPAVE_SKIP_COUNTRIES   country ids, comma-separated, whose files are left
+#                           where they are
+#   REPAVE_FORCE            re-process every raster even if it is already in
+#                           its bucket, and start the manifests from empty
+#   REPAVE_ONLY             a country (or geography) id: only its files
+#   REPAVE_JOBS             rasters processed at once; copies run twice as many
+#   REPAVE_LINK_HOSTS       regular expression for the hosts whose links in the
+#                           text are files to copy
+#   REPAVE_ASSETS           comma-separated S3 URLs (virtual-hosted style, keys
+#                           not URL-encoded) of files the apps build from a base
+#                           URL, copied into REPAVE_BUCKET under the same key;
+#                           one ending in / names every object under it;
+#                           Storage rejects [ and ], which become ( and )
+#   MIGRATE_DIR             manifests, repoints and scratch space
+#   MIGRATE_PAVER           the paver binary
+#   MIGRATE_TARGET          the migrate-infra target, for the undo hint
+#
+# migrate-infra sets all but TARGET_DB_PASSWORD, TARGET_SECRET_KEY and
+# REPAVE_ONLY from the flake's migrate-targets.
 
 set -euo pipefail
 
 : "${TARGET_DB_URL:?}" "${TARGET_URL:?}" "${TARGET_SECRET_KEY:?}"
 TARGET_DB_PASSWORD=${TARGET_DB_PASSWORD:-}
 REPO=${REPO:-$PWD}
-BUCKET=${REPAVE_BUCKET:-paver-outputs}
+BUCKET=${REPAVE_BUCKET:?}
+JOBS=${REPAVE_JOBS:?}
+LINK_HOSTS=${REPAVE_LINK_HOSTS:?}
+BUCKETS_FILE=${REPAVE_BUCKETS_FILE:?}
+DIR=${MIGRATE_DIR:?}
+PAVER=${MIGRATE_PAVER:?}
 ONLY=${REPAVE_ONLY:-}
-JOBS=${REPAVE_JOBS:-4}
-LINK_HOSTS=${REPAVE_LINK_HOSTS:-amazonaws\.com}
-host=${TARGET_URL#*://}
-DIR=${REPAVE_DIR:-$REPO/data/repave/${host%%/*}}
-PAVER=${PAVER:-$REPO/paver/paver}
+SKIP=${REPAVE_SKIP_COUNTRIES:-}
+FORCE=${REPAVE_FORCE:-}
+REQUIRED_EXTERNAL=${REPAVE_EXTERNAL_BUCKETS:-}
 PUBLIC="$TARGET_URL/storage/v1/object/public"
 MODE=${1:-repave}
 TEXT_COLUMNS="metadata name_long_translations description_translations cautions_translations sources_translations license_translations suggested_citation_translations"
 
-case $MODE in repave | originals | rollback) ;; *) echo "usage: supabase-repave [repave|originals|rollback]" >&2; exit 2 ;; esac
+case $MODE in repave | originals | rollback | check) ;; *) echo "usage: supabase-repave [repave|originals|rollback|check]" >&2; exit 2 ;; esac
 
 COUNTRY_BUCKETS=$(jq -nc --arg s "${REPAVE_COUNTRY_BUCKETS:-}" \
 	'$s | split(",") | map(select(. != "") | split("=") | {key: .[0], value: .[1]}) | from_entries')
+EXTERNAL=$(jq -c --argjson countries "$COUNTRY_BUCKETS" \
+	'map(select(.name as $n | $countries | any(. == $n)) | select(.provider != "supabase" and .provider != "local"))' \
+	"$BUCKETS_FILE" 2>/dev/null || echo '[]')
+[ "$MODE" = rollback ] || for b in ${REQUIRED_EXTERNAL//,/ }; do
+	jq -e --arg b "$b" 'any(.name == $b)' <<<"$EXTERNAL" >/dev/null ||
+		{ echo "bucket $b must stay outside Supabase: $BUCKETS_FILE defines no such bucket for a country of REPAVE_COUNTRY_BUCKETS" >&2; exit 1; }
+done
+
+# Per bucket, the URL prefixes of the files in it; AWS answers to both styles.
+HOMES=$(jq -nc --arg default "$BUCKET" --argjson countries "$COUNTRY_BUCKETS" --argjson external "$EXTERNAL" --arg public "$PUBLIC" '
+	($external | map({key: .name, value: ["https://\(.bucket).\(.provider)/", "https://\(.provider)/\(.bucket)/"]}) | from_entries) as $ext
+	| [$default, ($countries | .[])] | unique | map({key: ., value: ($ext[.] // ["\($public)/\(.)/"])}) | from_entries')
+
+# Reads URLs, one per line, and prints those in none of the buckets.
+outside_buckets() {
+	jq -Rr --argjson homes "$HOMES" 'select(. as $u | [$homes[][]] | any(. as $p | $u | startswith($p)) | not)'
+}
 
 mkdir -p "$DIR/tmp"
-touch "$DIR/manifest.jsonl" "$DIR/copies.jsonl" "$DIR/repoints.jsonl"
+touch "$DIR/repoints.jsonl"
+if [ -n "$FORCE" ]; then
+	: >"$DIR/manifest.jsonl"
+	: >"$DIR/copies.jsonl"
+else
+	touch "$DIR/manifest.jsonl" "$DIR/copies.jsonl"
+fi
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
@@ -142,6 +196,88 @@ SQL
 	cat "$WORK/repoints" >>"$DIR/repoints.jsonl"
 }
 
+if [ "$MODE" = check ]; then
+	step "Listing published rasters on $TARGET_URL..."
+	target -At -f "$REPO/paver/repave.sql" |
+		jq -c --arg only "$ONLY" --arg skip "$SKIP" '
+			select((.root // "") as $r | $skip | split(",") | index($r) | not)
+			| select($only == "" or .root == $only or .geography == $only)' >"$WORK/rasters"
+	jq -r '.endpoint' "$WORK/rasters" | sort -u >"$WORK/endpoints"
+	step "Reading the headers of $(lines "$WORK/endpoints") rasters, $((JOBS * 4)) at a time..."
+
+	# endpoint, then what is wrong with it, comma-separated; nothing when all is well.
+	# Storage answers a burst of reads with 429 and the odd 500: GDAL retries them.
+	# shellcheck disable=SC2329 # run by xargs' shells
+	inspect() {
+		local info
+		info=$(GDAL_HTTP_MAX_RETRY=6 GDAL_HTTP_RETRY_DELAY=2 GDAL_DISABLE_READDIR_ON_OPEN=EMPTY_DIR \
+			gdalinfo -json "/vsicurl/$1" 2>/dev/null) || { printf '%s\tunreadable\n' "$1"; return; }
+		jq -r --arg u "$1" '[
+			(if .metadata.IMAGE_STRUCTURE.COMPRESSION != "DEFLATE" then "compression \(.metadata.IMAGE_STRUCTURE.COMPRESSION // "none")" else empty end),
+			(if .metadata.IMAGE_STRUCTURE.INTERLEAVE != "BAND" then "interleave \(.metadata.IMAGE_STRUCTURE.INTERLEAVE // "?")" else empty end),
+			(if .bands[0].block[1] != ([64, .size[1]] | min) then "strips of \(.bands[0].block[1]) rows" else empty end),
+			"bands=\(.bands | length)"
+		] | "\($u)\t\(join(","))"' <<<"$info"
+	}
+	export -f inspect
+	# shellcheck disable=SC2016 # $1 is the child shell's
+	tr '\n' '\0' <"$WORK/endpoints" | xargs -0 -P $((JOBS * 4)) -I{} bash -c 'inspect "$1"' _ {} >"$WORK/headers"
+
+	report=$DIR/check-$(date -u +%Y%m%dT%H%M%SZ).tsv
+	jq -rn --argjson homes "$HOMES" --rawfile headers "$WORK/headers" '
+		($headers | split("\n") | map(select(. != "") | split("\t") | {key: .[0], value: (.[1] | split(","))}) | from_entries) as $h
+		| inputs
+		| . as $j
+		| ($h[.endpoint] // ["unreadable"]) as $found
+		| [
+			(if [$homes[][]] | any(. as $p | $j.endpoint | startswith($p)) then empty else "outside the buckets" end),
+			($found[] | select(startswith("bands=") | not)),
+			(if $j.routine == "crop-raster" and ($found | index("bands=3") | not) then "\($found | map(select(startswith("bands="))) | .[0] // "bands=?"), want 3" else empty end)
+		] as $wrong
+		| [$j.dataset, $j.geography, $j.root, ($j.routine // "re-encode"), $j.endpoint, ($wrong | join(", "))] | @tsv' \
+		"$WORK/rasters" >"$report"
+
+	bad=$(awk -F'\t' '$6 != ""' "$report" | wc -l | tr -d ' ')
+	step "$(lines "$report") raster references, $bad not repaved (all of them in $report)."
+	awk -F'\t' '$6 != "" { print $6 }' "$report" | tr ',' '\n' | sed 's/^ *//; s/bands=[0-9?]*, want 3/wrong band count for crop-raster/' |
+		sort | uniq -c | sort -rn | sed 's/^/         /'
+	awk -F'\t' '$6 != "" { printf "         %s  %s  (%s)\n", $1, $5, $6 }' "$report" | head -20
+
+	# What paver's object_types would not have written: a bare key, no type,
+	# or a CSV the CDN does not compress.
+	types=$DIR/types-$(date -u +%Y%m%dT%H%M%SZ).tsv
+	target -At -F $'\t' -v public="$PUBLIC" >"$types" <<'SQL'
+select distinct d.id, f->>'endpoint', o.metadata->>'mimetype',
+	case
+		when o.name is null then 'missing'
+		when o.name !~ '\.[[:alnum:]]{1,8}$' then 'no extension'
+		when coalesce(o.metadata->>'mimetype', 'application/octet-stream') = 'application/octet-stream' then 'untyped'
+		when o.name ~* '\.csv$' and o.metadata->>'mimetype' !~ '^text/plain' then 'csv not compressed'
+	end as problem
+from public.datasets d
+cross join lateral (values (d.processed_files), (d.source_files)) c(files)
+cross join lateral jsonb_array_elements(coalesce(c.files, '[]')) f
+left join storage.objects o on :'public' || '/' || o.bucket_id || '/' || o.name = f->>'endpoint'
+where starts_with(f->>'endpoint', :'public' || '/')
+SQL
+	wrong=$(awk -F'\t' '$4 != ""' "$types" | wc -l | tr -d ' ')
+	step "$(lines "$types") file references in Storage, $wrong with the wrong key or type (all of them in $types)."
+	awk -F'\t' '$4 != "" { print $4 }' "$types" | sort | uniq -c | sort -rn | sed 's/^/         /'
+
+	{
+		echo "select distinct f->>'endpoint' from public.datasets d,"
+		echo "	lateral (values (d.processed_files), (d.source_files)) c(files), jsonb_array_elements(coalesce(c.files, '[]')) f"
+		echo "where f->>'endpoint' like 'http%';"
+	} | target -At | outside_buckets >"$WORK/outside"
+	target -At -v hosts="$LINK_HOSTS" -f "$REPO/nix/supabase/links.sql" | jq -r '.endpoint' | outside_buckets >>"$WORK/outside"
+	sort -u "$WORK/outside" >"$DIR/outside.txt"
+	step "$(lines "$DIR/outside.txt") files the datasets name are still outside the buckets (in $DIR/outside.txt)."
+	sed 's|^\(https*://[^/]*\)/.*|\1|' "$DIR/outside.txt" | sort | uniq -c | sort -rn | sed 's/^/         /'
+
+	[ "$bad" = 0 ] && [ "$wrong" = 0 ]
+	exit
+fi
+
 if [ "$MODE" = rollback ]; then
 	# A pair's last applied or restored line is its state; applied ones go back.
 	# A reference repointed twice (a Safe Link unwrapped, then copied) only
@@ -167,7 +303,11 @@ if [ -n "$(find "$REPO/paver" -maxdepth 1 \( -name '*.go' -o -name '*.sql' \) -n
 	exit 1
 fi
 
-for b in "$BUCKET" $(jq -r '.[]' <<<"$COUNTRY_BUCKETS" | sort -u); do
+for b in $(jq -r 'keys[]' <<<"$HOMES"); do
+	if jq -e --arg b "$b" 'any(.name == $b)' <<<"$EXTERNAL" >/dev/null; then
+		step "Bucket $b: $(jq -r --arg b "$b" '.[] | select(.name == $b) | "\(.bucket) on \(.provider) (\(.region // "no region"))"' <<<"$EXTERNAL"), from $BUCKETS_FILE."
+		continue
+	fi
 	status=$(storage -X POST -d "{\"id\": \"$b\", \"name\": \"$b\", \"public\": true}" "$TARGET_URL/storage/v1/bucket")
 	case $status in
 		200) step "Created the public bucket $b." ;;
@@ -179,20 +319,23 @@ for b in "$BUCKET" $(jq -r '.[]' <<<"$COUNTRY_BUCKETS" | sort -u); do
 		{ echo "bucket $b is not public: paver checks its uploads through public URLs" >&2; exit 1; }
 done
 
-jq -n --arg default "$BUCKET" --argjson countries "$COUNTRY_BUCKETS" --arg public "$PUBLIC" \
+jq -n --argjson homes "$HOMES" --argjson external "$EXTERNAL" --arg public "$PUBLIC" \
 	--arg storage "$TARGET_URL/storage/v1" --arg key "$TARGET_SECRET_KEY" \
-	'[$default, ($countries | .[])] | unique
-	| map({name: ., provider: "supabase", bucket: ., public: $public, storage: $storage, service_key: $key})' \
+	'$homes | keys | map(select(. as $n | $external | any(.name == $n) | not))
+	| map({name: ., provider: "supabase", bucket: ., public: $public, storage: $storage, service_key: $key})
+	| . + $external' \
 	>"$WORK/buckets.json"
 chmod 600 "$WORK/buckets.json"
 
 # Jobs from a SQL file ($1, path from the repo root), each given its
-# country's bucket, without those already in it.
+# country's bucket, without those already in it or in a skipped country.
+# $2 "force" lists even files already in their bucket.
 list() {
 	target -At -v hosts="$LINK_HOSTS" -f "$REPO/$1" |
-		jq -c --arg public "$PUBLIC" --arg default "$BUCKET" --argjson countries "$COUNTRY_BUCKETS" --arg only "$ONLY" \
+		jq -c --argjson homes "$HOMES" --arg default "$BUCKET" --argjson countries "$COUNTRY_BUCKETS" --arg only "$ONLY" --arg skip "$SKIP" --arg force "${2:-}" \
 			'.bucket = ($countries[.root // ""] // $default)
-			| select(.bucket as $b | .endpoint | startswith($public + "/" + $b + "/") | not)
+			| select($force == "force" or (.endpoint as $u | $homes[.bucket] | any(. as $p | $u | startswith($p)) | not))
+			| select((.root // "") as $r | $skip | split(",") | index($r) | not)
 			| select($only == "" or .root == $only or .geography == $only)'
 }
 
@@ -207,10 +350,36 @@ run_paver() {
 		"$PAVER" repave -buckets "$WORK/buckets.json" -bucket "$b" -apply -move -j "$3" \
 			-tmpdir "$DIR/tmp" -list "$WORK/list" -manifest "$2" 2>&1 |
 			awk -v total="$total" '
-				$3 ~ /^(done|unchanged|mismatch|skipped|failed)$/ { n++; printf "         [%d/%d] %s\n", n, total, $0; fflush(); next }
+				$3 ~ /^(done|unchanged|mismatch|skipped|failed|unusable)$/ { n++; printf "         [%d/%d] %s\n", n, total, $0; fflush(); next }
 				$3 == "remove" { next }
 				{ print; fflush() }'
 	done
+}
+
+# Copy jobs for REPAVE_ASSETS, listing the prefixes on S3.
+assets() {
+	local u base key token page
+	local -a urls
+	IFS=, read -ra urls <<<"${REPAVE_ASSETS:-}"
+	for u in "${urls[@]}"; do
+		base=${u%%.amazonaws.com/*}.amazonaws.com/
+		key=${u#"$base"}
+		if [ "${key%/}" = "$key" ]; then
+			printf '%s\t%s\n' "$base" "$key"
+			continue
+		fi
+		token=
+		while :; do
+			page=$(curl -sf "$base?list-type=2&prefix=$(jq -rn --arg k "$key" '$k | @uri')${token:+&continuation-token=$(jq -rn --arg t "$token" '$t | @uri')}") ||
+				{ echo "cannot list $u" >&2; exit 1; }
+			grep -o '<Key>[^<]*</Key>' <<<"$page" | sed 's/<\/*Key>//g; s/&quot;/"/g; s/&apos;/'"'"'/g; s/&lt;/</g; s/&gt;/>/g; s/&amp;/\&/g' |
+				awk -v base="$base" '!/\/$/ { print base "\t" $0 }' || true
+			token=$(grep -o '<NextContinuationToken>[^<]*' <<<"$page" | sed 's/.*>//') || true
+			[ -n "$token" ] || break
+		done
+	done | jq -Rc --arg bucket "$BUCKET" 'split("\t") as [$base, $key]
+		| {endpoint: ($base + ($key | split("/") | map(@uri) | join("/"))), routine: "copy",
+			object: ($key | gsub("\\["; "(") | gsub("\\]"; ")")), bucket: $bucket}'
 }
 
 # The last entry of every job in the manifest $1.
@@ -220,7 +389,21 @@ last_entries() {
 
 if [ "$MODE" = repave ]; then
 	step "Listing rasters on $TARGET_URL..."
-	list paver/repave.sql >"$DIR/jobs.jsonl"
+	list paver/repave.sql "${FORCE:+force}" >"$DIR/jobs.jsonl"
+	# A rebuild that failed is copied as it is, which puts its file in the bucket
+	# and out of the list above: it is rebuilt again until one succeeds or is
+	# refused.
+	if [ -z "$FORCE" ]; then
+		list paver/repave.sql force | jq -c --slurpfile m "$DIR/manifest.jsonl" --slurpfile listed "$DIR/jobs.jsonl" '
+			($m | map(select(.routine == "crop-raster")) | map({key: (.dataset + " " + (.geography // "")), value: .status}) | from_entries) as $last
+			| ($m | map({key: (.old + " " + (.geography // "")), value: .status}) | from_entries) as $file
+			| ($listed | map(.endpoint)) as $seen
+			| select(.routine == "crop-raster" and $last[.dataset + " " + (.geography // "")] == "failed")
+			# A file another dataset shares was rebuilt or refused under its job.
+			| select(($file[.endpoint + " " + (.geography // "")] // "failed") == "failed")
+			| select(.endpoint as $e | $seen | index($e) | not)' >"$WORK/retries"
+		cat "$WORK/retries" >>"$DIR/jobs.jsonl"
+	fi
 	step "1/2: $(lines "$DIR/jobs.jsonl") rasters to repave$([ -z "$ONLY" ] || echo " under $ONLY"), $JOBS at a time (a resumed run lists only new results)."
 	[ ! -s "$DIR/jobs.jsonl" ] || run_paver "$DIR/jobs.jsonl" "$DIR/manifest.jsonl" "$JOBS"
 	last_entries "$DIR/manifest.jsonl" >"$WORK/rasters"
@@ -260,7 +443,10 @@ else
 	list nix/supabase/links.sql >"$WORK/links"
 	last_entries "$DIR/copies.jsonl" >"$WORK/copied"
 	# Once per file and country: what an earlier step copied there is reused.
-	{ list paver/files.sql | jq -c 'select(.column == "source")'; cat "$WORK/links"; } |
+	: >"$WORK/assets"
+	[ -n "$ONLY" ] || assets >"$WORK/assets"
+	step "$(lines "$WORK/assets") files the apps name by path."
+	{ list paver/files.sql | jq -c 'select(.column == "source")'; cat "$WORK/links" "$WORK/assets"; } |
 		jq -sc --slurpfile copied "$WORK/copied" '
 			($copied | map(select(.status == "done") | {key: (.old + " " + (.root // "")), value: true}) | from_entries) as $done
 			| group_by(.endpoint + " " + (.root // "")) | map(.[0])
@@ -274,9 +460,9 @@ last_entries "$DIR/copies.jsonl" >"$WORK/copies"
 
 # kind, old, new, geography, root, bytes
 {
-	jq -r --arg public "$PUBLIC/" 'select(.status == "done" and (.new | startswith($public)))
+	jq -r --argjson homes "$HOMES" 'select(.status == "done" and (.new as $u | [$homes[][]] | any(. as $p | $u | startswith($p))))
 		| ["raster", .old, .new, .geography, .root, .new_bytes] | map(. // "\\N" | tostring) | join("\t")' "$WORK/rasters"
-	jq -r --arg public "$PUBLIC/" 'select(.status == "done" and (.new | startswith($public)))
+	jq -r --argjson homes "$HOMES" 'select(.status == "done" and (.new as $u | [$homes[][]] | any(. as $p | $u | startswith($p))))
 		| ["copy", .old, .new, .geography, .root, .new_bytes] | map(. // "\\N" | tostring) | join("\t")' "$WORK/copies"
 } >"$WORK/moves"
 
@@ -285,15 +471,20 @@ moves_table() {
 	printf '%s\n' "\\copy moves from '$WORK/moves'"
 }
 
-step "Checking $(lines "$WORK/moves") results against Storage..."
+step "Checking $(lines "$WORK/moves") results against their buckets..."
 missing=$({
 	moves_table
-	echo "select count(*) from moves m where not exists (
+	echo "select count(*) from moves m where starts_with(m.new, :'public' || '/') and not exists (
 		select from storage.objects o
 		where :'public' || '/' || o.bucket_id || '/' || o.name = m.new
 			and (o.metadata->>'size')::bigint = m.bytes);"
 } | target -At -v public="$PUBLIC")
-[ "$missing" = 0 ] || { echo "$missing results are missing from Storage or have the wrong size; nothing repointed" >&2; exit 1; }
+while IFS=$'\t' read -r _ _ new _ _ bytes; do
+	case $new in "$PUBLIC"/*) continue ;; esac
+	size=$(curl -sfI "$new" | tr -d '\r' | awk 'tolower($1) == "content-length:" { print $2 }')
+	[ "$size" = "$bytes" ] || missing=$((missing + 1))
+done <"$WORK/moves"
+[ "$missing" = 0 ] || { echo "$missing results are missing from their buckets or have the wrong size; nothing repointed" >&2; exit 1; }
 
 # A repaved raster replaces its original in its own geography; a copy, in its
 # whole country, wherever no repaved raster already did. Text is only searched
@@ -335,27 +526,31 @@ step "Repointing $(lines "$WORK/repointed") references..."
 repoint applied
 step "Repointed $(lines "$WORK/repoints") (logged in $DIR/repoints.jsonl; undo with: migrate-infra ${MIGRATE_TARGET:-<target>} rollback)."
 
-# What this step leaves outside the project's Storage, with what its last
-# attempt says.
+# What this step leaves outside the buckets, with what its last attempt says.
 if [ "$MODE" = repave ]; then
 	echo "select distinct f->>'endpoint' from public.datasets d, jsonb_array_elements(coalesce(d.processed_files, '[]')) f
-		where f->>'endpoint' like 'http%' and not starts_with(f->>'endpoint', :'public' || '/') order by 1" |
-		target -At -v public="$PUBLIC" >"$WORK/outside"
+		where f->>'endpoint' like 'http%' order by 1" |
+		target -At | outside_buckets >"$WORK/outside"
 	what="processed files"
 else
-	{
-		echo "select distinct f->>'endpoint' from public.datasets d, jsonb_array_elements(coalesce(d.source_files, '[]')) f
-			where f->>'endpoint' like 'http%' and not starts_with(f->>'endpoint', :'public' || '/');"
-	} | target -At -v public="$PUBLIC" >"$WORK/outside"
+	echo "select distinct f->>'endpoint' from public.datasets d, jsonb_array_elements(coalesce(d.source_files, '[]')) f
+		where f->>'endpoint' like 'http%';" |
+		target -At | outside_buckets >"$WORK/outside"
 	target -At -v hosts="$LINK_HOSTS" -f "$REPO/nix/supabase/links.sql" |
-		jq -r --arg public "$PUBLIC/" '.endpoint | select(startswith($public) | not)' >>"$WORK/outside"
+		jq -r '.endpoint' | outside_buckets >>"$WORK/outside"
 	sort -u -o "$WORK/outside" "$WORK/outside"
 	what="originals"
 fi
-step "$(lines "$WORK/outside") $what in the project are still outside its Storage."
+step "$(lines "$WORK/outside") $what in the project are still outside their buckets."
 cat "$WORK/rasters" "$WORK/copies" | jq -rn --rawfile outside "$WORK/outside" --arg dir "$DIR" '
 	(reduce inputs as $e ({}; .[$e.old] = $e)) as $last
 	| [$outside | split("\n")[] | select(. != "") | {endpoint: ., e: $last[.]}]
-	| (map(select(.e)) | .[:30][] | "         \(.e.routine) \(.e.status): \(.endpoint) \(.e.error // "")"),
-	  (map(select(.e)) | if length > 30 then "         … and \(length - 30) more in \($dir)" else empty end),
-	  (map(select(.e | not)) | if length > 0 then "         \(length) not listed in this run (REPAVE_ONLY)" else empty end)'
+	| def listed($what; $hint): if length > 0 then
+			"         \(length) \($what)\($hint)",
+			(.[:30][] | "           \(.e.routine): \(.endpoint) \(.e.error // "")"),
+			(if length > 30 then "           … and \(length - 30) more in \($dir)" else empty end)
+		else empty end;
+	  (map(select(.e.status == "failed")) | listed("failed, recoverable"; ": run the step again to retry them")),
+	  (map(select(.e.status == "unusable")) | listed("unusable, irrecoverable"; ": gone, forbidden or not the file they claim; they stay where they are")),
+	  (map(select(.e and (.e.status | IN("failed", "unusable") | not))) | listed("left as they are"; "")),
+	  (map(select(.e | not)) | if length > 0 then "         \(length) not listed in this run (REPAVE_ONLY, REPAVE_SKIP_COUNTRIES)" else empty end)'

@@ -12,6 +12,7 @@
 //
 // Usage:
 //   node scripts/migrate-india-s3.js --token=<jwt> [--api=http://eae.localhost/api] [--apply] [--out=manifest.json]
+//     [--fields=source_files,processed_files]
 //
 // Without --apply, runs in dry-run mode: prints the full plan, touches nothing.
 
@@ -26,7 +27,7 @@ const NEW_BUCKET_HOST = 'energyaccess-storage.s3.amazonaws.com';
 const NEW_BUCKET_NAME = 'india'; // paver-buckets.json config name, for /s3-presigned
 
 function parseArgs() {
-  const args = { api: 'http://eae.localhost/api', apply: false, out: null, token: null, paver: null };
+  const args = { api: 'http://eae.localhost/api', apply: false, out: null, token: null, paver: null, fields: ['source_files', 'processed_files'] };
   for (const arg of process.argv.slice(2)) {
     const [key, ...rest] = arg.replace(/^--/, '').split('=');
     const value = rest.join('=');
@@ -35,9 +36,15 @@ function parseArgs() {
     else if (key === 'out') args.out = value;
     else if (key === 'token') args.token = value;
     else if (key === 'paver') args.paver = value;
+    else if (key === 'fields') args.fields = value.split(',');
   }
   if (!args.token) {
     console.error('Error: --token is required (a JWT with write access to datasets).');
+    process.exit(1);
+  }
+  const unknown = args.fields.filter((f) => !['source_files', 'processed_files'].includes(f));
+  if (unknown.length) {
+    console.error(`Error: unknown --fields: ${unknown.join(', ')}`);
     process.exit(1);
   }
   if (!args.paver) args.paver = args.api.replace(/\/api$/, '/paver');
@@ -190,6 +197,7 @@ async function main() {
   console.log(`API:   ${args.api}`);
   console.log(`Paver: ${args.paver}`);
   console.log(`Mode:  ${args.apply ? 'APPLY (will copy + patch)' : 'DRY RUN (no changes)'}`);
+  console.log(`Fields: ${args.fields.join(', ')}`);
   console.log();
 
   console.log('Fetching India geography tree...');
@@ -212,7 +220,7 @@ async function main() {
   const uniqueKeys = new Map(); // key -> { oldUrl, newUrl }
 
   for (const ds of datasets) {
-    for (const field of ['source_files', 'processed_files']) {
+    for (const field of args.fields) {
       const arr = ds[field] || [];
       let changed = false;
       const keysTouched = [];
