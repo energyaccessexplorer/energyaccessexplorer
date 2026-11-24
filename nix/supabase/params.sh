@@ -7,33 +7,41 @@
 # the routine admin would pave it with, and `paver infer` reruns that routine
 # for each candidate set of parameters the dialog could have sent, comparing
 # what it produces with the published file until one reproduces it
-# (paver/infer.go). The manifest REPAVE_DIR/params.jsonl holds the answer per
-# dataset; one transaction then writes them: a dataset whose parameters were
-# inferred gets them replaced, and one whose parameters an admin recorded keeps
-# them -- only its check is updated. `session_replication_role = replica` keeps
-# `updated` as it was: this is not an edit.
+# (paver/infer.go). The manifest MIGRATE_DIR/params.jsonl holds the answer per
+# dataset; one transaction then writes them. Inferred parameters are written
+# only when they rebuilt the published outputs (reproduced or equivalent) or, for
+# a crop raster, agree with it on its own grid (matched); a dataset whose
+# inferred parameters were checked again and no longer do loses them. One that
+# could not be checked (failed, which may pass, or unusable, which will not)
+# keeps what it has, unless the grid check's criteria have changed since it was
+# matched. One whose
+# parameters an admin recorded keeps them -- only its check is updated.
+# `session_replication_role = replica` keeps `updated` as it was: this is not
+# an edit.
 #
-# The manifest is read to resume: a job whose inputs still have a settled entry
-# is not run again, so a rerun after a database reload only writes the column
-# back, and only what changed is checked again.
+# The manifest is read to resume: a job whose inputs still have a validated
+# entry is not run again, so a rerun after a database reload only writes the
+# column back; everything else is checked again on every run.
 #
 #   TARGET_DB_URL, TARGET_DB_PASSWORD, TARGET_URL, TARGET_SECRET_KEY
 #                          as for supabase-load
-#   REPAVE_DIR             manifests and scratch space (data/repave/<project host>)
-#   PARAMS_JOBS            routines run at once (2)
+#   MIGRATE_DIR            manifests and scratch space
+#   MIGRATE_PAVER          the paver binary
+#   PARAMS_JOBS            routines run at once
 #   PARAMS_ONLY            a country (or geography) id: only its datasets
-#   PAVER                  the paver binary (paver/paver)
+#
+# migrate-infra sets all but TARGET_DB_PASSWORD, TARGET_SECRET_KEY and
+# PARAMS_ONLY from the flake's migrate-targets.
 
 set -euo pipefail
 
 : "${TARGET_DB_URL:?}" "${TARGET_URL:?}" "${TARGET_SECRET_KEY:?}"
 TARGET_DB_PASSWORD=${TARGET_DB_PASSWORD:-}
 REPO=${REPO:-$PWD}
-JOBS=${PARAMS_JOBS:-2}
+JOBS=${PARAMS_JOBS:?}
+DIR=${MIGRATE_DIR:?}
+PAVER=${MIGRATE_PAVER:?}
 ONLY=${PARAMS_ONLY:-}
-host=${TARGET_URL#*://}
-DIR=${REPAVE_DIR:-$REPO/data/repave/${host%%/*}}
-PAVER=${PAVER:-$REPO/paver/paver}
 
 mkdir -p "$DIR/tmp"
 touch "$DIR/params.jsonl"
@@ -78,8 +86,9 @@ if [ -s "$DIR/params-jobs.jsonl" ]; then
 	"$PAVER" infer -j "$JOBS" -tmpdir "$DIR/tmp" -list "$DIR/params-jobs.jsonl" \
 		-manifest "$DIR/params.jsonl" "${repoints[@]}" 2>&1 |
 		awk -v total="$total" '
-			$1 ~ /^(reproduced|equivalent|differs|failed|unchecked)$/ { n++; printf "         [%d/%d] %s\n", n, total, $0; fflush(); next }
-			{ print; fflush() }'
+			{ for (i = 1; i <= 3; i++) if ($i ~ /^(reproduced|equivalent|matched|differs|failed|unusable|unchecked)$/) {
+				n++; printf "         [%d/%d] %s\n", n, total, $0; fflush(); next }
+			  print; fflush() }'
 fi
 
 # The last entry per dataset: what this run settled on, and what earlier runs
@@ -93,43 +102,73 @@ step "Writing $(lines "$WORK/entries.tsv") datasets' parameters..."
 {
 	cat <<'SQL'
 begin;
--- A record, not an edit: updated and updated_by stay as they were.
-set local session_replication_role = replica;
-create temp table inferred (dataset uuid, origin text, routine text, params jsonb, check jsonb, at text) on commit drop;
+-- A record, not an edit: updated and updated_by stay as they were. Superusers
+-- skip the triggers wholesale; a table owner stands the update triggers down
+-- instead -- before_any_update is what re-dates rows.
+do $$ begin
+	perform set_config('session_replication_role', 'replica', true);
+exception when insufficient_privilege then
+	execute 'alter table public.datasets disable trigger datasets_before_update';
+	execute 'alter table public.datasets disable trigger datasets_flagged';
+	execute 'alter table public.datasets disable trigger datasets_flagged_notify';
+	execute 'alter table public.datasets disable trigger datasets_publish';
+end $$;
+create temp table inferred (dataset uuid, origin text, routine text, params jsonb, verdict jsonb, at text) on commit drop;
 SQL
 	printf '%s\n' "\\copy inferred from '$WORK/entries.tsv'"
 	cat <<'SQL'
-delete from inferred where check->>'status' not in ('reproduced', 'equivalent', 'differs');
+delete from inferred where verdict->>'status' not in ('reproduced', 'equivalent', 'matched', 'differs', 'failed', 'unusable');
 
 update public.datasets d set paver_params = jsonb_build_object(
 		'routine', i.routine,
 		'params', i.params,
 		'origin', i.origin,
-		'check', i.check,
+		'check', i.verdict,
 		'at', i.at)
 from inferred i
 where d.id = i.dataset
 	and i.origin <> 'admin'
-	and coalesce(d.paver_params->>'origin', 'admin') <> 'admin';
+	and i.verdict->>'status' in ('reproduced', 'equivalent', 'matched')
+	and (d.paver_params is null or d.paver_params->>'origin' <> 'admin');
 
-update public.datasets d set paver_params = jsonb_set(d.paver_params, '{check}', i.check)
+update public.datasets d set paver_params = null
 from inferred i
 where d.id = i.dataset
-	and coalesce(d.paver_params->>'origin', 'admin') = 'admin';
+	and d.paver_params->>'origin' = 'inferred'
+	and (i.verdict->>'status' = 'differs'
+		or (i.verdict->>'status' in ('failed', 'unusable')
+			and (d.paver_params->'check'->>'rules') is distinct from (i.verdict->>'rules')));
+
+update public.datasets d set paver_params = jsonb_set(d.paver_params, '{check}',
+		i.verdict || jsonb_strip_nulls(jsonb_build_object('paver', d.paver_params->'check'->'paver')))
+from inferred i
+where d.id = i.dataset
+	and d.paver_params->>'origin' = 'admin';
 
 select count(*) from public.datasets d join inferred i on i.dataset = d.id
-	where d.paver_params->'check' = i.check;
+	where d.paver_params->'check' = i.verdict and i.verdict->>'status' in ('reproduced', 'equivalent', 'matched');
+
+do $$ begin
+	perform set_config('session_replication_role', 'origin', true);
+exception when insufficient_privilege then
+	execute 'alter table public.datasets enable trigger datasets_before_update';
+	execute 'alter table public.datasets enable trigger datasets_flagged';
+	execute 'alter table public.datasets enable trigger datasets_flagged_notify';
+	execute 'alter table public.datasets enable trigger datasets_publish';
+end $$;
+
+commit;
 SQL
 } | target -At >"$WORK/written"
 
-step "Recorded $(cat "$WORK/written") of $(lines "$WORK/entries.tsv") datasets ($(lines "$DIR/params.jsonl") manifest entries)."
+step "Recorded validated parameters for $(cat "$WORK/written") of $(lines "$WORK/entries.tsv") datasets ($(lines "$DIR/params.jsonl") manifest entries)."
 
 # Per routine, and every dataset this run could not reproduce.
 jq -s -r '
 	group_by(.routine) | map({
 		routine: .[0].routine,
 		counts: (group_by(.check.status) | map({key: .[0].check.status, value: length}) | from_entries)})
-	| .[] | "\(.routine): reproduced \(.counts.reproduced // 0), equivalent \(.counts.equivalent // 0), differs \(.counts.differs // 0), failed \(.counts.failed // 0), unchecked \(.counts.unchecked // 0)"' \
+	| .[] | "\(.routine): reproduced \(.counts.reproduced // 0), equivalent \(.counts.equivalent // 0), matched \(.counts.matched // 0), differs \(.counts.differs // 0), failed \(.counts.failed // 0) (recoverable: run the step again), unusable \(.counts.unusable // 0), unchecked \(.counts.unchecked // 0)"' \
 	"$WORK/entries"
-jq -r 'select(.check.status == "differs" or .check.status == "failed")
+jq -r 'select(.check.status == "differs" or .check.status == "failed" or .check.status == "unusable")
 	| "         \(.check.status) \(.routine) \(.dataset) \(.check.note // "")"' "$WORK/entries"
