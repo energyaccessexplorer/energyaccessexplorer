@@ -1369,7 +1369,7 @@ $EXTRA_FIELDS"
           storage_url=$(printf '%s' "$url" | ${pkgs.gnused}/bin/sed 's#://[^@/]*@#://supabase_storage_admin@#')
           DATABASE_URL="$storage_url" \
           AUTH_JWT_SECRET=supabase-local \
-          UPLOAD_FILE_SIZE_LIMIT=52428800000 \
+          UPLOAD_FILE_SIZE_LIMIT=1610612736 \
             ${supabase-storage}/bin/supabase-storage-migrate
 
           psql -c "insert into storage.buckets (id, name, public)
@@ -1379,13 +1379,20 @@ $EXTRA_FIELDS"
                    on conflict (id) do nothing;"
         '';
 
+        # The shared local cluster: run-supabase's database and the legacy copy.
+        localDb = {
+          host = "localhost:5432";
+          name = "eae_supabase";
+          legacy = "eae";
+        };
+
         # Auth (GoTrue) on :54331, Storage on :54332, PostgREST on :54333.
         run-supabase = pkgs.writeShellScriptBin "run-supabase" ''
           set -eu
 
           REPO="$PWD"
-          DB_LOCAL="''${DB_LOCAL:-localhost:5432}"
-          DB_NAME="''${DB_NAME:-eae_supabase}"
+          DB_LOCAL="''${DB_LOCAL:-${localDb.host}}"
+          DB_NAME="''${DB_NAME:-${localDb.name}}"
           DB_URL="postgresql://postgres@$DB_LOCAL/$DB_NAME"
           SUPABASE_URL="''${SUPABASE_URL:-http://eae.localhost}"
           KID=eae-dev
@@ -1509,8 +1516,8 @@ $EXTRA_FIELDS"
             export JWT_JWKS="$JWKS"
             export ANON_KEY="$ANON_KEY"
             export SERVICE_KEY="$SERVICE_KEY"
-            export UPLOAD_FILE_SIZE_LIMIT=52428800000
-            export UPLOAD_FILE_SIZE_LIMIT_STANDARD=5242880000
+            export UPLOAD_FILE_SIZE_LIMIT=1610612736
+            export UPLOAD_FILE_SIZE_LIMIT_STANDARD=1610612736
             export S3_PROTOCOL_ENABLED=true
             export S3_PROTOCOL_ACCESS_KEY_ID="$S3_ACCESS_KEY_ID"
             export S3_PROTOCOL_ACCESS_KEY_SECRET="$S3_SECRET_ACCESS_KEY"
@@ -1596,10 +1603,110 @@ $EXTRA_FIELDS"
           text = builtins.readFile ./nix/supabase/params.sh;
         };
 
+        # Every value migrate-infra and its steps run with, per target; the
+        # environment overrides any of them for one run. Lists become
+        # comma-separated, attribute sets <key>=<value>,… (see migrate-infra.sh
+        # for the variables).
+        migrate-targets =
+          let
+            india = "7d10f6b0-32b1-4803-b202-4c4325cc4d83";
+            env = builtins.mapAttrs (_: v:
+              if builtins.isList v then builtins.concatStringsSep "," v
+              else if builtins.isAttrs v then builtins.concatStringsSep "," (pkgs.lib.mapAttrsToList (k: x: "${k}=${x}") v)
+              else if builtins.isBool v then (if v then "1" else "")
+              else toString v);
+          in
+          pkgs.writeText "migrate-targets.json" (builtins.toJSON (builtins.mapAttrs (_: env) {
+            defaults = {
+              SOURCE_NAME = "production";
+              SOURCE_SSH = "eae-prod";
+              SOURCE_TUNNEL_PORT = 15450;
+              MIGRATE_DIR_ROOT = "data/repave";
+              MIGRATE_PAVER = "paver/paver";
+              MIGRATE_CONFIRM = false;
+              PARAMS_JOBS = 2;
+              REPAVE_BUCKET = "paver-outputs";
+              REPAVE_BUCKETS_FILE = "paver/paver-buckets.json";
+              REPAVE_COUNTRY_BUCKETS = { };
+              REPAVE_EXTERNAL_BUCKETS = [ ];
+              REPAVE_SKIP_COUNTRIES = [ ];
+              REPAVE_FORCE = false;
+              REPAVE_JOBS = 4;
+              REPAVE_LINK_HOSTS = "amazonaws\\.com";
+              # What the tool (STORAGE_URL) and the website (WEBSITE_S3BUCKET)
+              # load by path rather than through a dataset.
+              REPAVE_ASSETS = [
+                "https://wri-public-data.s3.amazonaws.com/EnergyAccess/presets.csv"
+                "https://wri-public-data.s3.amazonaws.com/EnergyAccess/website/"
+                "https://wri-public-data.s3.amazonaws.com/EnergyAccess/Documents/EAE 2 pager [Revised].pdf"
+                "https://wri-public-data.s3.amazonaws.com/EnergyAccess/TZA/FINAL PURE INVESTMENT PROSPECTUS FOR TANZANIA 24112025.pdf"
+              ];
+
+              # Above the most rows any list in tool or admin asks for.
+              CONFIG_API_MAX_ROWS = 10000;
+              # Rasters far exceed Storage's 50MB default; 1.5GB leaves room
+              # above the largest file the migration copies (967MB).
+              CONFIG_STORAGE_MAX_FILE_SIZE = 1610612736;
+              CONFIG_API_SCHEMAS = [ "public" "graphql_public" ];
+              CONFIG_SITE_URL = "";
+              CONFIG_REDIRECT_URLS = [ ];
+            };
+
+            # The stack run-supabase serves, loaded from the local legacy copy.
+            local = {
+              TARGET_KEYS_FILE = "data/supabase/keys.env";
+              TARGET_DB_URL = "postgresql://postgres@${localDb.host}/${localDb.name}";
+              SOURCE_DB_URL = "postgresql://postgres@${localDb.host}/${localDb.legacy}";
+              SOURCE_NAME = "the local ${localDb.legacy}";
+              LOAD_PASSWORD = "eae-local-dev";
+              LOAD_FIXUP_SQL = "database/scripts/geotiff-endpoints-local.sql";
+            };
+
+            # India's files stay where production keeps them.
+            staging = {
+              TARGET_PROJECT = "texrrclsprnkdcpgyxlm";
+              TARGET_POOLER = "aws-0-eu-west-1.pooler.supabase.com";
+              REPAVE_SKIP_COUNTRIES = [ india ];
+              # Recovery links name the page that asked for them; every
+              # per-ticket deploy on the test server is accepted.
+              CONFIG_SITE_URL = "https://test.energyaccessexplorer.org";
+              CONFIG_REDIRECT_URLS = [
+                "https://test.energyaccessexplorer.org/**"
+                "http://localhost:8099/**"
+                "http://localhost:3000/**"
+                "http://eae.localhost/**"
+              ];
+            };
+
+            # India's files stay in India: its bucket is the AWS one in
+            # REPAVE_BUCKETS_FILE, never a Supabase bucket.
+            production = {
+              TARGET_PROJECT = "fjuzeptiewrqfxunivnu";
+              TARGET_POOLER = "aws-0-eu-central-1.pooler.supabase.com";
+              MIGRATE_CONFIRM = true;
+              REPAVE_COUNTRY_BUCKETS = { ${india} = "india"; };
+              REPAVE_EXTERNAL_BUCKETS = [ "india" ];
+            };
+          }));
+
+        supabase-config = pkgs.writeShellApplication {
+          name = "supabase-config";
+          runtimeInputs = [ pkgs.jq pkgs.curl pkgs.coreutils ];
+          text = builtins.readFile ./nix/supabase/config.sh;
+        };
+
+        supabase-api-docs = pkgs.writeShellApplication {
+          name = "supabase-api-docs";
+          runtimeInputs = [ pkgs.jq pkgs.curl pkgs.coreutils pkgs.diffutils pkgs.gnugrep ];
+          text = builtins.readFile ./nix/supabase/api-docs.sh;
+        };
+
         migrate-infra = pkgs.writeShellApplication {
           name = "migrate-infra";
-          runtimeInputs = [ supabase-load supabase-params supabase-repave pkgs.postgresql_18 pkgs.coreutils pkgs.gnused ];
-          text = builtins.readFile ./nix/supabase/migrate-infra.sh;
+          runtimeInputs = [ supabase-api-docs supabase-config supabase-load supabase-params supabase-repave pkgs.postgresql_18 pkgs.coreutils pkgs.findutils pkgs.gnused pkgs.jq ];
+          text = ''
+            export MIGRATE_TARGETS=''${MIGRATE_TARGETS:-${migrate-targets}}
+          '' + builtins.readFile ./nix/supabase/migrate-infra.sh;
         };
 
       in
@@ -1635,7 +1742,7 @@ $EXTRA_FIELDS"
           # The service launchers are packaged as well as put on the devShell's
           # PATH: the devShell pulls the whole toolchain (and its LibreOffice
           # download), which a restart of one service should not need.
-          inherit supabase-storage supabase-platform run-supabase migrate-infra run-paver run-worktree supabase-params;
+          inherit supabase-storage supabase-platform run-supabase migrate-infra migrate-targets run-paver run-worktree supabase-params;
         };
 
         devShells.default = pkgs.mkShell {

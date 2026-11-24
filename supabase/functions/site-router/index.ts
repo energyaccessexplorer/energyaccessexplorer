@@ -61,6 +61,11 @@ Deno.serve(async (req) => {
 
   let upstream = await fetch(storageObjectUrl(objectPath));
 
+  // Directory-style URLs (/about/, /password-reset/) serve their index document.
+  if (!upstream.ok && !rest.at(-1)?.includes(".")) {
+    upstream = await fetch(storageObjectUrl(`${objectPath}/index.html`));
+  }
+
   // SPA fallback: unknown extensionless path in tool/admin -> index.html.
   if (!upstream.ok && SPA_PROJECTS.has(project) && !rest.at(-1)?.includes(".")) {
     const fallbackPath = `${branch}/${project}/index.html`;
