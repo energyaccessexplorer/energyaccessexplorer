@@ -42,6 +42,7 @@ function curlyauth {
 function curlyone {
 	if ! $CURL \
 		 --header 'Accept: application/vnd.pgrst.object+json' \
+		 ${WORLD_KEY:+--header "apikey: $WORLD_KEY"} \
 		 $@; then
 		echo $@
 		exit 1

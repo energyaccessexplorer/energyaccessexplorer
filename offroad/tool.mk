@@ -1,5 +1,5 @@
 DOMAIN = "localhost"
-WORLD = "https://world.energyaccessexplorer.org"
+WORLD ?= "https://world.energyaccessexplorer.org"
 TITLE = "Energy Access Explorer"
 API_URL = "http://localhost:6789"
 STORAGE_URL = "http://localhost:6789/files/"

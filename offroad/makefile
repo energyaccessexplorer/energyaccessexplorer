@@ -1,6 +1,11 @@
 .include ".env"
 
 os ?= linux
+# The countries fetch.sh bundles; environments with their own countries
+# (supabase/seeds/) point WORLD at their project's REST API, WORLD_KEY at its
+# publishable key.
+WORLD ?= https://world.energyaccessexplorer.org
+WORLD_KEY ?=
 
 BINARY = runme
 
@@ -69,7 +74,8 @@ fetch:
 	@ echo "Running fetch.sh"
 
 	@ TOKEN=${OFFROAD_TOKEN} \
-	WORLD=https://world.energyaccessexplorer.org \
+	WORLD=${WORLD} \
+	WORLD_KEY=${WORLD_KEY} \
 	API=https://api.energyaccessexplorer.org \
 	STORAGE_URL=https://wri-public-data.s3.amazonaws.com/EnergyAccess/ \
 	IDSFILE=${IDSFILE} \
