@@ -43,6 +43,7 @@
 #                           Supabase
 #   REPAVE_SKIP_COUNTRIES   country ids, comma-separated, whose files are left
 #                           where they are
+#   REPAVE_SKIP_URLS       URLs, comma-separated, left where they are
 #   REPAVE_FORCE            re-process every raster even if it is already in
 #                           its bucket, and start the manifests from empty
 #   REPAVE_ONLY             a country (or geography) id: only its files
@@ -74,6 +75,7 @@ DIR=${MIGRATE_DIR:?}
 PAVER=${MIGRATE_PAVER:?}
 ONLY=${REPAVE_ONLY:-}
 SKIP=${REPAVE_SKIP_COUNTRIES:-}
+SKIP_URLS=${REPAVE_SKIP_URLS:-}
 FORCE=${REPAVE_FORCE:-}
 REQUIRED_EXTERNAL=${REPAVE_EXTERNAL_BUCKETS:-}
 PUBLIC="$TARGET_URL/storage/v1/object/public"
@@ -199,8 +201,9 @@ SQL
 if [ "$MODE" = check ]; then
 	step "Listing published rasters on $TARGET_URL..."
 	target -At -f "$REPO/paver/repave.sql" |
-		jq -c --arg only "$ONLY" --arg skip "$SKIP" '
+		jq -c --arg only "$ONLY" --arg skip "$SKIP" --arg skip_urls "$SKIP_URLS" '
 			select((.root // "") as $r | $skip | split(",") | index($r) | not)
+			| select($skip_urls | split(",") | index(.endpoint) | not)
 			| select($only == "" or .root == $only or .geography == $only)' >"$WORK/rasters"
 	jq -r '.endpoint' "$WORK/rasters" | sort -u >"$WORK/endpoints"
 	step "Reading the headers of $(lines "$WORK/endpoints") rasters, $((JOBS * 4)) at a time..."
@@ -332,10 +335,11 @@ chmod 600 "$WORK/buckets.json"
 # $2 "force" lists even files already in their bucket.
 list() {
 	target -At -v hosts="$LINK_HOSTS" -f "$REPO/$1" |
-		jq -c --argjson homes "$HOMES" --arg default "$BUCKET" --argjson countries "$COUNTRY_BUCKETS" --arg only "$ONLY" --arg skip "$SKIP" --arg force "${2:-}" \
+		jq -c --argjson homes "$HOMES" --arg default "$BUCKET" --argjson countries "$COUNTRY_BUCKETS" --arg only "$ONLY" --arg skip "$SKIP" --arg skip_urls "$SKIP_URLS" --arg force "${2:-}" \
 			'.bucket = ($countries[.root // ""] // $default)
 			| select($force == "force" or (.endpoint as $u | $homes[.bucket] | any(. as $p | $u | startswith($p)) | not))
 			| select((.root // "") as $r | $skip | split(",") | index($r) | not)
+			| select($skip_urls | split(",") | index(.endpoint) | not)
 			| select($only == "" or .root == $only or .geography == $only)'
 }
 
@@ -553,4 +557,4 @@ cat "$WORK/rasters" "$WORK/copies" | jq -rn --rawfile outside "$WORK/outside" --
 	  (map(select(.e.status == "failed")) | listed("failed, recoverable"; ": run the step again to retry them")),
 	  (map(select(.e.status == "unusable")) | listed("unusable, irrecoverable"; ": gone, forbidden or not the file they claim; they stay where they are")),
 	  (map(select(.e and (.e.status | IN("failed", "unusable") | not))) | listed("left as they are"; "")),
-	  (map(select(.e | not)) | if length > 0 then "         \(length) not listed in this run (REPAVE_ONLY, REPAVE_SKIP_COUNTRIES)" else empty end)'
+	  (map(select(.e | not)) | if length > 0 then "         \(length) not listed in this run (REPAVE_ONLY, REPAVE_SKIP_COUNTRIES, REPAVE_SKIP_URLS)" else empty end)'

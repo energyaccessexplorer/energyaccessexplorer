@@ -1648,6 +1648,11 @@ $EXTRA_FIELDS"
               # above the largest file the migration copies (967MB).
               CONFIG_STORAGE_MAX_FILE_SIZE = 1610612736;
               CONFIG_API_SCHEMAS = [ "public" "graphql_public" ];
+              # A 6.3GB upload that was never paved: leave it at its source
+              # instead of downloading it on every originals run.
+              REPAVE_SKIP_URLS = [
+                "https://wri-public-data.s3.amazonaws.com/EnergyAccess/NGA/HREA+Nigeria/NGA_HREA_Consumption.tif"
+              ];
               CONFIG_SITE_URL = "";
               CONFIG_REDIRECT_URLS = [ ];
             };
@@ -1686,6 +1691,12 @@ $EXTRA_FIELDS"
               MIGRATE_CONFIRM = true;
               REPAVE_COUNTRY_BUCKETS = { ${india} = "india"; };
               REPAVE_EXTERNAL_BUCKETS = [ "india" ];
+              CONFIG_SITE_URL = "https://www.energyaccessexplorer.org";
+              CONFIG_REDIRECT_URLS = [ "https://www.energyaccessexplorer.org/**" ];
+              CONFIG_SMTP_HOST = "smtp.resend.com";
+              CONFIG_SMTP_PORT = 465;
+              CONFIG_SMTP_ADMIN_EMAIL = "no-reply@energyaccessexplorer.org";
+              CONFIG_SMTP_SENDER_NAME = "Energy Access Explorer";
             };
           }));
 

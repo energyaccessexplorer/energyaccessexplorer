@@ -13,6 +13,11 @@
 #   CONFIG_REDIRECT_URLS   comma-separated URL patterns Auth accepts in
 #                           redirect_to, including the per-ticket deploys
 
+#   CONFIG_SMTP_HOST, CONFIG_SMTP_PORT, CONFIG_SMTP_USER, CONFIG_SMTP_PASS,
+#   CONFIG_SMTP_ADMIN_EMAIL, CONFIG_SMTP_SENDER_NAME, CONFIG_SMTP_MAX_FREQUENCY
+#                          custom SMTP for Auth emails; all are required when
+#                          CONFIG_SMTP_HOST is set
+
 set -euo pipefail
 
 : "${SUPABASE_ACCESS_TOKEN:?a Supabase personal access token (sbp_…)}" "${TARGET_PROJECT:?}"
@@ -50,9 +55,22 @@ patch postgrest "$(jq -n \
 	--argjson db_schema "$(str "${CONFIG_API_SCHEMAS:-}")" \
 	'$ARGS.named')"
 
+if [ -n "${CONFIG_SMTP_HOST:-}" ]; then
+	: "${CONFIG_SMTP_USER:?custom SMTP needs CONFIG_SMTP_USER}" \
+		"${CONFIG_SMTP_PASS:?custom SMTP needs CONFIG_SMTP_PASS}" \
+		"${CONFIG_SMTP_ADMIN_EMAIL:?custom SMTP needs CONFIG_SMTP_ADMIN_EMAIL}"
+fi
+
 patch config/auth "$(jq -n \
 	--argjson site_url "$(str "${CONFIG_SITE_URL:-}")" \
 	--argjson uri_allow_list "$(str "${CONFIG_REDIRECT_URLS:-}")" \
+	--argjson smtp_host "$(str "${CONFIG_SMTP_HOST:-}")" \
+	--argjson smtp_port "$(str "${CONFIG_SMTP_PORT:-}")" \
+	--argjson smtp_user "$(str "${CONFIG_SMTP_USER:-}")" \
+	--argjson smtp_pass "$(str "${CONFIG_SMTP_PASS:-}")" \
+	--argjson smtp_admin_email "$(str "${CONFIG_SMTP_ADMIN_EMAIL:-}")" \
+	--argjson smtp_sender_name "$(str "${CONFIG_SMTP_SENDER_NAME:-}")" \
+	--argjson smtp_max_frequency "$(int "${CONFIG_SMTP_MAX_FREQUENCY:-}")" \
 	'$ARGS.named')"
 
 patch config/storage "$(jq -n \
