@@ -1077,6 +1077,11 @@ admin.paver.id_property,ID property,Propriété ID,ID 属性
 admin.paver.incorrect_fields_selection,Incorrect Fields Selection,Sélection des champs incorrecte,字段选择不正确
 admin.paver.incorrect_lnglat_selection,Incorrect long/lat Selection,Sélection longitude/latitude incorrecte,经度/纬度选择不正确
 admin.paver.inherit_confirm,Inherit to {{count}} subgeographies?,Hériter vers {{count}} sous-géographies ?,继承到 {{count}} 个下级地理区域？
+admin.paver.inherit_multiple_copies,{{count}} copies of this layer here: remove the extra ones and retry.,{{count}} copies de cette couche ici : supprimez les copies en trop et réessayez.,此处有 {{count}} 个此图层的副本：请删除多余的副本后重试。
+admin.paver.inherit_no_outline,"No outline configured, skipped.","Aucun contour configuré, ignoré.",未配置轮廓，已跳过。
+admin.paver.inherit_own_source_kept,"has a source file of its own, kept as it is.","a son propre fichier source, conservé tel quel.",有其自己的源文件，保持原样。
+admin.paver.inherit_own_source_message,"To replace one with this layer, set its source file to this layer's (or delete it) and inherit again.","Pour la remplacer par cette couche, définissez son fichier source sur celui de cette couche (ou supprimez-la) puis relancez l'héritage.",若要将其替换为此图层，请将其源文件设置为此图层的源文件（或将其删除），然后重新继承。
+admin.paver.inherit_own_source_title,{{count}} copy(ies) with their own source were not updated,{{count}} copie(s) avec leur propre source n'ont pas été mises à jour,未更新 {{count}} 个具有自有源的副本
 admin.paver.inspect_error_messages,Inspect the error messages,Consultez les messages d'erreur,请查看错误信息
 admin.paver.lnglat_columns,lng/lat columns,Colonnes lng/lat,经度/纬度列
 admin.paver.missing_configuration_dataset,MISSING: {{name}} -> configuration -> divisions -> 0 -> dataset_id,MANQUANT : {{name}} -> configuration -> divisions -> 0 -> dataset_id,缺失：{{name}} -> configuration -> divisions -> 0 -> dataset_id
@@ -1093,6 +1098,7 @@ admin.paver.paver_unreachable_retry,Paver unreachable ({{status}}). Re-attaching
 admin.paver.paver_unreachable_status,PAVER UNREACHABLE: {{status}},PAVER INJOIGNABLE : {{status}},PAVER 无法访问：{{status}}
 admin.paver.pavering_progress,Pavering {{name}} ({{count}}/{{total}}),Pavage de {{name}} ({{count}}/{{total}}),正在铺装 {{name}}（{{count}}/{{total}}）
 admin.paver.paving,Paving...,Pavage en cours...,正在铺装...
+admin.paver.paving_failed,Paving failed,Échec du pavage,铺装失败
 admin.paver.raster_config_missing,'{{category}}' category raster->paver configuration is not setup!,La configuration raster->paver de la catégorie « {{category}} » n'est pas définie !,“{{category}}”类别的 raster->paver 配置尚未设置！
 admin.paver.resolution,Resolution,Résolution,分辨率
 admin.paver.routine_failed,{{routine}} failed,Échec de {{routine}},{{routine}} 失败

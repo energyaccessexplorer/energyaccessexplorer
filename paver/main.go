@@ -135,6 +135,9 @@ func _uuid(s string) string {
 
 func trash(files ...filename) {
 	for _, f := range files {
+		if f == "" {
+			continue
+		}
 		// Not existing is the point: a step that failed left nothing to remove.
 		if err := os.Remove(f); err != nil && !os.IsNotExist(err) {
 			logger.Println(err.Error())
