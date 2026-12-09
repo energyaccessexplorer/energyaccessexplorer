@@ -1,10 +1,26 @@
 // Append-only SMTP mailbox for the dev stack's outbound email: every message
 // lands in a plain mbox file. No authentication, no TLS, loopback only.
+// Given a directory and a port, it also serves the email templates over HTTP,
+// the only way a self-hosted Auth reads them.
 
 const fs = require("node:fs");
+const http = require("node:http");
 const net = require("node:net");
+const path = require("node:path");
 
-const [mbox, port] = process.argv.slice(2);
+const [mbox, port, templates, templatesPort] = process.argv.slice(2);
+
+if (templates) {
+	http.createServer((req, res) => {
+		const file = path.join(templates, path.basename(decodeURIComponent(req.url.split("?")[0])));
+		fs.readFile(file, (err, body) => {
+			res.writeHead(err ? 404 : 200, { "content-type": "text/html; charset=utf-8" });
+			res.end(err ? "" : body);
+		});
+	}).listen(Number(templatesPort), "127.0.0.1", () => {
+		console.log(`serving ${templates} on 127.0.0.1:${templatesPort}`);
+	});
+}
 
 function deliver(text) {
 	const to = /^to:\s*(.*)$/im.exec(text)?.[1] ?? "?";

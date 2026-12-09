@@ -1386,6 +1386,20 @@ $EXTRA_FIELDS"
           legacy = "eae";
         };
 
+        # Auth's email subjects and templates in every locale, checked by
+        # rendering each one; see nix/supabase/mail-templates.go.
+        mail-templates = pkgs.runCommand "mail-templates" { nativeBuildInputs = [ pkgs.go ]; } ''
+          export HOME=$TMPDIR GOCACHE=$TMPDIR/go-cache GOTOOLCHAIN=local
+          go run ${./nix/supabase/mail-templates.go} ${./nix/supabase/mail-templates} $out
+        '';
+
+        # Compares or pushes them to a hosted project: mail-templates diff|push <ref>.
+        mail-templates-cli = pkgs.writeShellApplication {
+          name = "mail-templates";
+          runtimeInputs = [ pkgs.curl pkgs.jq pkgs.diffutils pkgs.coreutils ];
+          text = "MAIL_TEMPLATES=${mail-templates}\n" + builtins.readFile ./nix/supabase/mail-templates.sh;
+        };
+
         # Auth (GoTrue) on :54331, Storage on :54332, PostgREST on :54333.
         run-supabase = pkgs.writeShellScriptBin "run-supabase" ''
           set -eu
@@ -1400,6 +1414,7 @@ $EXTRA_FIELDS"
           STORAGE_PORT=54332
           PGREST_PORT=54333
           MAIL_SMTP_PORT=54334
+          MAIL_TEMPLATES_PORT=54335
 
           jq() { ${pkgs.jq}/bin/jq "$@"; }
           node() { ${pkgs.nodejs}/bin/node "$@"; }
@@ -1495,6 +1510,11 @@ $EXTRA_FIELDS"
             export GOTRUE_MAILER_URLPATHS_RECOVERY=/auth/v1/verify
             export GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE=/auth/v1/verify
             export GOTRUE_MAILER_AUTOCONFIRM=true
+            for email in $(jq -r 'keys[] | select(startswith("mailer_subjects_")) | ltrimstr("mailer_subjects_")' ${mail-templates}/auth.json); do
+              EMAIL=$(printf %s "$email" | ${pkgs.coreutils}/bin/tr a-z A-Z)
+              export "GOTRUE_MAILER_SUBJECTS_$EMAIL=$(jq -r --arg k "mailer_subjects_$email" '.[$k]' ${mail-templates}/auth.json)"
+              export "GOTRUE_MAILER_TEMPLATES_$EMAIL=http://127.0.0.1:$MAIL_TEMPLATES_PORT/$email.html"
+            done
             export GOTRUE_DISABLE_SIGNUP=false
             export GOTRUE_EXTERNAL_EMAIL_ENABLED=true
             export GOTRUE_EXTERNAL_PHONE_ENABLED=false
@@ -1542,7 +1562,8 @@ $EXTRA_FIELDS"
           PIDS="$PIDS $!"
 
           (
-            exec node ${./nix/supabase/mail-sink.js} "$REPO/data/supabase/mailbox.mbox" "$MAIL_SMTP_PORT"
+            exec node ${./nix/supabase/mail-sink.js} "$REPO/data/supabase/mailbox.mbox" "$MAIL_SMTP_PORT" \
+              ${mail-templates}/templates "$MAIL_TEMPLATES_PORT"
           ) >>"$MAIL_LOG" 2>&1 &
           PIDS="$PIDS $!"
 
@@ -1744,6 +1765,11 @@ $EXTRA_FIELDS"
           program = "${run-supabase}/bin/run-supabase";
         };
 
+        apps.mail-templates = {
+          type = "app";
+          program = "${mail-templates-cli}/bin/mail-templates";
+        };
+
         apps.migrate-infra = {
           type = "app";
           program = "${migrate-infra}/bin/migrate-infra";
@@ -1753,7 +1779,7 @@ $EXTRA_FIELDS"
           # The service launchers are packaged as well as put on the devShell's
           # PATH: the devShell pulls the whole toolchain (and its LibreOffice
           # download), which a restart of one service should not need.
-          inherit supabase-storage supabase-platform run-supabase migrate-infra migrate-targets run-paver run-worktree supabase-params;
+          inherit supabase-storage supabase-platform run-supabase migrate-infra migrate-targets run-paver run-worktree supabase-params mail-templates mail-templates-cli;
         };
 
         devShells.default = pkgs.mkShell {
@@ -1810,6 +1836,7 @@ $EXTRA_FIELDS"
             supabase-platform
             run-supabase
             migrate-infra
+            mail-templates-cli
             gotrue-supabase
             update-submodules
             push-submodules

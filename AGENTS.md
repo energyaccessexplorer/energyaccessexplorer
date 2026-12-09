@@ -266,6 +266,16 @@ both are kept across restarts.
 - Outbound email (password resets and the like) lands in the sink on
   `127.0.0.1:54334`, appended to `data/supabase/mailbox.mbox` — a plain mbox;
   nothing leaves the machine.
+- Auth's email subjects and bodies are built from
+  `nix/supabase/mail-templates/` (`<email>.html` plus `strings.csv`, one
+  column per locale; the first is the fallback). Each email picks its language
+  from the user's `user_metadata.locale`, which the website records at sign-up,
+  login and password change. `nix build .#mail-templates` checks every
+  template by rendering it and writes `preview/` (each email per locale);
+  `run-supabase` serves them to local Auth. Hosted projects get them with
+  `mail-templates diff <ref>` / `mail-templates push <ref>`
+  (`SUPABASE_ACCESS_TOKEN` with Auth config and Project settings, read and
+  write); edit them here, not in the dashboard.
 
 The dev-server is the gateway: `/auth/v1`, `/storage/v1` and `/rest/v1`
 (and `/api`) reach the three services, and served pages get the local URL and
