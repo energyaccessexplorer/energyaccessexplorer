@@ -1509,7 +1509,7 @@ $EXTRA_FIELDS"
             export GOTRUE_MAILER_URLPATHS_CONFIRMATION=/auth/v1/verify
             export GOTRUE_MAILER_URLPATHS_RECOVERY=/auth/v1/verify
             export GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE=/auth/v1/verify
-            export GOTRUE_MAILER_AUTOCONFIRM=true
+            export GOTRUE_MAILER_AUTOCONFIRM="''${GOTRUE_MAILER_AUTOCONFIRM:-true}"
             for email in $(jq -r 'keys[] | select(startswith("mailer_subjects_")) | ltrimstr("mailer_subjects_")' ${mail-templates}/auth.json); do
               EMAIL=$(printf %s "$email" | ${pkgs.coreutils}/bin/tr a-z A-Z)
               export "GOTRUE_MAILER_SUBJECTS_$EMAIL=$(jq -r --arg k "mailer_subjects_$email" '.[$k]' ${mail-templates}/auth.json)"

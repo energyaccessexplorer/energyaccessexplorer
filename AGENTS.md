@@ -276,6 +276,9 @@ both are kept across restarts.
   `mail-templates diff <ref>` / `mail-templates push <ref>`
   (`SUPABASE_ACCESS_TOKEN` with Auth config and Project settings, read and
   write); edit them here, not in the dashboard.
+- Local Auth confirms sign-ups on its own; hosted projects email a
+  confirmation link first. Start `run-supabase` with
+  `GOTRUE_MAILER_AUTOCONFIRM=false` to go through that path locally.
 
 The dev-server is the gateway: `/auth/v1`, `/storage/v1` and `/rest/v1`
 (and `/api`) reach the three services, and served pages get the local URL and
