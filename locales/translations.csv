@@ -352,6 +352,7 @@ dataset_info.content_date,Date of Content,Date du contenu,内容日期
 dataset_info.publication_date,Date of Publication,Date de publication,发布日期
 dataset_info.download_from_source,Download from Source,Télécharger depuis la source,从来源下载
 dataset_info.learn_more,Learn More,En savoir plus,了解更多
+dataset_info.contact,Contact,Contact,联系方式
 left_panel.cards.card.settings_toggle_title,Hide/Show settings,Masquer/Afficher les paramètres,隐藏/显示设置
 left_panel.cards.card.remove_dataset_title,Remove dataset,Supprimer le jeu de données,删除数据集
 left_panel.output.tiff_download_title,Download TIFF image of the current analysis,Télécharger l'image TIFF de l'analyse actuelle,下载当前分析的 TIFF 图像
@@ -669,6 +670,10 @@ admin.datasets.flagged.label,flagged,Signalé,已标记
 admin.datasets.geography_id.label,Geography,Géographie,地理区域
 admin.datasets.metadata.cautions.hint,Description of any limitations or cautions in the use of the dataset,Description des limitations ou précautions liées à l'utilisation du jeu de données,关于数据集使用中任何限制或注意事项的描述
 admin.datasets.metadata.cautions.label,cautions,Précautions,注意事项
+admin.datasets.metadata.contact.hint,"Who to ask for this dataset when it cannot be downloaded: name, organisation, and role","À qui demander ce jeu de données lorsqu'il ne peut pas être téléchargé : nom, organisation et rôle",无法下载此数据集时联系谁：姓名、机构和角色
+admin.datasets.metadata.contact.label,contact,Contact,联系人
+admin.datasets.metadata.contact_email.hint,Email for data requests. The tool links the contact text to this address,E-mail pour les demandes de données. L'outil associe le texte de contact à cette adresse,数据请求邮箱。工具会将联系人文本链接到此地址
+admin.datasets.metadata.contact_email.label,contact_email,E-mail de contact,联系邮箱
 admin.datasets.metadata.content_date.hint,Date of the dataset content. Timeline uses this.,Date du contenu du jeu de données. Utilisée par la chronologie.,数据集内容的日期。时间轴使用此日期。
 admin.datasets.metadata.content_date.label,content_date,Date du contenu,内容日期
 admin.datasets.metadata.description.hint,"Description of the dataset, methodology, and its sources","Description du jeu de données, de la méthodologie et de ses sources",数据集、方法论及其来源的描述
@@ -769,7 +774,6 @@ admin.datasets_ui.attribute_required,Attribute is required.,L'attribut est requi
 admin.datasets_ui.clone,Clone,Dupliquer,复制
 admin.datasets_ui.col_category,Category,Catégorie,类别
 admin.datasets_ui.col_deployment,Deployment,Déploiement,部署
-admin.datasets_ui.col_dated,Dated,Daté,日期
 admin.datasets_ui.col_geography,Geography,Géographie,地理区域
 admin.datasets_ui.col_name,Name,Nom,名称
 admin.datasets_ui.col_private,Private,Privé,私有
