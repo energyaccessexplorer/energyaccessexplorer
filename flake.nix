@@ -1863,6 +1863,10 @@ $EXTRA_FIELDS"
             cp -f ${dev-jwk-public} ea.jwk && chmod 644 ea.jwk
             cp -f ${dev-pubkey-pem} ea-public.pem && chmod 644 ea-public.pem
 
+            # The apps' builds require these; CI supplies its project's values.
+            export SUPABASE_URL="''${SUPABASE_URL:-http://eae.localhost}"
+            export SUPABASE_ANON_KEY="''${SUPABASE_ANON_KEY:-$(node ${sign-jwt} ea-private.jwk anon)}"
+
             # Install root dev server dependencies if needed
             if [ ! -d "node_modules" ]; then
               echo "Installing dev server dependencies..."
