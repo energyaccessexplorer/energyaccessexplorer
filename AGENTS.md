@@ -265,7 +265,8 @@ both are kept across restarts.
   checkout's dev-server, the gateway.
 - Outbound email (password resets and the like) lands in the sink on
   `127.0.0.1:54334`, appended to `data/supabase/mailbox.mbox` — a plain mbox;
-  nothing leaves the machine.
+  nothing leaves the machine. The sink also serves Auth the email templates
+  in `nix/supabase/mail-templates` on `127.0.0.1:54335`.
 
 The dev-server is the gateway: `/auth/v1`, `/storage/v1` and `/rest/v1`
 (and `/api`) reach the three services, and served pages get the local URL and

@@ -12,6 +12,8 @@
 #   CONFIG_SITE_URL        Auth's default URL; recovery and confirmation links
 #   CONFIG_REDIRECT_URLS   comma-separated URL patterns Auth accepts in
 #                           redirect_to, including the per-ticket deploys
+#   CONFIG_MAIL_TEMPLATES  directory of Auth's email bodies (recovery.html,
+#                           confirmation.html); see its README
 
 #   CONFIG_SMTP_HOST, CONFIG_SMTP_PORT, CONFIG_SMTP_USER, CONFIG_SMTP_PASS,
 #   CONFIG_SMTP_ADMIN_EMAIL, CONFIG_SMTP_SENDER_NAME, CONFIG_SMTP_MAX_FREQUENCY
@@ -49,6 +51,9 @@ str() {
 int() {
 	jq -n --arg v "${1:-}" 'if $v == "" then null else ($v | tonumber) end'
 }
+template() {
+	if [ -n "${CONFIG_MAIL_TEMPLATES:-}" ]; then str "$(cat "$CONFIG_MAIL_TEMPLATES/$1.html")"; else echo null; fi
+}
 
 patch postgrest "$(jq -n \
 	--argjson max_rows "$(int "${CONFIG_API_MAX_ROWS:-}")" \
@@ -71,6 +76,8 @@ patch config/auth "$(jq -n \
 	--argjson smtp_admin_email "$(str "${CONFIG_SMTP_ADMIN_EMAIL:-}")" \
 	--argjson smtp_sender_name "$(str "${CONFIG_SMTP_SENDER_NAME:-}")" \
 	--argjson smtp_max_frequency "$(int "${CONFIG_SMTP_MAX_FREQUENCY:-}")" \
+	--argjson mailer_templates_recovery_content "$(template recovery)" \
+	--argjson mailer_templates_confirmation_content "$(template confirmation)" \
 	'$ARGS.named')"
 
 patch config/storage "$(jq -n \

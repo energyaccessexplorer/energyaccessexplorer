@@ -1400,6 +1400,7 @@ $EXTRA_FIELDS"
           STORAGE_PORT=54332
           PGREST_PORT=54333
           MAIL_SMTP_PORT=54334
+          MAIL_TEMPLATES_PORT=54335
 
           jq() { ${pkgs.jq}/bin/jq "$@"; }
           node() { ${pkgs.nodejs}/bin/node "$@"; }
@@ -1494,6 +1495,8 @@ $EXTRA_FIELDS"
             export GOTRUE_MAILER_URLPATHS_CONFIRMATION=/auth/v1/verify
             export GOTRUE_MAILER_URLPATHS_RECOVERY=/auth/v1/verify
             export GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE=/auth/v1/verify
+            export GOTRUE_MAILER_TEMPLATES_RECOVERY="http://127.0.0.1:$MAIL_TEMPLATES_PORT/recovery.html"
+            export GOTRUE_MAILER_TEMPLATES_CONFIRMATION="http://127.0.0.1:$MAIL_TEMPLATES_PORT/confirmation.html"
             export GOTRUE_MAILER_AUTOCONFIRM=true
             export GOTRUE_DISABLE_SIGNUP=false
             export GOTRUE_EXTERNAL_EMAIL_ENABLED=true
@@ -1542,7 +1545,7 @@ $EXTRA_FIELDS"
           PIDS="$PIDS $!"
 
           (
-            exec node ${./nix/supabase/mail-sink.js} "$REPO/data/supabase/mailbox.mbox" "$MAIL_SMTP_PORT"
+            exec node ${./nix/supabase/mail-sink.js} "$REPO/data/supabase/mailbox.mbox" "$MAIL_SMTP_PORT" ${./nix/supabase/mail-templates} "$MAIL_TEMPLATES_PORT"
           ) >>"$MAIL_LOG" 2>&1 &
           PIDS="$PIDS $!"
 
@@ -1655,6 +1658,7 @@ $EXTRA_FIELDS"
               ];
               CONFIG_SITE_URL = "";
               CONFIG_REDIRECT_URLS = [ ];
+              CONFIG_MAIL_TEMPLATES = "nix/supabase/mail-templates";
             };
 
             # The stack run-supabase serves, loaded from the local legacy copy.
