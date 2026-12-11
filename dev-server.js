@@ -26,7 +26,8 @@ const SUPABASE_ROUTES = [
   ['/api', PGREST_TARGET],
 ];
 
-// Baked into the builds; swapped for this stack's values when served.
+// Older builds baked these in; current builds carry SUPABASE_URL and
+// SUPABASE_ANON_KEY from the environment.
 const PROD_SUPABASE_URL      = 'https://fjuzeptiewrqfxunivnu.supabase.co';
 const PROD_SUPABASE_ANON_KEY = 'sb_publishable_fyBFmd4Q_XsbecX6_9-h_w_1_EQz0lF';
 const SHARED_ORIGIN          = 'http://eae.localhost';
@@ -44,8 +45,10 @@ function readEnvFile(file) {
 
 // Written by run-supabase.
 const SUPABASE_KEYS = readEnvFile(path.join(__dirname, 'data/supabase/keys.env'));
-const SUPABASE_ANON_KEY = SUPABASE_KEYS.SUPABASE_ANON_KEY || null;
+const SUPABASE_ANON_KEY = SUPABASE_KEYS.SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || null;
 const SUPABASE_SERVICE_ROLE_KEY = SUPABASE_KEYS.SUPABASE_SERVICE_ROLE_KEY || null;
+const BUILT_SUPABASE_URL = process.env.SUPABASE_URL || SUPABASE_KEYS.SUPABASE_URL || null;
+const BUILT_SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || SUPABASE_ANON_KEY;
 if (!SUPABASE_ANON_KEY) {
   console.warn('[SUPABASE] data/supabase/keys.env missing — anon key left as built');
 }
@@ -554,6 +557,8 @@ function serveStatic(filePath, res, url, fullUrl, host) {
     const swaps = [
       [PROD_SUPABASE_URL, origin],
       [PROD_SUPABASE_ANON_KEY, SUPABASE_ANON_KEY],
+      [BUILT_SUPABASE_URL, origin],
+      [BUILT_SUPABASE_ANON_KEY, SUPABASE_ANON_KEY],
       [SHARED_ORIGIN + '/api', origin + '/api'],
       [SHARED_ORIGIN + '/storage/v1/', origin + '/storage/v1/'],
     ];

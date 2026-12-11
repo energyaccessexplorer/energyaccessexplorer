@@ -1386,6 +1386,20 @@ $EXTRA_FIELDS"
           legacy = "eae";
         };
 
+        # Auth's email subjects and templates in every locale, checked by
+        # rendering each one; see nix/supabase/mail-templates.go.
+        mail-templates = pkgs.runCommand "mail-templates" { nativeBuildInputs = [ pkgs.go ]; } ''
+          export HOME=$TMPDIR GOCACHE=$TMPDIR/go-cache GOTOOLCHAIN=local
+          go run ${./nix/supabase/mail-templates.go} ${./nix/supabase/mail-templates} $out
+        '';
+
+        # Compares or pushes them to a hosted project: mail-templates diff|push <ref>.
+        mail-templates-cli = pkgs.writeShellApplication {
+          name = "mail-templates";
+          runtimeInputs = [ pkgs.curl pkgs.jq pkgs.diffutils pkgs.coreutils ];
+          text = "MAIL_TEMPLATES=${mail-templates}\n" + builtins.readFile ./nix/supabase/mail-templates.sh;
+        };
+
         # Auth (GoTrue) on :54331, Storage on :54332, PostgREST on :54333.
         run-supabase = pkgs.writeShellScriptBin "run-supabase" ''
           set -eu
@@ -1495,9 +1509,12 @@ $EXTRA_FIELDS"
             export GOTRUE_MAILER_URLPATHS_CONFIRMATION=/auth/v1/verify
             export GOTRUE_MAILER_URLPATHS_RECOVERY=/auth/v1/verify
             export GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE=/auth/v1/verify
-            export GOTRUE_MAILER_TEMPLATES_RECOVERY="http://127.0.0.1:$MAIL_TEMPLATES_PORT/recovery.html"
-            export GOTRUE_MAILER_TEMPLATES_CONFIRMATION="http://127.0.0.1:$MAIL_TEMPLATES_PORT/confirmation.html"
-            export GOTRUE_MAILER_AUTOCONFIRM=true
+            export GOTRUE_MAILER_AUTOCONFIRM="''${GOTRUE_MAILER_AUTOCONFIRM:-true}"
+            for email in $(jq -r 'keys[] | select(startswith("mailer_subjects_")) | ltrimstr("mailer_subjects_")' ${mail-templates}/auth.json); do
+              EMAIL=$(printf %s "$email" | ${pkgs.coreutils}/bin/tr a-z A-Z)
+              export "GOTRUE_MAILER_SUBJECTS_$EMAIL=$(jq -r --arg k "mailer_subjects_$email" '.[$k]' ${mail-templates}/auth.json)"
+              export "GOTRUE_MAILER_TEMPLATES_$EMAIL=http://127.0.0.1:$MAIL_TEMPLATES_PORT/$email.html"
+            done
             export GOTRUE_DISABLE_SIGNUP=false
             export GOTRUE_EXTERNAL_EMAIL_ENABLED=true
             export GOTRUE_EXTERNAL_PHONE_ENABLED=false
@@ -1545,7 +1562,8 @@ $EXTRA_FIELDS"
           PIDS="$PIDS $!"
 
           (
-            exec node ${./nix/supabase/mail-sink.js} "$REPO/data/supabase/mailbox.mbox" "$MAIL_SMTP_PORT" ${./nix/supabase/mail-templates} "$MAIL_TEMPLATES_PORT"
+            exec node ${./nix/supabase/mail-sink.js} "$REPO/data/supabase/mailbox.mbox" "$MAIL_SMTP_PORT" \
+              ${mail-templates}/templates "$MAIL_TEMPLATES_PORT"
           ) >>"$MAIL_LOG" 2>&1 &
           PIDS="$PIDS $!"
 
@@ -1658,7 +1676,6 @@ $EXTRA_FIELDS"
               ];
               CONFIG_SITE_URL = "";
               CONFIG_REDIRECT_URLS = [ ];
-              CONFIG_MAIL_TEMPLATES = "nix/supabase/mail-templates";
             };
 
             # The stack run-supabase serves, loaded from the local legacy copy.
@@ -1755,6 +1772,11 @@ $EXTRA_FIELDS"
           program = "${run-supabase}/bin/run-supabase";
         };
 
+        apps.mail-templates = {
+          type = "app";
+          program = "${mail-templates-cli}/bin/mail-templates";
+        };
+
         apps.migrate-infra = {
           type = "app";
           program = "${migrate-infra}/bin/migrate-infra";
@@ -1769,7 +1791,7 @@ $EXTRA_FIELDS"
           # The service launchers are packaged as well as put on the devShell's
           # PATH: the devShell pulls the whole toolchain (and its LibreOffice
           # download), which a restart of one service should not need.
-          inherit supabase-storage supabase-platform run-supabase migrate-infra migrate-targets run-paver run-worktree supabase-params;
+          inherit supabase-storage supabase-platform run-supabase migrate-infra migrate-targets run-paver run-worktree supabase-params mail-templates mail-templates-cli;
         } // web.packages // deploy.packages;
 
         checks = web.checks // deploy.checks;
@@ -1828,6 +1850,7 @@ $EXTRA_FIELDS"
             supabase-platform
             run-supabase
             migrate-infra
+            mail-templates-cli
             gotrue-supabase
             update-submodules
             push-submodules
@@ -1854,6 +1877,10 @@ $EXTRA_FIELDS"
             cp -f ${dev-jwk-private} ea-private.jwk && chmod 600 ea-private.jwk
             cp -f ${dev-jwk-public} ea.jwk && chmod 644 ea.jwk
             cp -f ${dev-pubkey-pem} ea-public.pem && chmod 644 ea-public.pem
+
+            # The apps' builds require these; CI supplies its project's values.
+            export SUPABASE_URL="''${SUPABASE_URL:-http://eae.localhost}"
+            export SUPABASE_ANON_KEY="''${SUPABASE_ANON_KEY:-$(node ${sign-jwt} ea-private.jwk anon)}"
 
             # Install root dev server dependencies if needed
             if [ ! -d "node_modules" ]; then

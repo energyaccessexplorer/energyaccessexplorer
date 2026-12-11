@@ -1,4 +1,4 @@
-<h2>Confirm your email address</h2>
+<h2>[[confirmation.heading]]</h2>
 
-<p>Follow the link below to confirm this email address and finish signing up.</p>
-<p><a href="{{ .RedirectTo }}#token_hash={{ .TokenHash }}&type=signup">Confirm email address</a></p>
+<p>[[confirmation.body]]</p>
+<p><a href="{{ .RedirectTo }}?lang={{ $locale }}#token_hash={{ .TokenHash }}&type=signup">[[confirmation.action]]</a></p>

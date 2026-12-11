@@ -1,6 +1,6 @@
-<h2>Reset your password</h2>
+<h2>[[recovery.heading]]</h2>
 
-<p>We received a request to reset your password. Follow the link below to choose a new one.</p>
-<p><a href="{{ .RedirectTo }}#token_hash={{ .TokenHash }}&type=recovery">Reset password</a></p>
+<p>[[recovery.body]]</p>
+<p><a href="{{ .RedirectTo }}?lang={{ $locale }}#token_hash={{ .TokenHash }}&type=recovery">[[recovery.action]]</a></p>
 
-<p>If you didn't request this, you can safely ignore this email.</p>
+<p>[[recovery.ignore]]</p>

@@ -1,7 +1,11 @@
 # Auth email templates
 
-The bodies of the emails Supabase Auth sends; `supabase-config` sets them on
-the hosted projects and `run-supabase` serves them to the local Auth.
+The subjects and bodies of the emails Supabase Auth sends: `<email>.html`, with
+`[[key]]` marking a string, and `strings.csv`, one column per locale, the first
+being the fallback. `nix build .#mail-templates` renders every email in every
+locale into one template per email, which picks its language from the user's
+`user_metadata.locale`. `mail-templates diff|push <ref>` compares or sets them on
+a hosted project, and `run-supabase` serves them to the local Auth.
 
 Links carry a `token_hash` to the page that asked for the email
 (`{{ .RedirectTo }}`) instead of Auth's `{{ .ConfirmationURL }}`. That URL
