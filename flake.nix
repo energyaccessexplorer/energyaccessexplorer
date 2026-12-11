@@ -1726,6 +1726,11 @@ $EXTRA_FIELDS"
 
         web = import ./shared/web/nix/default.nix { inherit pkgs; };
 
+        deploy = import ./deploy/nix/default.nix {
+          inherit pkgs;
+          web-assets = web.packages.web-assets;
+        };
+
       in
       {
         # Run without entering the devShell (avoids the shellHook's npm
@@ -1755,14 +1760,19 @@ $EXTRA_FIELDS"
           program = "${migrate-infra}/bin/migrate-infra";
         };
 
+        apps.deploy = {
+          type = "app";
+          program = "${deploy.packages.eae-deploy}/bin/eae-deploy";
+        };
+
         packages = {
           # The service launchers are packaged as well as put on the devShell's
           # PATH: the devShell pulls the whole toolchain (and its LibreOffice
           # download), which a restart of one service should not need.
           inherit supabase-storage supabase-platform run-supabase migrate-infra migrate-targets run-paver run-worktree supabase-params;
-        } // web.packages;
+        } // web.packages // deploy.packages;
 
-        checks = web.checks;
+        checks = web.checks // deploy.checks;
 
         devShells.default = pkgs.mkShell {
           SANDBOX_ALLOW_SOCKETS = "/tmp/eae-postgres/.s.PGSQL.5432";

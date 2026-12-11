@@ -1,0 +1,100 @@
+{ pkgs, web-assets }:
+
+let
+  # wrangler and its dependencies (workerd, esbuild, ...) come from the pinned
+  # nixpkgs and the committed deploy/package-lock.json: the same versions on a
+  # laptop and in CI.
+  nodeModules = pkgs.importNpmLock.buildNodeModules {
+    npmRoot = ../.;
+    nodejs = pkgs.nodejs;
+  };
+
+  wrangler = pkgs.writeShellApplication {
+    name = "wrangler";
+    runtimeInputs = [ pkgs.nodejs ];
+    text = ''
+      exec node ${nodeModules}/node_modules/wrangler/bin/wrangler.js "$@"
+    '';
+  };
+
+  # Every input a deploy needs, minus CLOUDFLARE_API_TOKEN, which stays in the
+  # environment.
+  eae-deploy = pkgs.writeShellApplication {
+    name = "eae-deploy";
+    runtimeInputs = with pkgs; [
+      wrangler
+      bmake
+      go
+      nodejs
+      typescript
+      jq
+      curl
+      rsync
+      gnutar
+      gnused
+      coreutils
+      git
+      patch
+      findutils
+      diffutils
+    ];
+    text = ''
+      WEB_ASSETS=${web-assets}
+    '' + builtins.readFile ../deploy.sh;
+  };
+
+  requiredEnvironmentKeys = [
+    "cloudflare.account_id"
+    "cloudflare.name"
+    "cloudflare.workers_subdomain"
+    "origin"
+    "supabase.url"
+    "supabase.anon_key"
+    "website.world"
+    "tool.env"
+    "tool.deployment"
+    "tool.domain"
+    "tool.title"
+    "tool.world"
+    "tool.mapbox_token"
+    "tool.mapbox_theme"
+    "admin.upload"
+    "admin.upload_bucket"
+    "admin.upload_prefix"
+    "admin.paver_endpoint"
+    "admin.departer_endpoint"
+  ];
+in
+{
+  packages = { inherit wrangler eae-deploy; };
+
+  checks.deploy-router = pkgs.runCommand "deploy-router-check" {
+    nativeBuildInputs = [ pkgs.nodejs pkgs.jq pkgs.coreutils pkgs.findutils ];
+  } ''
+    # The router is an ES module, which node only parses as such by extension.
+    cp ${../router}/index.js router.mjs
+    node --check router.mjs
+
+    for environment in ${../environments}/*.json; do
+      for key in ${builtins.toString requiredEnvironmentKeys}; do
+        jq -e --arg key "$key" \
+          'getpath($key | split(".")) | select(. != null and . != "")' \
+          "$environment" > /dev/null || {
+          echo "$(basename "$environment"): missing or empty $key" >&2
+          exit 1
+        }
+      done
+
+      jq -e '.cloudflare.workers_dev | type == "boolean"' "$environment" > /dev/null || {
+        echo "$(basename "$environment"): cloudflare.workers_dev must be a boolean" >&2
+        exit 1
+      }
+      jq -e '.cloudflare.routes | type == "array"' "$environment" > /dev/null || {
+        echo "$(basename "$environment"): cloudflare.routes must be an array" >&2
+        exit 1
+      }
+    done
+
+    touch $out
+  '';
+}

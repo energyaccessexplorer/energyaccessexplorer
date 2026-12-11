@@ -4,6 +4,8 @@ dumps
 .DS_Store
 node_modules
 package-lock.json
+# deploy/ pins its own toolchain; the lockfile is an input to the Nix build.
+!deploy/package-lock.json
 cache
 notes
 ea-public.pem

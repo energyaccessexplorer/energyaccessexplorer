@@ -1,0 +1,7 @@
+{
+  "name": "eae-deploy",
+  "private": true,
+  "dependencies": {
+    "wrangler": "4.173.1"
+  }
+}
