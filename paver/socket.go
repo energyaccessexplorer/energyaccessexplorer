@@ -9,7 +9,11 @@ import (
 	"time"
 )
 
+// The build's default for -origins.
 var SOCKET_ACCEPT_PATTERN string
+
+// Origins whose pages may open a progress WebSocket.
+var socket_origins []string
 
 var (
 	socket_table    = map[string]*websocket.Conn{}
@@ -67,7 +71,7 @@ func socket_destroy(id string, s *websocket.Conn, c websocket.StatusCode, m stri
 
 func socket_create(id string, w http.ResponseWriter, r *http.Request) {
 	s, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-		OriginPatterns: []string{SOCKET_ACCEPT_PATTERN},
+		OriginPatterns: socket_origins,
 	})
 
 	if err != nil {

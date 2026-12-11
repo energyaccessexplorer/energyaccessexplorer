@@ -98,8 +98,11 @@ func parse_flags() {
 	flag.StringVar(&buckets, "buckets", "/etc/paver-buckets.json", "")
 	flag.IntVar(&max_concurrent, "max-concurrent", runtime.NumCPU(), "Maximum number of routines to run concurrently")
 	flag.DurationVar(&queue_wait, "queue-wait", 10*time.Second, "How long to wait for a free concurrency slot before returning 503")
+	origins := flag.String("origins", SOCKET_ACCEPT_PATTERN, "Comma-separated host patterns of the pages that may open a WebSocket")
 
 	flag.Parse()
+
+	socket_origins = strings.Split(*origins, ",")
 }
 
 func logger_setup() {
