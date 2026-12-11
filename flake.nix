@@ -1525,6 +1525,15 @@ $EXTRA_FIELDS"
 
         web = import ./shared/web/nix/default.nix { inherit pkgs; };
 
+        workers = import ./workers/nix/default.nix {
+          inherit pkgs;
+          src = {
+            paver = ./paver;
+            departer = ./departer;
+            offroad = ./offroad;
+          };
+        };
+
         deploy = import ./deploy/nix/default.nix {
           inherit pkgs;
           web-assets = web.packages.web-assets;
@@ -1574,7 +1583,7 @@ $EXTRA_FIELDS"
           # PATH: the devShell pulls the whole toolchain (and its LibreOffice
           # download), which a restart of one service should not need.
           inherit supabase-storage supabase-platform run-supabase migrate-infra migrate-targets run-paver run-worktree supabase-params mail-templates mail-templates-cli;
-        } // web.packages // deploy.packages;
+        } // web.packages // deploy.packages // workers.packages;
 
         checks = web.checks // deploy.checks;
 
