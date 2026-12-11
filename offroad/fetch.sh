@@ -33,6 +33,7 @@ function curly {
 function curlyauth {
 	if ! $CURL \
 		 --header "Authorization: Bearer $TOKEN" \
+		 ${API_KEY:+--header "apikey: $API_KEY"} \
 		 $@; then
 		echo $@
 		exit 1
@@ -52,6 +53,7 @@ function curlyone {
 function curlyauthone {
 	if ! $CURL \
 		 --header "Authorization: Bearer $TOKEN" \
+		 ${API_KEY:+--header "apikey: $API_KEY"} \
 		 --header 'Accept: application/vnd.pgrst.object+json' \
 		 $@; then
 		echo $@

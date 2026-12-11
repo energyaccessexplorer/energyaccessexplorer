@@ -6,6 +6,11 @@ os ?= linux
 # publishable key.
 WORLD ?= https://world.energyaccessexplorer.org
 WORLD_KEY ?=
+# The project the export is fetched from; a Supabase project's REST API also
+# wants its publishable key as API_KEY.
+API ?= https://api.energyaccessexplorer.org
+API_KEY ?=
+STORAGE_URL ?= https://wri-public-data.s3.amazonaws.com/EnergyAccess/
 
 BINARY = runme
 
@@ -76,8 +81,9 @@ fetch:
 	@ TOKEN=${OFFROAD_TOKEN} \
 	WORLD=${WORLD} \
 	WORLD_KEY=${WORLD_KEY} \
-	API=https://api.energyaccessexplorer.org \
-	STORAGE_URL=https://wri-public-data.s3.amazonaws.com/EnergyAccess/ \
+	API=${API} \
+	API_KEY=${API_KEY} \
+	STORAGE_URL=${STORAGE_URL} \
 	IDSFILE=${IDSFILE} \
 	./fetch.sh ${ids}
 
