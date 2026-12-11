@@ -1724,6 +1724,8 @@ $EXTRA_FIELDS"
           '' + builtins.readFile ./nix/supabase/migrate-infra.sh;
         };
 
+        web = import ./shared/web/nix/default.nix { inherit pkgs; };
+
       in
       {
         # Run without entering the devShell (avoids the shellHook's npm
@@ -1758,7 +1760,9 @@ $EXTRA_FIELDS"
           # PATH: the devShell pulls the whole toolchain (and its LibreOffice
           # download), which a restart of one service should not need.
           inherit supabase-storage supabase-platform run-supabase migrate-infra migrate-targets run-paver run-worktree supabase-params;
-        };
+        } // web.packages;
+
+        checks = web.checks;
 
         devShells.default = pkgs.mkShell {
           SANDBOX_ALLOW_SOCKETS = "/tmp/eae-postgres/.s.PGSQL.5432";
@@ -1827,6 +1831,7 @@ $EXTRA_FIELDS"
             export PGDATA=$PWD/data/postgres
             export PGHOST=/tmp/eae-postgres
             export PGDATABASE=eae
+            export EAE_WEB_SRC=$PWD/shared/web
             
             # Ensure pgjwt extension is available
             export LD_LIBRARY_PATH="${postgresql}/lib:$LD_LIBRARY_PATH"

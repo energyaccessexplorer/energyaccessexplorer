@@ -1,0 +1,9 @@
+path	url	sha256	license
+assets/lib/bootstrap-icons.css	https://registry.npmjs.org/bootstrap-icons/-/bootstrap-icons-1.13.1.tgz	004322721c8557331759bc6ddaacbb689b0f0715d688aec82bd056d2d5b5cc3b	MIT (licenses/bootstrap-icons-MIT.txt)
+assets/lib/fonts/bootstrap-icons.woff	https://registry.npmjs.org/bootstrap-icons/-/bootstrap-icons-1.13.1.tgz	f55513b7b591cb84a3b87ff0e34ea24d4831d6fedc22e54b911ca64b5b544a15	MIT (licenses/bootstrap-icons-MIT.txt)
+assets/lib/fonts/bootstrap-icons.woff2	https://registry.npmjs.org/bootstrap-icons/-/bootstrap-icons-1.13.1.tgz	6c75710364a1ca5604267716f6d28997b26319fdb078cf11e0b42ab66ff2ea61	MIT (licenses/bootstrap-icons-MIT.txt)
+assets/lib/fonts/lato.woff2	https://fonts.gstatic.com/s/lato/v14/S6uyw4BMUTPHjx4wXg.woff2	1670565574aab8aa0a287a4cd8f49cf0d8b0959ebe344f90ca8af696ede9c23b	OFL-1.1 (licenses/lato-OFL.txt)
+assets/lib/fonts/lato-light.woff2	https://fonts.gstatic.com/s/lato/v14/S6u9w4BMUTPHh7USSwiPGQ.woff2	9e42e92231a8198158ff0296ba69f0495069daaad816faed54cd356247ca451b	OFL-1.1 (licenses/lato-OFL.txt)
+assets/lib/fonts/lato-bold.woff2	https://fonts.gstatic.com/s/lato/v14/S6u9w4BMUTPHh6UVSwiPGQ.woff2	ead13ccfbdea5462c3af37aa6ae04e64ed65a31c33f76e46da5e86ec85c52064	OFL-1.1 (licenses/lato-OFL.txt)
+assets/lib/modal.js	https://gitlab.com/noop.nu/web-toolbelt/-/raw/main/modal.js	237ff1cd6b36dcf2e7fc600006c7b83cf6f56c2a21a5635646f63fe7965aeb51	none declared upstream
+assets/lib/flash.js	https://gitlab.com/noop.nu/web-toolbelt/-/raw/main/flash.js	08827b70501e367c41deb92464a0548cb4a81357b64d67e384519a68156de990	none declared upstream
