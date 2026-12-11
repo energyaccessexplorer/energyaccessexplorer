@@ -19,7 +19,8 @@ public; the app Workers are reached through its service bindings.
 
 ## Inputs
 
-- `environments/<environment>.json`: every setting, committed. Values in it end
+- `environments/<environment>.json` at the repository root: every setting,
+  committed, shared with `migrate-infra`. Values in it end
   up in the browser anyway (Supabase URL and anon key, Mapbox token).
 - `CLOUDFLARE_API_TOKEN`: the only secret, from the environment. Its scope:
   Account · Workers Scripts · Edit and Account · Account Settings · Read, on the

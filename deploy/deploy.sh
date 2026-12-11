@@ -1,6 +1,6 @@
 # Deploys the website, the tool, admin and the router that fronts them to
 # Cloudflare Workers Static Assets. Every input comes from
-# deploy/environments/<environment>.json; CLOUDFLARE_API_TOKEN is the only
+# environments/<environment>.json; CLOUDFLARE_API_TOKEN is the only
 # secret and comes from the environment. See deploy/README.md.
 #
 # Nix prepends WEB_ASSETS: the store path of the built shared web assets.
@@ -65,7 +65,7 @@ for app in setup website tool admin router; do
   done
 done
 
-ENV_FILE="$PWD/deploy/environments/${ENV_NAME}.json"
+ENV_FILE="$PWD/environments/${ENV_NAME}.json"
 [ -f "$ENV_FILE" ] || die "no ${ENV_FILE} — run eae-deploy from the repository root"
 
 # jq -e fails on a missing key; null and "" are refused too.
@@ -86,7 +86,7 @@ fi
 CF_ACCOUNT=$(require .cloudflare.account_id)
 CF_NAME=$(require .cloudflare.name)
 ORIGIN=$(require .origin)
-SUPABASE_URL=$(require .supabase.url)
+SUPABASE_URL="https://$(require .supabase.project_ref).supabase.co"
 SUPABASE_ANON_KEY=$(require .supabase.anon_key)
 
 export CLOUDFLARE_ACCOUNT_ID="$CF_ACCOUNT"

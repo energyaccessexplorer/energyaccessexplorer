@@ -48,7 +48,9 @@ let
     "cloudflare.name"
     "cloudflare.workers_subdomain"
     "origin"
-    "supabase.url"
+    "supabase.project_ref"
+    "supabase.pooler"
+    "auth.site_url"
     "supabase.anon_key"
     "website.world"
     "tool.env"
@@ -75,7 +77,7 @@ in
     cp ${../router}/index.js router.mjs
     node --check router.mjs
 
-    for environment in ${../environments}/*.json; do
+    for environment in ${../../environments}/*.json; do
       for key in ${builtins.toString requiredEnvironmentKeys}; do
         jq -e --arg key "$key" \
           'getpath($key | split(".")) | select(. != null and . != "")' \

@@ -1415,6 +1415,15 @@ $EXTRA_FIELDS"
         migrate-targets =
           let
             india = "7d10f6b0-32b1-4803-b202-4c4325cc4d83";
+            environment = name: builtins.fromJSON (builtins.readFile ./environments/${name}.json);
+            # The project and Auth URLs come from the environment file the
+            # deploy reads; its origin is always a valid redirect.
+            fromEnvironment = e: {
+              TARGET_PROJECT = e.supabase.project_ref;
+              TARGET_POOLER = e.supabase.pooler;
+              CONFIG_SITE_URL = e.auth.site_url;
+              CONFIG_REDIRECT_URLS = e.auth.redirect_urls ++ [ "${e.origin}/**" ];
+            };
             env = builtins.mapAttrs (_: v:
               if builtins.isList v then builtins.concatStringsSep "," v
               else if builtins.isAttrs v then builtins.concatStringsSep "," (pkgs.lib.mapAttrsToList (k: x: "${k}=${x}") v)
@@ -1473,19 +1482,8 @@ $EXTRA_FIELDS"
             };
 
             # India's files stay where production keeps them.
-            staging = {
-              TARGET_PROJECT = "texrrclsprnkdcpgyxlm";
-              TARGET_POOLER = "aws-0-eu-west-1.pooler.supabase.com";
+            staging = fromEnvironment (environment "staging") // {
               REPAVE_SKIP_COUNTRIES = [ india ];
-              # Recovery links name the page that asked for them; every
-              # per-ticket deploy on the test server is accepted.
-              CONFIG_SITE_URL = "https://test.energyaccessexplorer.org";
-              CONFIG_REDIRECT_URLS = [
-                "https://test.energyaccessexplorer.org/**"
-                "http://localhost:8099/**"
-                "http://localhost:3000/**"
-                "http://eae.localhost/**"
-              ];
             };
 
             # India's files stay in India: its bucket is the AWS one in
