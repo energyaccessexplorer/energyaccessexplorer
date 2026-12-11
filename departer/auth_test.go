@@ -45,7 +45,7 @@ func auth_test_key(t *testing.T) *rsa.PrivateKey {
 		t.Fatal(err)
 	}
 
-	if err := auth_setup(file); err != nil {
+	if err := auth_setup(file, ""); err != nil {
 		t.Fatal(err)
 	}
 
