@@ -12,7 +12,8 @@ usage() {
   cat >&2 <<'EOF'
 usage: eae-deploy [--dry-run] <environment> <app>...
 
-  apps: setup website tool admin router — always run in that order, or `all`.
+  apps: setup workers website tool admin router — always run in that order,
+        or `all`.
 
   --dry-run  build and stage everything, print the generated wrangler configs
              and run `wrangler deploy --dry-run`; no token, no upload, no
@@ -48,13 +49,13 @@ REQUESTED=("${ARGV[@]:1}")
 
 for want in "${REQUESTED[@]}"; do
   case "$want" in
-    all | setup | website | tool | admin | router) ;;
-    *) die "unknown app '$want' (setup, website, tool, admin, router or all)" ;;
+    all | setup | workers | website | tool | admin | router) ;;
+    *) die "unknown app '$want' (setup, workers, website, tool, admin, router or all)" ;;
   esac
 done
 
 APPS=()
-for app in setup website tool admin router; do
+for app in setup workers website tool admin router; do
   for want in "${REQUESTED[@]}"; do
     case "$want" in
       all | "$app")
@@ -79,8 +80,13 @@ require() {
 }
 
 if [ "$DRY_RUN" -eq 0 ]; then
-  [ -n "${CLOUDFLARE_API_TOKEN:-}" ] ||
-    die "CLOUDFLARE_API_TOKEN is not set (see deploy/README.md)"
+  for app in "${APPS[@]}"; do
+    if [ "$app" != workers ]; then
+      [ -n "${CLOUDFLARE_API_TOKEN:-}" ] ||
+        die "CLOUDFLARE_API_TOKEN is not set (see deploy/README.md)"
+      break
+    fi
+  done
 fi
 
 CF_ACCOUNT=$(require .cloudflare.account_id)
@@ -297,6 +303,107 @@ do_admin() {
   deploy admin
 }
 
+# The workers image is built on Fly's builder from the committed trees of the
+# root and the submodules it builds, never the working copy.
+workers_context() {
+  local ctx="$WORK/workers-context" name sha
+  mkdir -p "$ctx/.revisions"
+  git archive HEAD | tar -x -C "$ctx"
+  for name in paver departer offroad; do
+    sha=$(git -C "$name" rev-parse --short HEAD)
+    if [ -n "$(git -C "$name" status --porcelain --untracked-files=no)" ]; then
+      printf 'eae-deploy: warning: %s has uncommitted changes; deploying commit %s\n' \
+        "$name" "$sha" >&2
+    fi
+    mkdir -p "$ctx/$name"
+    git -C "$name" archive HEAD | tar -x -C "$ctx/$name"
+    printf '%s' "$sha" >"$ctx/.revisions/$name"
+    printf '%s %s\n' "$name" "$sha"
+  done
+  printf '%s' "$ctx"
+}
+
+# The project's secret API key; it goes from the Management API to Fly
+# without being printed or written down.
+supabase_secret_key() {
+  curl -fsS -H "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" \
+    "https://api.supabase.com/v1/projects/$(require .supabase.project_ref)/api-keys?reveal=true" |
+    jq -er 'map(select(.type == "secret")) + map(select(.name == "service_role"))
+      | first | .api_key'
+}
+
+ensure_bucket() {
+  local bucket=$1 key=$2 status
+  status=$(curl -sS -o "$WORK/bucket.out" -w '%{http_code}' -X POST \
+    -H "apikey: $key" -H "Authorization: Bearer $key" -H 'Content-Type: application/json' \
+    --data "$(jq -cn --arg b "$bucket" '{id: $b, name: $b, public: true}')" \
+    "${SUPABASE_URL}/storage/v1/bucket")
+  case $status in
+    200) note "workers: created the public bucket ${bucket}" ;;
+    400 | 409) grep -q 'already exists' "$WORK/bucket.out" ||
+      die "workers: bucket ${bucket}: HTTP ${status}" ;;
+    *) die "workers: bucket ${bucket}: HTTP ${status}" ;;
+  esac
+}
+
+do_workers() {
+  local app org region ctx config key
+  app=$(require .workers.fly.app)
+  org=$(require .workers.fly.org)
+  region=$(require .workers.fly.region)
+  WORKERS_ORIGIN="https://${app}.fly.dev"
+
+  ctx=$(workers_context | tee /dev/stderr | tail -1)
+  config="$ctx/fly.json"
+  jq -n \
+    --arg app "$app" --arg region "$region" \
+    --arg size "$(require .workers.fly.vm_size)" --arg memory "$(require .workers.fly.memory)" \
+    --arg url "$SUPABASE_URL" --arg anon "$SUPABASE_ANON_KEY" \
+    --arg idle "$(require .workers.idle)" \
+    --argjson env "$(jq -c .workers "$ENV_FILE")" \
+    '{app: $app, primary_region: $region,
+      build: {dockerfile: "workers/Dockerfile"},
+      env: {
+        SUPABASE_URL: $url, SUPABASE_ANON_KEY: $anon, WORKERS_IDLE: $idle,
+        PAVER_BUCKETS: ($env.paver_buckets | tojson),
+        PAVER_ORIGINS: ($env.origins | join(",")),
+        DEPARTER_BUCKET: $env.departer_bucket,
+        OFFROAD_STORAGE_URL: $env.storage_url
+      },
+      http_service: {
+        internal_port: 8080, force_https: true,
+        auto_stop_machines: "off", auto_start_machines: true, min_machines_running: 0,
+        checks: [{grace_period: "60s", interval: "30s", timeout: "5s", method: "GET", path: "/healthz"}]
+      },
+      restart: [{policy: "on-failure", retries: 3}],
+      kill_timeout: "30s",
+      vm: [{size: $size, memory: $memory}]}' >"$config"
+
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf '\nworkers fly.json\n'
+    jq . "$config"
+    return
+  fi
+
+  [ -n "${FLY_API_TOKEN:-}" ] || die "workers: FLY_API_TOKEN is not set"
+  [ -n "${SUPABASE_ACCESS_TOKEN:-}" ] || die "workers: SUPABASE_ACCESS_TOKEN is not set"
+
+  if ! flyctl apps list --org "$org" --json | jq -e --arg a "$app" 'any(.Name == $a)' >/dev/null; then
+    flyctl apps create "$app" --org "$org" >/dev/null
+    note "workers: created the Fly app ${app}"
+  fi
+
+  key=$(supabase_secret_key) || die "workers: could not read the project's secret API key"
+  ensure_bucket "$(require .workers.departer_bucket)" "$key"
+  printf 'SUPABASE_SECRET_KEY=%s\n' "$key" |
+    flyctl secrets import --app "$app" --stage >/dev/null
+  key=""
+
+  note "workers: deploying ${app} (built on Fly's builder)"
+  (cd "$ctx" && flyctl deploy --config fly.json --app "$app" --remote-only \
+    --ha=false --yes --wait-timeout 20m)
+}
+
 do_router() {
   jq -n \
     --arg name "$CF_NAME" \
@@ -319,7 +426,27 @@ do_router() {
 # A green deploy means the served bytes match this build, not that wrangler
 # exited 0. Query-bust so a cached copy cannot satisfy the gate.
 smoke() {
-  local path code failed=0 tries=0
+  local path code failed=0 tries=0 name want got
+
+  if requested workers; then
+    for name in paver departer; do
+      want=$(cat "$WORK/workers-context/.revisions/$name")
+      tries=0
+      until got=$(curl -fsS -m 30 "${WORKERS_ORIGIN}/${name}/commit" 2>/dev/null) &&
+        [ "$got" = "$want" ]; do
+        tries=$((tries + 1))
+        [ "$tries" -lt 18 ] || break
+        sleep 5
+      done
+      if [ "$got" = "$want" ]; then
+        note "smoke: ${WORKERS_ORIGIN}/${name} runs ${want}"
+      else
+        printf 'eae-deploy: smoke: %s/%s/commit is "%s", not %s\n' \
+          "$WORKERS_ORIGIN" "$name" "$got" "$want" >&2
+        failed=1
+      fi
+    done
+  fi
 
   # A newly claimed workers.dev subdomain takes a while to resolve.
   until curl -sS -o /dev/null -m 10 "${ORIGIN}/" 2>/dev/null; do

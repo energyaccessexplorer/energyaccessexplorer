@@ -17,12 +17,13 @@ let
     '';
   };
 
-  # Every input a deploy needs, minus CLOUDFLARE_API_TOKEN, which stays in the
+  # Every input a deploy needs, minus the tokens, which stay in the
   # environment.
   eae-deploy = pkgs.writeShellApplication {
     name = "eae-deploy";
     runtimeInputs = with pkgs; [
       wrangler
+      flyctl
       bmake
       go
       nodejs
@@ -65,6 +66,14 @@ let
     "admin.upload_prefix"
     "admin.paver_endpoint"
     "admin.departer_endpoint"
+    "workers.fly.org"
+    "workers.fly.app"
+    "workers.fly.region"
+    "workers.fly.vm_size"
+    "workers.fly.memory"
+    "workers.idle"
+    "workers.departer_bucket"
+    "workers.storage_url"
   ];
 in
 {
