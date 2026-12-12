@@ -1352,6 +1352,29 @@ $EXTRA_FIELDS"
           text = "MAIL_TEMPLATES=${mail-templates}\n" + builtins.readFile ./nix/supabase/mail-templates.sh;
         };
 
+        # The same entry point on a laptop and in CI; the project ref comes
+        # from the environment file rather than the workflow.
+        auth-emails = pkgs.writeShellApplication {
+          name = "auth-emails";
+          runtimeInputs = [ mail-templates-cli pkgs.jq ];
+          text = ''
+            case "$#:''${2:-}" in
+            2:diff | 2:push) ;;
+            *)
+              echo "usage: auth-emails <environment> diff|push" >&2
+              exit 2
+              ;;
+            esac
+            file=${./environments}/"$1.json"
+            [ -f "$file" ] || {
+              echo "auth-emails: no environment file for $1" >&2
+              exit 2
+            }
+            ref=$(jq -er '.supabase.project_ref' "$file")
+            exec mail-templates "$2" "$ref"
+          '';
+        };
+
         # Auth (GoTrue) on :54331, Storage on :54332, PostgREST on :54333.
         run-supabase = pkgs.writeShellApplication {
           name = "run-supabase";
@@ -1568,6 +1591,11 @@ $EXTRA_FIELDS"
           program = "${mail-templates-cli}/bin/mail-templates";
         };
 
+        apps.auth-emails = {
+          type = "app";
+          program = "${auth-emails}/bin/auth-emails";
+        };
+
         apps.migrate-infra = {
           type = "app";
           program = "${migrate-infra}/bin/migrate-infra";
@@ -1642,6 +1670,7 @@ $EXTRA_FIELDS"
             run-supabase
             migrate-infra
             mail-templates-cli
+            auth-emails
             gotrue-supabase
             update-submodules
             push-submodules
