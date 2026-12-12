@@ -1,0 +1,22 @@
+# Pre-GitHub audit: public browser keys (Supabase anon/publishable, Mapbox,
+# Transifex Live) and SSH destinations, matched by exact commit fingerprint.
+0383f361cdd5959c16672f8b846a622607f4f67b:views/transifex.mustache:generic-api-key:5
+1bcc798113e252ddd93da9152b6a50320be97d45:.github/workflows/staging-test-deploy.yml:generic-api-key:45
+248684b7071e052d1ab832f4bad0073f7797311b:templates/transifex.mustache:generic-api-key:4
+2ca93ca4d3b0ab2b9bde555e7691c06ac2b84d3b:.github/workflows/staging-test-deploy.yml:generic-api-key:45
+32a7e0d066d41c1cebb826e133eba3fbb3c3ef49:shared/web/assets/javascripts/locale-picker.js:generic-api-key:69
+517ac9c00b44108d046e16d3bdc21058d5583fd1:src/mini.js:generic-api-key:220
+5a672172476f5d004530043ce50a929d43f469bf:tool.mk:generic-api-key:4
+954c6c466f1b12a41a7c189057ed7c4cc388c775:assets/javascripts/locale-picker.js:generic-api-key:25
+96aa576d73eb6fef319b8409dd449efb34fa1d06:views/transifex.tmpl:generic-api-key:5
+9995f40ece5bb74d8254db342269db04c6d77f6f:dev-server.js:generic-api-key:31
+b0f1631c40f229df8d3256eab662d13d8d51f24e:makefile:generic-api-key:27
+b249abe35e40948a86b9c999495a84589af54b33:env.mk:generic-api-key:16
+b472d22928d186850e1f6e5d8ebd0a1b812aeed9:assets/javascripts/locale-picker.js:generic-api-key:25
+b63c51219edcfeb3418cda31caaa85746ed0dea7:makefile:generic-api-key:15
+b63c51219edcfeb3418cda31caaa85746ed0dea7:templates/supabase.mustache:generic-api-key:1
+cd3fb40cb2c2ed8b234d0f2c4797a76f8c5f9874:templates/transifex.mustache:generic-api-key:5
+e9310d0808ee585d66a07eee01a99b28e02380bb:deploy/environments/staging.json:generic-api-key:23
+e9310d0808ee585d66a07eee01a99b28e02380bb:deploy/environments/staging.json:jwt:12
+ed474c6f1fa16545d5ce1a0f8a5bab0294f10353:assets/javascripts/locale-picker.js:generic-api-key:23
+f7ef1118eb4386b43d770b334c2613d7213c78d2:templates/supabase.mustache:generic-api-key:1
