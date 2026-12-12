@@ -53,10 +53,16 @@ func (s3 s3config) configured() bool {
 	return s3.Provider == local_provider || s3.Key != "" || s3.ServiceKey != ""
 }
 
+// Holds the bucket list itself, credentials included, so they need never be
+// written to a file; -buckets names the file otherwise.
+const buckets_env = "PAVER_BUCKETS_JSON"
+
 func s3config_get(name string) (_ s3config, err error) {
-	j, err := os.ReadFile(buckets)
-	if err != nil {
-		return
+	j := []byte(os.Getenv(buckets_env))
+	if len(j) == 0 {
+		if j, err = os.ReadFile(buckets); err != nil {
+			return
+		}
 	}
 
 	var array []s3config

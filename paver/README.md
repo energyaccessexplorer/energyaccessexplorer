@@ -20,7 +20,9 @@ To get started, edit the `.env` to your needs and run
 
 ## Buckets
 
-`-buckets` names a JSON file mapping a bucket name to where its objects live.
+`-buckets` names a JSON file mapping a bucket name to where its objects live;
+`PAVER_BUCKETS_JSON`, when set, holds that list itself instead, so its
+credentials need never be written to disk.
 Every entry has `name`, `provider`, `bucket`, `directory` and `region`;
 `key`/`secret` are its S3 credentials, and `acl` is read but unused. The
 providers are:

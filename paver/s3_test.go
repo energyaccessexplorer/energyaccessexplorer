@@ -375,6 +375,23 @@ func TestS3configSupabaseEntry(t *testing.T) {
 	}
 }
 
+func TestBucketsFromEnvironment(t *testing.T) {
+	buckets = filepath.Join(t.TempDir(), "missing.json")
+	t.Setenv(buckets_env, `[{"name": "world", "provider": "supabase", "bucket": "paver-outputs", "service_key": "k"}]`)
+
+	conf, err := s3config_get("world")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conf.Bucket != "paver-outputs" || !conf.configured() {
+		t.Fatalf("%+v", conf)
+	}
+
+	if _, err := s3config_get("india"); err == nil {
+		t.Fatal("india is not in the environment's list")
+	}
+}
+
 // Moving into a bucket writes under the job's country and geography, and
 // copies a raster re-encoding cannot shrink rather than leaving it behind.
 func TestRepaveMoveCopiesWhatItCannotImprove(t *testing.T) {
