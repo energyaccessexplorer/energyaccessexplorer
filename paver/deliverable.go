@@ -129,6 +129,34 @@ func band_ordered(in filename) (filename, error) {
 	return vrt, nil
 }
 
+// deliverable_layout checks that f is encoded as raster_deliverable encodes:
+// DEFLATE, one plane per band in strips of deliverable_strip_rows, each band
+// contiguous. A pixel-interleaved file passes bands_contiguous, since all its
+// bands share every block.
+func deliverable_layout(f filename) error {
+	ds, err := gdal.Open(f, gdal.ReadOnly)
+	if err != nil {
+		return err
+	}
+
+	compression := ds.MetadataItem("COMPRESSION", "IMAGE_STRUCTURE")
+	interleave := ds.MetadataItem("INTERLEAVE", "IMAGE_STRUCTURE")
+	bx, by := ds.RasterBand(1).BlockSize()
+	width, rows := ds.RasterXSize(), min(deliverable_strip_rows, ds.RasterYSize())
+	ds.Close()
+
+	switch {
+	case compression != "DEFLATE":
+		return fmt.Errorf("compression %q", compression)
+	case interleave != "BAND":
+		return fmt.Errorf("interleave %q", interleave)
+	case bx != width || by != rows:
+		return fmt.Errorf("blocks of %dx%d, not strips of %d rows", bx, by, rows)
+	}
+
+	return bands_contiguous(f)
+}
+
 // bands_contiguous checks that each band's blocks follow one another in f.
 func bands_contiguous(f filename) error {
 	ds, err := gdal.Open(f, gdal.ReadOnly)

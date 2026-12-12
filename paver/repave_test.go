@@ -142,6 +142,40 @@ func TestRepaveRewritesNonContiguousBands(t *testing.T) {
 	}
 }
 
+func TestRepaveRewritesPixelInterleavedBands(t *testing.T) {
+	test_tmpdir(t)
+
+	const w, h = 300, 200
+	in := filepath.Join(tmpdir, "in.tif")
+	write_raster(t, in, w, h, gdal.Float32, []test_band{
+		{values: smooth(w, h, func(x, y int) float64 { return float64(x) })},
+		{values: smooth(w, h, func(x, y int) float64 { return float64(y) })},
+	})
+
+	pixel := filepath.Join(tmpdir, "pixel.tif")
+	if err := gdal_translate([]string{"-of", "GTiff", "-co", "COMPRESS=DEFLATE", "-co", "INTERLEAVE=PIXEL", in, pixel}); err != nil {
+		t.Fatal(err)
+	}
+	if err := bands_contiguous(pixel); err != nil {
+		t.Fatalf("fixture should pass bands_contiguous: %v", err)
+	}
+
+	s := serve_files(t, map[string]string{"/r": pixel})
+	bucket := local_bucket()
+	e := run_job(t, repave_job{Endpoint: s.URL + "/r"}, &bucket)
+	if e.Status != repave_done || e.Copied {
+		t.Fatalf("a pixel-interleaved raster was kept as it is: %+v", e)
+	}
+
+	written := filepath.Join(bucket.Directory, e.SHA256+".tif")
+	if err := rasters_identical(pixel, written); err != nil {
+		t.Fatal(err)
+	}
+	if err := deliverable_layout(written); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestRepaveRefusesEndpointsOutsideAnS3Bucket(t *testing.T) {
 	test_tmpdir(t)
 

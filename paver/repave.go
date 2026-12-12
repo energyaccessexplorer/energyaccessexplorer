@@ -453,13 +453,13 @@ func repave_one(j repave_job, key string, target *s3config, move bool) repave_en
 
 	e.NewBytes, e.NewBands = file_size(out), band_count(out)
 
-	// Equal samples do not make a file unchanged: its bands may still be
-	// scattered through the file, which is what this encoding also fixes.
-	contiguous := bands_contiguous(in) == nil
+	// Equal samples do not make a file unchanged: it may still be encoded
+	// otherwise, which is what this encoding fixes.
+	encoded := deliverable_layout(in) == nil
 
-	unchanged := contiguous && j.routine() == repave_reencode && e.NewBytes >= e.OldBytes
+	unchanged := encoded && j.routine() == repave_reencode && e.NewBytes >= e.OldBytes
 	if !unchanged && j.routine() != repave_reencode {
-		unchanged = contiguous && rasters_identical(in, out) == nil
+		unchanged = encoded && rasters_identical(in, out) == nil
 	}
 
 	if unchanged {
