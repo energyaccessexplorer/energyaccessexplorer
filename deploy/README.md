@@ -1,9 +1,10 @@
 # Deploy
 
-`nix run .#deploy` builds the website, the tool and admin from their committed
-submodule trees and deploys them to Cloudflare Workers Static Assets. It also
-builds and deploys paver and departer as one on-demand Fly.io Machine. A laptop
-and CI run the same command with the same pinned toolchain: bmake, Go, Node and
+`nix run .#deploy` is the single deploy entry point for a whole environment.
+It renders and pushes Auth emails, builds and deploys paver and departer as one
+on-demand Fly.io Machine, and builds the website, tool and admin from their
+committed submodule trees for Cloudflare Workers Static Assets. A laptop and CI
+run the same command with the same pinned toolchain: bmake, Go, Node and
 TypeScript from the flake's nixpkgs, Wrangler from `package-lock.json`, and
 flyctl from nixpkgs.
 
@@ -32,22 +33,26 @@ runs that build and copies its closure.
 - `CLOUDFLARE_API_TOKEN`, for Cloudflare deploys: Account · Workers Scripts ·
   Edit and Account · Account Settings · Read, on the environment's account. Add
   Zone · Workers Routes · Edit on the zone once `cloudflare.routes` is used.
-- `FLY_API_TOKEN` and `SUPABASE_ACCESS_TOKEN`, for workers deploys. The latter
-  reads the project's secret API key from the Management API and stages it as
-  a Fly secret; it is never written into the environment file or build context.
+- `SUPABASE_ACCESS_TOKEN`, for Auth and workers deploys. It updates the Auth
+  email fields, reads the project's secret API key from the Management API and
+  stages that key as a Fly secret. Neither key is written into the environment
+  file or build context.
+- `FLY_API_TOKEN`, for workers deploys.
 
 ## Running it
 
 ```sh
 nix run .#deploy -- --dry-run staging all     # build and stage, no token, no upload
-nix run .#deploy -- staging all               # workers and all Cloudflare apps
+nix run .#deploy -- staging all               # Auth, workers and Cloudflare apps
+nix run .#deploy -- staging auth              # only Auth email templates
 nix run .#deploy -- staging tool              # one app
 nix run .#deploy -- staging workers           # paver and departer on Fly
 ```
 
 `setup` makes sure the account has the environment's workers.dev subdomain.
-The workers step creates the Fly app and departer's public Storage bucket when
-missing. A real deploy ends with smoke checks: `/tool/common/manifest.json`
+The Auth step pushes every rendered email field and verifies the hosted
+configuration. The workers step creates the Fly app and departer's public
+Storage bucket when missing. A real deploy ends with smoke checks: `/tool/common/manifest.json`
 must equal the build's, `/`, `/tool/s/` and `/admin/` must answer 200, and both
 workers must report the commits being deployed.
 

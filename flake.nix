@@ -1558,7 +1558,7 @@ $EXTRA_FIELDS"
         };
 
         deploy = import ./deploy/nix/default.nix {
-          inherit pkgs;
+          inherit pkgs mail-templates mail-templates-cli;
           web-assets = web.packages.web-assets;
         };
 

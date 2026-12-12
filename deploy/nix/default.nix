@@ -1,4 +1,4 @@
-{ pkgs, web-assets }:
+{ pkgs, web-assets, mail-templates, mail-templates-cli }:
 
 let
   # wrangler and its dependencies (workerd, esbuild, ...) come from the pinned
@@ -24,6 +24,7 @@ let
     runtimeInputs = with pkgs; [
       wrangler
       flyctl
+      mail-templates-cli
       bmake
       go
       nodejs
@@ -41,6 +42,7 @@ let
     ];
     text = ''
       WEB_ASSETS=${web-assets}
+      MAIL_TEMPLATES=${mail-templates}
     '' + builtins.readFile ../deploy.sh;
   };
 

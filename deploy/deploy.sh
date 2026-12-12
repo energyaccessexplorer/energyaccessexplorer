@@ -1,9 +1,8 @@
-# Deploys the website, the tool, admin and the router that fronts them to
-# Cloudflare Workers Static Assets. Every input comes from
-# environments/<environment>.json; CLOUDFLARE_API_TOKEN is the only
-# secret and comes from the environment. See deploy/README.md.
+# Deploys Auth emails, paver/departer, and the website, tool and admin behind
+# the Cloudflare router. Every input comes from environments/<environment>.json;
+# tokens come from the environment. See deploy/README.md.
 #
-# Nix prepends WEB_ASSETS: the store path of the built shared web assets.
+# Nix prepends WEB_ASSETS and MAIL_TEMPLATES: the built assets and Auth emails.
 
 COMPAT_DATE="2026-12-01"
 API="https://api.cloudflare.com/client/v4"
@@ -12,8 +11,8 @@ usage() {
   cat >&2 <<'EOF'
 usage: eae-deploy [--dry-run] <environment> <app>...
 
-  apps: setup workers website tool admin router — always run in that order,
-        or `all`.
+  apps: setup auth workers website tool admin router — always run in that
+        order, or `all`.
 
   --dry-run  build and stage everything, print the generated wrangler configs
              and run `wrangler deploy --dry-run`; no token, no upload, no
@@ -49,13 +48,13 @@ REQUESTED=("${ARGV[@]:1}")
 
 for want in "${REQUESTED[@]}"; do
   case "$want" in
-    all | setup | workers | website | tool | admin | router) ;;
-    *) die "unknown app '$want' (setup, workers, website, tool, admin, router or all)" ;;
+    all | setup | auth | workers | website | tool | admin | router) ;;
+    *) die "unknown app '$want' (setup, auth, workers, website, tool, admin, router or all)" ;;
   esac
 done
 
 APPS=()
-for app in setup workers website tool admin router; do
+for app in setup auth workers website tool admin router; do
   for want in "${REQUESTED[@]}"; do
     case "$want" in
       all | "$app")
@@ -81,7 +80,7 @@ require() {
 
 if [ "$DRY_RUN" -eq 0 ]; then
   for app in "${APPS[@]}"; do
-    if [ "$app" != workers ]; then
+    if [ "$app" != workers ] && [ "$app" != auth ]; then
       [ -n "${CLOUDFLARE_API_TOKEN:-}" ] ||
         die "CLOUDFLARE_API_TOKEN is not set (see deploy/README.md)"
       break
@@ -301,6 +300,18 @@ do_admin() {
   staged admin
   assets_config admin "$(prefixed_root admin)"
   deploy admin
+}
+
+do_auth() {
+  local ref
+  ref=$(require .supabase.project_ref)
+  if [ "$DRY_RUN" -eq 1 ]; then
+    note "auth: would push $(jq 'length' "$MAIL_TEMPLATES/auth.json") rendered Auth email fields to ${ref}"
+    return
+  fi
+
+  [ -n "${SUPABASE_ACCESS_TOKEN:-}" ] || die "auth: SUPABASE_ACCESS_TOKEN is not set"
+  mail-templates push "$ref"
 }
 
 # The workers image is built on Fly's builder from the committed trees of the
