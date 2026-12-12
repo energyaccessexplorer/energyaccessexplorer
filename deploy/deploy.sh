@@ -832,7 +832,8 @@ external_buckets() {
     fi
     [ -n "${!key_var:-}" ] && [ -n "${!secret_var:-}" ] ||
       die "workers: bucket ${name} needs ${key_var} and ${secret_var}"
-    verify_external_bucket "$bucket" "${!key_var}" "${!secret_var}"
+    # stdout is the JSON this returns.
+    verify_external_bucket "$bucket" "${!key_var}" "${!secret_var}" >&2
     all=$(jq -c --argjson b "$bucket" --arg k "${!key_var}" --arg s "${!secret_var}" \
       '. + [$b | del(.geography) + {key: $k, secret: $s}]' <<<"$all")
   done < <(jq -c '.workers.external_buckets // [] | .[]' "$ENV_FILE")
@@ -940,6 +941,8 @@ do_workers() {
   fi
 
   external=$(external_buckets)
+  jq -e 'type == "array"' <<<"$external" >/dev/null 2>&1 ||
+    die "workers: the external bucket list is not a JSON array"
   secret_key
   # Import replaces the whole secret set, so removed bucket credentials go too.
   # Staged secrets are not applied reliably when a new app's first deploy rolls
