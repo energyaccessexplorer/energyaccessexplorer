@@ -31,6 +31,8 @@ import (
 )
 
 type claims struct {
+	jwt.RegisteredClaims
+
 	ID    string `json:"id"`
 	Sub   string `json:"sub"`
 	Role  string `json:"role"`
@@ -96,6 +98,7 @@ type auth_key struct {
 var (
 	auth_keys    []auth_key
 	auth_source  string
+	auth_issuer  string
 	auth_fetched time.Time
 )
 
@@ -107,7 +110,7 @@ var jwks_refresh = 5 * time.Minute
 // Neither means nothing is verified, which is what srv does with an empty
 // -pubkey.
 func auth_setup(keyfile, jwks string) error {
-	auth_keys, auth_source, auth_fetched = nil, "", time.Time{}
+	auth_keys, auth_source, auth_issuer, auth_fetched = nil, "", "", time.Time{}
 
 	if keyfile != "" {
 		content, err := os.ReadFile(keyfile)
@@ -133,6 +136,12 @@ func auth_setup(keyfile, jwks string) error {
 
 		if u, err := url.Parse(jwks); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
 			auth_source, auth_fetched = jwks, time.Now()
+
+			const suffix = "/.well-known/jwks.json"
+			if strings.HasSuffix(u.Path, suffix) {
+				u.Path = strings.TrimSuffix(u.Path, suffix)
+				auth_issuer = u.String()
+			}
 		}
 	}
 
@@ -391,6 +400,17 @@ func auth_check(r *http.Request, allowed []string) (claims, error) {
 
 	if err := token.DecodeClaims(&c); err != nil {
 		return claims{}, errors.New("Invalid token: " + err.Error())
+	}
+
+	now := time.Now()
+	if c.ExpiresAt == nil || !c.IsValidExpiresAt(now) {
+		return claims{}, errors.New("Invalid token: expired or missing exp")
+	}
+	if !c.IsValidNotBefore(now) {
+		return claims{}, errors.New("Invalid token: not valid yet")
+	}
+	if auth_issuer != "" && !c.IsIssuer(auth_issuer) {
+		return claims{}, errors.New("Invalid token: wrong issuer")
 	}
 
 	if !c.permits(allowed) {

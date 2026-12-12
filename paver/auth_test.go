@@ -83,6 +83,10 @@ func b64(v any) string {
 func token(t *testing.T, key *rsa.PrivateKey, kid string, claims map[string]any) string {
 	t.Helper()
 
+	if _, ok := claims["exp"]; !ok {
+		claims["exp"] = time.Now().Add(time.Hour).Unix()
+	}
+
 	header := map[string]any{"alg": "RS256", "typ": "JWT"}
 	if kid != "" {
 		header["kid"] = kid
@@ -116,8 +120,8 @@ func TestAuthAcceptsSupabaseToken(t *testing.T) {
 		"role":       "authenticated",
 		"email":      "someone@example.org",
 		"aud":        "authenticated",
-		"iat":        1700000000,
-		"exp":        1700003600,
+		"iat":        time.Now().Unix(),
+		"exp":        time.Now().Add(time.Hour).Unix(),
 		"session_id": "c4b5a1d0-0000-4000-8000-000000000000",
 	})
 
@@ -136,8 +140,8 @@ func TestAuthAcceptsLegacyToken(t *testing.T) {
 
 	legacy := token(t, key, "", map[string]any{
 		"id":  "5c841971-573a-4d6c-b382-f85d41a6684f",
-		"iat": 1700000000,
-		"exp": 1700086400,
+		"iat": time.Now().Unix(),
+		"exp": time.Now().Add(time.Hour).Unix(),
 	})
 
 	c, err := auth_check(auth_request("Bearer "+legacy), nil)
@@ -147,6 +151,26 @@ func TestAuthAcceptsLegacyToken(t *testing.T) {
 
 	if got, want := c.user(), "5c841971-573a-4d6c-b382-f85d41a6684f"; got != want {
 		t.Errorf("user %s, want %s", got, want)
+	}
+}
+
+func TestAuthRejectsInvalidTimes(t *testing.T) {
+	key := auth_test_key(t)
+
+	for _, test := range []struct {
+		name   string
+		claims map[string]any
+	}{
+		{"expired", map[string]any{"sub": "u", "exp": time.Now().Add(-time.Hour).Unix()}},
+		{"missing expiration", map[string]any{"sub": "u", "exp": nil}},
+		{"not valid yet", map[string]any{"sub": "u", "nbf": time.Now().Add(time.Hour).Unix()}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			bearer := token(t, key, "eae-dev", test.claims)
+			if _, err := auth_check(auth_request("Bearer "+bearer), nil); err == nil {
+				t.Fatal("token accepted")
+			}
+		})
 	}
 }
 
@@ -219,6 +243,10 @@ func TestAuthRoles(t *testing.T) {
 // token_es signs claims the way Supabase Auth does: ES256, under a kid.
 func token_es(t *testing.T, key *ecdsa.PrivateKey, kid string, claims map[string]any) string {
 	t.Helper()
+
+	if _, ok := claims["exp"]; !ok {
+		claims["exp"] = time.Now().Add(time.Hour).Unix()
+	}
 
 	header := map[string]any{"alg": "ES256", "typ": "JWT", "kid": kid}
 	body := b64(header) + "." + b64(claims)
@@ -357,6 +385,36 @@ func TestAuthJWKSRotatesFromAddress(t *testing.T) {
 
 	if _, err := auth_check(auth_request("Bearer "+token_es(t, next, "kid-b", map[string]any{"sub": "u"})), nil); err != nil {
 		t.Errorf("rotated key rejected: %s", err)
+	}
+}
+
+func TestAuthJWKSChecksIssuer(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	doc, err := json.Marshal(map[string]any{"keys": []map[string]any{jwk_ec(t, "kid", &key.PublicKey)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write(doc)
+	}))
+	t.Cleanup(srv.Close)
+
+	if err := auth_setup("", srv.URL+"/auth/v1/.well-known/jwks.json"); err != nil {
+		t.Fatal(err)
+	}
+	issuer := srv.URL + "/auth/v1"
+	valid := token_es(t, key, "kid", map[string]any{"sub": "u", "iss": issuer})
+	if _, err := auth_check(auth_request("Bearer "+valid), nil); err != nil {
+		t.Fatalf("valid issuer rejected: %s", err)
+	}
+
+	wrong := token_es(t, key, "kid", map[string]any{"sub": "u", "iss": srv.URL + "/another-project"})
+	if _, err := auth_check(auth_request("Bearer "+wrong), nil); err == nil {
+		t.Fatal("wrong issuer accepted")
 	}
 }
 
