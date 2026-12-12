@@ -1,15 +1,21 @@
 -- The job list for `paver repave`: one JSON line per published raster.
 --
 --   psql -At -f repave.sql > jobs.jsonl
+--   psql -At -v rebuild=1 -f repave.sql > jobs.jsonl
 --
--- A dataset whose crop-raster parameters made its published raster -- paved
+-- Every raster is re-encoded, which keeps every cell. With rebuild set, a
+-- dataset whose crop-raster parameters made its published raster -- paved
 -- with them by admin, or checked against it by `paver infer` -- gets a
--- crop-raster job, with what payload_fill sends: the source, the geography's
--- outline vectors and raster, and the recorded config and resolution -- what
--- made the file, which the category's config need not be any more. Any other
--- raster is only re-encoded, which keeps every cell: with no known parameters,
--- rebuilding it would guess. "root" is the country, the top of the geography's tree. Filter
+-- crop-raster job instead, with what payload_fill sends: the source, the
+-- geography's outline vectors and raster, and the recorded config and
+-- resolution. A rebuild is new output of the current paver, which may differ
+-- from the published raster; with no known parameters it would guess. "root" is the country, the top of the geography's tree. Filter
 -- on "geography" or "root" to repave a part at a time.
+
+\if :{?rebuild}
+\else
+\set rebuild ''
+\endif
 
 with outline as (
 	select
@@ -21,7 +27,8 @@ with outline as (
 	left join datasets o on o.id::text = g.configuration->'divisions'->0->>'dataset_id'
 )
 select case
-	when src.endpoint is not null
+	when :'rebuild' <> ''
+		and src.endpoint is not null
 		and d.paver_params->>'routine' = 'crop-raster'
 		and d.paver_params->'check'->>'status' in ('reproduced', 'equivalent', 'matched', 'paved')
 		and o.referenceurl is not null
