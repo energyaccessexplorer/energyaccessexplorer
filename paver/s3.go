@@ -49,6 +49,10 @@ type s3config struct {
 	Scratch bool `json:"scratch"`
 }
 
+func (s3 s3config) configured() bool {
+	return s3.Provider == local_provider || s3.Key != "" || s3.ServiceKey != ""
+}
+
 func s3config_get(name string) (_ s3config, err error) {
 	j, err := os.ReadFile(buckets)
 	if err != nil {

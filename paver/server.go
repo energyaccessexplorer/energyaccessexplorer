@@ -242,8 +242,8 @@ func _routines(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid 's3bucket'", 400)
 		return
 	}
-	p.S3, _ = s3config_get(s3bucket)
-	if err != nil || p.S3.Key == "" {
+	p.S3, err = s3config_get(s3bucket)
+	if err != nil || !p.S3.configured() {
 		http.Error(w, fmt.Sprintf("No such bucket: '%s'", s3bucket), 400)
 		return
 	}

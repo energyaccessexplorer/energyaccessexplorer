@@ -29,6 +29,25 @@ const fake_public = "/storage/v1/object/public"
 
 const fake_service_key = "sb_secret_test"
 
+func TestS3ConfigConfigured(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		config s3config
+		want   bool
+	}{
+		{"legacy S3 key", s3config{Key: "key"}, true},
+		{"Supabase service key", s3config{Provider: supabase_provider, ServiceKey: "secret"}, true},
+		{"local directory", s3config{Provider: local_provider}, true},
+		{"missing credentials", s3config{Provider: supabase_provider}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := test.config.configured(); got != test.want {
+				t.Fatalf("configured() = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
 func (f *fake_storage) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
