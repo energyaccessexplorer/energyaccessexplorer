@@ -1,12 +1,15 @@
 # Deploy
 
 `nix run .#deploy` is the single deploy entry point for a whole environment.
-It renders and pushes Auth emails, builds and deploys paver and departer as one
-on-demand Fly.io Machine, and builds the website, tool and admin from their
-committed submodule trees for Cloudflare Workers Static Assets. A laptop and CI
-run the same command with the same pinned toolchain: bmake, Go, Node and
-TypeScript from the flake's nixpkgs, Wrangler from `package-lock.json`, and
-flyctl from nixpkgs.
+Each step brings its piece in line with the environment file, creating what is
+missing, so rerunning it on a complete environment changes nothing. It
+converges the Supabase project, renders and pushes Auth emails, builds and
+deploys paver and departer as one on-demand Fly.io Machine, and builds the
+website, tool and admin from their committed submodule trees for Cloudflare
+Workers Static Assets. A laptop and CI run the same command with the same
+pinned toolchain: bmake, Go, Node and TypeScript from the flake's nixpkgs,
+Wrangler from `package-lock.json`, and flyctl and the Supabase CLI from
+nixpkgs.
 
 ## What runs where
 
@@ -33,26 +36,41 @@ runs that build and copies its closure.
 - `CLOUDFLARE_API_TOKEN`, for Cloudflare deploys: Account · Workers Scripts ·
   Edit and Account · Account Settings · Read, on the environment's account. Add
   Zone · Workers Routes · Edit on the zone once `cloudflare.routes` is used.
-- `SUPABASE_ACCESS_TOKEN`, for Auth and workers deploys. It updates the Auth
-  email fields, reads the project's secret API key from the Management API and
-  stages that key as a Fly secret. Neither key is written into the environment
-  file or build context.
+- `SUPABASE_ACCESS_TOKEN`, for the supabase, Auth and workers steps: a scoped
+  personal access token over the organization's projects with Organization
+  projects, Project settings, Auth config, Data API config, Migrations and
+  Storage config read and write, and API keys, API key secrets and Connection
+  pooling read only. It needs no SQL access. The project's secret API key is
+  read through it for Storage and staged as a Fly secret, never written into
+  the environment file or build context.
+- `SUPABASE_DB_PASSWORD`, only when migrations are pending: `supabase db push`
+  records the migration files' own versions, which the Management API's
+  migration endpoint cannot.
+- `SUPABASE_SMTP_PASS`, only when `auth.smtp` is declared and differs.
 - `FLY_API_TOKEN`, for workers deploys.
 
 ## Running it
 
 ```sh
 nix run .#deploy -- --dry-run staging all     # build and stage, no token, no upload
-nix run .#deploy -- staging all               # Auth, workers and Cloudflare apps
+nix run .#deploy -- --check staging all       # read only: what differs, non-zero on drift
+nix run .#deploy -- staging all               # Supabase, Auth, workers and Cloudflare apps
+nix run .#deploy -- staging supabase          # only the Supabase project
 nix run .#deploy -- staging auth              # only Auth email templates
 nix run .#deploy -- staging tool              # one app
 nix run .#deploy -- staging workers           # paver and departer on Fly
 ```
 
 `setup` makes sure the account has the environment's workers.dev subdomain.
-The Auth step pushes every rendered email field and verifies the hosted
-configuration. The workers step creates the Fly app and departer's public
-Storage bucket when missing. A real deploy ends with smoke checks: `/tool/common/manifest.json`
+The supabase step finds `supabase.name` in `supabase.organization`, requires it
+to be the pinned `supabase.project_ref`, waits until it is healthy, then sets
+the API, Storage and Auth settings that differ, applies the committed
+`database/` migrations its history lacks, and creates or corrects every bucket
+in `supabase.buckets`. Settings the file leaves out are not managed; buckets it
+does not declare are reported and never deleted. The Auth step pushes every
+rendered email field and verifies the hosted configuration. The workers step
+creates the Fly app when missing. `--check` covers the supabase and Auth steps.
+A real deploy ends with smoke checks: `/tool/common/manifest.json`
 must equal the build's, `/`, `/tool/s/` and `/admin/` must answer 200, and both
 workers must report the commits being deployed.
 

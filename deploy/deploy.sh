@@ -6,17 +6,20 @@
 
 COMPAT_DATE="2026-12-01"
 API="https://api.cloudflare.com/client/v4"
+SUPABASE_API="https://api.supabase.com/v1"
 
 usage() {
   cat >&2 <<'EOF'
-usage: eae-deploy [--dry-run] <environment> <app>...
+usage: eae-deploy [--dry-run | --check] <environment> <app>...
 
-  apps: setup auth workers website tool admin router — always run in that
-        order, or `all`.
+  apps: setup supabase auth workers website tool admin router — always run
+        in that order, or `all`.
 
   --dry-run  build and stage everything, print the generated wrangler configs
              and run `wrangler deploy --dry-run`; no token, no upload, no
              setup, no smoke checks.
+  --check    read only: report what differs from the environment file and
+             exit non-zero if anything does (supabase only so far).
 EOF
   exit 2
 }
@@ -31,10 +34,13 @@ note() {
 }
 
 DRY_RUN=0
+CHECK=0
+DRIFT=0
 ARGV=()
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
+    --check) CHECK=1 ;;
     -h | --help) usage ;;
     -*) usage ;;
     *) ARGV+=("$arg") ;;
@@ -42,19 +48,20 @@ for arg in "$@"; do
 done
 
 [ "${#ARGV[@]}" -ge 2 ] || usage
+[ "$((DRY_RUN + CHECK))" -le 1 ] || usage
 
 ENV_NAME="${ARGV[0]}"
 REQUESTED=("${ARGV[@]:1}")
 
 for want in "${REQUESTED[@]}"; do
   case "$want" in
-    all | setup | auth | workers | website | tool | admin | router) ;;
-    *) die "unknown app '$want' (setup, auth, workers, website, tool, admin, router or all)" ;;
+    all | setup | supabase | auth | workers | website | tool | admin | router) ;;
+    *) die "unknown app '$want' (setup, supabase, auth, workers, website, tool, admin, router or all)" ;;
   esac
 done
 
 APPS=()
-for app in setup auth workers website tool admin router; do
+for app in setup supabase auth workers website tool admin router; do
   for want in "${REQUESTED[@]}"; do
     case "$want" in
       all | "$app")
@@ -78,9 +85,10 @@ require() {
   printf '%s' "$value"
 }
 
-if [ "$DRY_RUN" -eq 0 ]; then
+if [ "$DRY_RUN" -eq 0 ] && [ "$CHECK" -eq 0 ]; then
   for app in "${APPS[@]}"; do
-    if [ "$app" != workers ] && [ "$app" != auth ]; then
+    if [ "$app" = setup ] || [ "$app" = website ] || [ "$app" = tool ] ||
+      [ "$app" = admin ] || [ "$app" = router ]; then
       [ -n "${CLOUDFLARE_API_TOKEN:-}" ] ||
         die "CLOUDFLARE_API_TOKEN is not set (see deploy/README.md)"
       break
@@ -91,15 +99,20 @@ fi
 CF_ACCOUNT=$(require .cloudflare.account_id)
 CF_NAME=$(require .cloudflare.name)
 ORIGIN=$(require .origin)
-SUPABASE_URL="https://$(require .supabase.project_ref).supabase.co"
+SUPABASE_REF=$(require .supabase.project_ref)
+SUPABASE_URL="https://${SUPABASE_REF}.supabase.co"
 SUPABASE_ANON_KEY=$(require .supabase.anon_key)
+SUPABASE_SECRET_KEY=""
 
 export CLOUDFLARE_ACCOUNT_ID="$CF_ACCOUNT"
 export WRANGLER_SEND_METRICS=false
 
 # wrangler, npm and go all want a writable HOME under the sandbox.
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/eae-deploy.XXXXXX")
-cleanup() { rm -rf "$WORK"; }
+cleanup() {
+  SUPABASE_SECRET_KEY=""
+  rm -rf "$WORK"
+}
 trap cleanup EXIT
 
 STAGE="$WORK/stage"
@@ -302,16 +315,227 @@ do_admin() {
   deploy admin
 }
 
-do_auth() {
-  local ref
-  ref=$(require .supabase.project_ref)
+# Management API calls. Bodies travel on stdin and responses stay out of the
+# terminal: an error prints only the status and the API's message.
+management() {
+  local method=$1 path=$2 body=${3:-} status
+  status=$(printf '%s' "$body" | curl -sS -o "$WORK/management.out" -w '%{http_code}' \
+    -X "$method" -H "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" \
+    -H 'Content-Type: application/json' ${body:+--data-binary @-} \
+    "${SUPABASE_API}${path}") || return 1
+  case $status in
+    2??) cat "$WORK/management.out" ;;
+    *)
+      printf 'eae-deploy: %s %s: HTTP %s %s\n' "$method" "$path" "$status" \
+        "$(jq -r '.message // empty' "$WORK/management.out" 2>/dev/null)" >&2
+      return 1
+      ;;
+  esac
+}
+
+# The project's secret API key, held in memory only: Storage writes and Fly
+# secrets read it from here.
+secret_key() {
+  if [ -z "$SUPABASE_SECRET_KEY" ]; then
+    SUPABASE_SECRET_KEY=$(management GET "/projects/${SUPABASE_REF}/api-keys?reveal=true" |
+      jq -er 'map(select(.type == "secret")) + map(select(.name == "service_role"))
+        | first | .api_key') || die "could not read the project's secret API key"
+  fi
+}
+
+storage() {
+  local method=$1 path=$2 body=${3:-} status
+  status=$(printf '%s' "$body" | curl -sS -o "$WORK/storage.out" -w '%{http_code}' \
+    -X "$method" -H "apikey: ${SUPABASE_SECRET_KEY}" \
+    -H "Authorization: Bearer ${SUPABASE_SECRET_KEY}" \
+    -H 'Content-Type: application/json' ${body:+--data-binary @-} \
+    "${SUPABASE_URL}/storage/v1${path}") || return 1
+  case $status in
+    2??) cat "$WORK/storage.out" ;;
+    *)
+      printf 'eae-deploy: storage %s %s: HTTP %s %s\n' "$method" "$path" "$status" \
+        "$(jq -r '.message // empty' "$WORK/storage.out" 2>/dev/null)" >&2
+      return 1
+      ;;
+  esac
+}
+
+# Reports a difference; under --check it is only counted.
+drift() {
+  if [ "$CHECK" -eq 1 ]; then
+    printf 'eae-deploy: drift: %s\n' "$*"
+    DRIFT=1
+    return 1
+  fi
+  note "$*"
+}
+
+supabase_project() {
+  local org name ref status tries=0
+  org=$(require .supabase.organization)
+  name=$(require .supabase.name)
+  ref=$(management GET "/organizations/${org}/projects?search=${name}" |
+    jq -r --arg n "$name" '[.projects[] | select(.name == $n)]
+      | if length > 1 then error("several projects named \($n)") else (first.ref // "") end') ||
+    die "supabase: could not list the projects of ${org}"
+  [ -n "$ref" ] || die "supabase: ${org} has no project named ${name}"
+  [ "$ref" = "$SUPABASE_REF" ] ||
+    die "supabase: project ${name} is ${ref}, but ${ENV_FILE} pins ${SUPABASE_REF}"
+
+  until status=$(management GET "/projects/${ref}" | jq -r .status) &&
+    [ "$status" = ACTIVE_HEALTHY ]; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 60 ] || die "supabase: ${name} is ${status:-unreachable}, not ACTIVE_HEALTHY"
+    [ "$tries" -gt 1 ] || note "supabase: waiting for ${name} (${status:-unreachable})"
+    sleep 10
+  done
+  note "supabase: ${name} is ${ref}, healthy"
+}
+
+# Sends the fields of $3 that differ from what $2 reports back to $2.
+# Settings the environment file leaves out are not managed; redirect URLs
+# compare as a set.
+converge() {
+  local label=$1 path=$2 want=$3 have changed
+  have=$(management GET "$path") || die "supabase: could not read ${label}"
+  changed=$(jq -c --argjson want "$want" '
+    def norm($k): if $k == "uri_allow_list" then (. // "" | split(",") | map(select(. != "")) | sort) else . end;
+    . as $have | $want
+    | with_entries(.key as $k | select((.value | norm($k)) != ($have[$k] | norm($k))))' <<<"$have")
+  if [ "$changed" = '{}' ]; then
+    note "supabase: ${label} up to date"
+    return
+  fi
+  drift "supabase: ${label}: $(jq -r --argjson have "$have" '
+    def urls: . // "" | split(",") | map(select(. != ""));
+    def delta($want; $had):
+      ($want - $had | map("+" + .)) + ($had - $want | map("-" + .)) | join(" ");
+    to_entries
+    | map(if .key == "uri_allow_list"
+        then "uri_allow_list (" + delta(.value | urls; $have.uri_allow_list | urls) + ")"
+        else .key end)
+    | join(", ")' <<<"$changed") differ" || return 0
+  if jq -e 'keys | any(startswith("smtp_"))' <<<"$changed" >/dev/null; then
+    [ -n "${SUPABASE_SMTP_PASS:-}" ] || die "supabase: SMTP differs and SUPABASE_SMTP_PASS is not set"
+    changed=$(jq -c --arg p "$SUPABASE_SMTP_PASS" '. + {smtp_pass: $p}' <<<"$changed")
+  fi
+  management PATCH "$path" "$changed" >/dev/null || die "supabase: could not set ${label}"
+  changed=""
+  note "supabase: ${label} set"
+}
+
+supabase_settings() {
+  converge "Data API config" "/projects/${SUPABASE_REF}/postgrest" \
+    "$(jq -c '.supabase.api | {max_rows, db_schema: (.schemas | join(","))}' "$ENV_FILE")"
+  converge "Storage config" "/projects/${SUPABASE_REF}/config/storage" \
+    "$(jq -c '{fileSizeLimit: .supabase.storage.file_size_limit}' "$ENV_FILE")"
+  # The origin is always a valid redirect.
+  converge "Auth config" "/projects/${SUPABASE_REF}/config/auth" "$(jq -c '
+    {site_url: .auth.site_url,
+     uri_allow_list: (.auth.redirect_urls + [.origin + "/**"] | unique | join(","))}
+    + (.auth.smtp // {} | with_entries(.key = "smtp_" + .key))' "$ENV_FILE")"
+}
+
+# Pending migrations are those of the committed database tree the project's
+# history lacks; only applying them needs the database password.
+supabase_migrations() {
+  local src="$WORK/src/database" here applied unknown pending pooler
+  extract database
+  here=$(find "$src/supabase/migrations" -maxdepth 1 -name '*.sql' -exec basename {} \; |
+    sed -n 's/^\([0-9][0-9]*\)_.*\.sql$/\1/p' | sort)
+  applied=$(management GET "/projects/${SUPABASE_REF}/database/migrations" | jq -r '.[].version' | sort) ||
+    die "supabase: could not read the migration history"
+  unknown=$(comm -13 <(printf '%s\n' "$here") <(printf '%s\n' "$applied") | grep . || true)
+  [ -z "$unknown" ] ||
+    die "supabase: the project has migrations database/ lacks: $(printf '%s' "$unknown" | tr '\n' ' ')"
+  pending=$(comm -23 <(printf '%s\n' "$here") <(printf '%s\n' "$applied") | grep . || true)
+  if [ -z "$pending" ]; then
+    note "supabase: migrations up to date ($(printf '%s\n' "$applied" | grep -c .) applied)"
+    return
+  fi
+  drift "supabase: migrations pending: $(printf '%s' "$pending" | tr '\n' ' ')" || return 0
+
+  [ -n "${SUPABASE_DB_PASSWORD:-}" ] || die "supabase: SUPABASE_DB_PASSWORD is not set"
+  # Session mode, which migrations need; the API reports the transaction port.
+  pooler=$(management GET "/projects/${SUPABASE_REF}/config/database/pooler" |
+    jq -er '[.[] | select(.database_type == "PRIMARY")] | first | "\(.db_user)@\(.db_host):5432"') ||
+    die "supabase: could not read the pooler"
+  PGPASSWORD="$SUPABASE_DB_PASSWORD" supabase db push --yes --workdir "$src" \
+    --db-url "postgresql://${pooler}/postgres"
+
+  applied=$(management GET "/projects/${SUPABASE_REF}/database/migrations" | jq -r '.[].version' | sort)
+  [ -z "$(comm -23 <(printf '%s\n' "$here") <(printf '%s\n' "$applied") | grep . || true)" ] ||
+    die "supabase: migrations still pending after db push"
+  note "supabase: migrations applied"
+}
+
+# Declared buckets are created or brought in line; undeclared ones are
+# reported and left alone.
+supabase_buckets() {
+  local have bucket id current changed
+  secret_key
+  have=$(storage GET /bucket) || die "supabase: could not list the buckets"
+  while read -r bucket; do
+    id=$(jq -r .name <<<"$bucket")
+    current=$(jq -c --arg id "$id" 'map(select(.id == $id)) | first // empty' <<<"$have")
+    if [ -z "$current" ]; then
+      drift "supabase: bucket ${id} is missing" || continue
+      storage POST /bucket "$(jq -c '{id: .name} + .' <<<"$bucket")" >/dev/null ||
+        die "supabase: could not create bucket ${id}"
+      note "supabase: bucket ${id} created"
+      continue
+    fi
+    changed=$(jq -c --argjson have "$current" 'del(.name) | with_entries(select(.value != $have[.key]))' <<<"$bucket")
+    if [ "$changed" = '{}' ]; then
+      note "supabase: bucket ${id} up to date"
+      continue
+    fi
+    drift "supabase: bucket ${id}: $(jq -r 'keys | join(", ")' <<<"$changed") differ" || continue
+    storage PUT "/bucket/${id}" "$(jq -c --argjson have "$current" \
+      '{public: $have.public} + del(.name)' <<<"$bucket")" >/dev/null ||
+      die "supabase: could not update bucket ${id}"
+    note "supabase: bucket ${id} set"
+  done < <(jq -c '.supabase.buckets[]' "$ENV_FILE")
+
+  jq -r --argjson declared "$(jq -c '[.supabase.buckets[].name]' "$ENV_FILE")" \
+    '.[].id | select(. as $id | $declared | index($id) | not)' <<<"$have" |
+    while read -r id; do
+      note "supabase: bucket ${id} is not declared; left alone"
+    done
+}
+
+do_supabase() {
   if [ "$DRY_RUN" -eq 1 ]; then
-    note "auth: would push $(jq 'length' "$MAIL_TEMPLATES/auth.json") rendered Auth email fields to ${ref}"
+    note "supabase: would converge $(require .supabase.name) (${SUPABASE_REF}):"
+    jq '{api: .supabase.api, storage: .supabase.storage, buckets: .supabase.buckets,
+         auth: {site_url: .auth.site_url, redirect_urls: (.auth.redirect_urls + [.origin + "/**"] | unique),
+                smtp: (.auth.smtp // null)}}' "$ENV_FILE"
+    return
+  fi
+
+  [ -n "${SUPABASE_ACCESS_TOKEN:-}" ] || die "supabase: SUPABASE_ACCESS_TOKEN is not set"
+  supabase_project
+  supabase_settings
+  supabase_migrations
+  supabase_buckets
+}
+
+do_auth() {
+  if [ "$DRY_RUN" -eq 1 ]; then
+    note "auth: would push $(jq 'length' "$MAIL_TEMPLATES/auth.json") rendered Auth email fields to ${SUPABASE_REF}"
     return
   fi
 
   [ -n "${SUPABASE_ACCESS_TOKEN:-}" ] || die "auth: SUPABASE_ACCESS_TOKEN is not set"
-  mail-templates push "$ref"
+  if [ "$CHECK" -eq 1 ]; then
+    if mail-templates diff "$SUPABASE_REF" >/dev/null; then
+      note "auth: email templates up to date"
+    else
+      drift "auth: email templates differ" || true
+    fi
+    return
+  fi
+  mail-templates push "$SUPABASE_REF"
 }
 
 # The workers image is built on Fly's builder from the committed trees of the
@@ -334,31 +558,8 @@ workers_context() {
   printf '%s' "$ctx"
 }
 
-# The project's secret API key; it goes from the Management API to Fly
-# without being printed or written down.
-supabase_secret_key() {
-  curl -fsS -H "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" \
-    "https://api.supabase.com/v1/projects/$(require .supabase.project_ref)/api-keys?reveal=true" |
-    jq -er 'map(select(.type == "secret")) + map(select(.name == "service_role"))
-      | first | .api_key'
-}
-
-ensure_bucket() {
-  local bucket=$1 key=$2 status
-  status=$(curl -sS -o "$WORK/bucket.out" -w '%{http_code}' -X POST \
-    -H "apikey: $key" -H "Authorization: Bearer $key" -H 'Content-Type: application/json' \
-    --data "$(jq -cn --arg b "$bucket" '{id: $b, name: $b, public: true}')" \
-    "${SUPABASE_URL}/storage/v1/bucket")
-  case $status in
-    200) note "workers: created the public bucket ${bucket}" ;;
-    400 | 409) grep -q 'already exists' "$WORK/bucket.out" ||
-      die "workers: bucket ${bucket}: HTTP ${status}" ;;
-    *) die "workers: bucket ${bucket}: HTTP ${status}" ;;
-  esac
-}
-
 do_workers() {
-  local app org region ctx config key
+  local app org region ctx config
   app=$(require .workers.fly.app)
   org=$(require .workers.fly.org)
   region=$(require .workers.fly.region)
@@ -404,11 +605,9 @@ do_workers() {
     note "workers: created the Fly app ${app}"
   fi
 
-  key=$(supabase_secret_key) || die "workers: could not read the project's secret API key"
-  ensure_bucket "$(require .workers.departer_bucket)" "$key"
-  printf 'SUPABASE_SECRET_KEY=%s\n' "$key" |
+  secret_key
+  printf 'SUPABASE_SECRET_KEY=%s\n' "$SUPABASE_SECRET_KEY" |
     flyctl secrets import --app "$app" --stage >/dev/null
-  key=""
 
   note "workers: deploying ${app} (built on Fly's builder)"
   (cd "$ctx" && flyctl deploy --config fly.json --app "$app" --remote-only \
@@ -493,8 +692,19 @@ smoke() {
 }
 
 for app in "${APPS[@]}"; do
-  "do_${app}"
+  case "$CHECK:$app" in
+    1:setup | 1:workers | 1:website | 1:tool | 1:admin | 1:router)
+      note "${app}: --check does not cover this step yet"
+      ;;
+    *) "do_${app}" ;;
+  esac
 done
+
+if [ "$CHECK" -eq 1 ]; then
+  [ "$DRIFT" -eq 0 ] || die "drift: ${ENV_NAME} differs from ${ENV_FILE}"
+  note "check: ${ENV_NAME} matches ${ENV_FILE}"
+  exit 0
+fi
 
 if [ "$DRY_RUN" -eq 0 ]; then
   smoke

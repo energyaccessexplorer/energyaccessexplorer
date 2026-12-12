@@ -1444,6 +1444,9 @@ $EXTRA_FIELDS"
             fromEnvironment = e: {
               TARGET_PROJECT = e.supabase.project_ref;
               TARGET_POOLER = e.supabase.pooler;
+              CONFIG_API_MAX_ROWS = e.supabase.api.max_rows;
+              CONFIG_API_SCHEMAS = e.supabase.api.schemas;
+              CONFIG_STORAGE_MAX_FILE_SIZE = e.supabase.storage.file_size_limit;
               CONFIG_SITE_URL = e.auth.site_url;
               CONFIG_REDIRECT_URLS = e.auth.redirect_urls ++ [ "${e.origin}/**" ];
             };
@@ -1640,6 +1643,8 @@ $EXTRA_FIELDS"
             pandoc
             mermaid-cli
             supabase-cli
+            flyctl
+            deploy.packages.wrangler
             run
             run-postgres
             run-postgrest

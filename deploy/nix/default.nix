@@ -24,6 +24,7 @@ let
     runtimeInputs = with pkgs; [
       wrangler
       flyctl
+      supabase-cli
       mail-templates-cli
       bmake
       go
@@ -51,8 +52,14 @@ let
     "cloudflare.name"
     "cloudflare.workers_subdomain"
     "origin"
+    "supabase.organization"
+    "supabase.name"
     "supabase.project_ref"
     "supabase.pooler"
+    "supabase.api.max_rows"
+    "supabase.api.schemas"
+    "supabase.storage.file_size_limit"
+    "supabase.buckets"
     "auth.site_url"
     "supabase.anon_key"
     "website.world"
@@ -104,6 +111,15 @@ in
       }
       jq -e '.cloudflare.routes | type == "array"' "$environment" > /dev/null || {
         echo "$(basename "$environment"): cloudflare.routes must be an array" >&2
+        exit 1
+      }
+
+      # Every Supabase bucket the apps write to is one the supabase step owns.
+      undeclared=$(jq -r '[.supabase.buckets[].name] as $declared
+        | [.workers.departer_bucket, .admin.upload_bucket, (.workers.paver_buckets[].bucket)]
+        | unique | map(select(. as $b | $declared | index($b) | not)) | join(", ")' "$environment")
+      [ -z "$undeclared" ] || {
+        echo "$(basename "$environment"): buckets not in supabase.buckets: $undeclared" >&2
         exit 1
       }
     done
