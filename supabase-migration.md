@@ -4,7 +4,8 @@
 
 The goal is to move the EAE stack onto Supabase: S3 → Supabase Storage,
 `paver`/`departer`/`offroad` → Supabase Edge Functions, and `admin`/`tool`/`website`
-(production, staging, and PR previews) → Supabase Storage-backed static hosting.
+served apart from the EC2 host. How the apps and workers are hosted and
+deployed now is in `deploy/README.md`.
 This document is the result of four parallel research passes over the current
 codebase (CI/CD setup, paver/departer/offroad internals, S3/infra topology, and
 auth integration) plus direct verification against current Supabase product
@@ -62,20 +63,16 @@ in scope now) can provide.
 ## Target architecture
 
 - **Supabase Cloud project**: Postgres (already schema-compatible — it's
-  vanilla PostgreSQL + PostgREST today), Auth, Storage, and a small Edge
-  Function used only as a static-site router (see below) — not for
-  geoprocessing.
+  vanilla PostgreSQL + PostgREST today), Auth and Storage. No Edge
+  Functions.
 - **EC2 host (`eae-paver`, unchanged)**: paver + departer + offroad keep
   running exactly where they do today. Only their *configuration* changes:
   S3 client config points at Supabase Storage's S3-compatible endpoint, and
   JWT verification points at Supabase's public key/JWKS instead of
   noop.nu's `ea-public.pem`.
 - **Static sites (website/tool/admin)**: same `bmake` build pipelines as
-  today, but the deploy step pushes build output to a Supabase Storage
-  bucket instead of rsync-over-SSH. A thin Edge Function acts as the "front
-  door" — this is the one legitimate edge-function use case here, since it's
-  short-lived, stateless, and exactly what they're built for (contrast with
-  the geoprocessing ask).
+  today, deployed by `nix run .#deploy` to Cloudflare Workers Static Assets
+  behind one router Worker (`deploy/README.md`).
 
 ## S3 → Supabase Storage
 
@@ -97,13 +94,10 @@ without a validation window. Recommended order: migrate the read-only asset
 CDN and admin uploads path first (lower stakes), prove it out, then migrate
 paver's read/write path last.
 
-**Storage serving gap**: object URLs are path-based
+**Storage does not host the apps**: object URLs are path-based
 (`/storage/v1/object/public/<bucket>/<path>`) with no default-document or
 SPA-fallback behavior, and Supabase's custom-domain add-on is billed hourly.
-Two options, worth a quick decision before implementation but not blocking:
-(a) pay for Supabase custom domains, or (b) put your own CDN (e.g.
-Cloudflare) in front of Storage + the router Edge Function. Recommend (b)
-for cost/control, but either works with the design below.
+Storage holds data only; Cloudflare serves the apps.
 
 ## Database & PostgREST: Supabase-compatibility assessment
 
@@ -207,41 +201,11 @@ Current state: `website`/`tool`/`admin` all deploy via `bmake build` +
 Supabase-targeting workflows below live in their own `supabase-*.yml`
 files, run in parallel with (not instead of) whatever already exists.
 
-### website & tool — implemented
-Added `supabase-pr-deploy.yml`, `supabase-staging-deploy.yml`,
-`supabase-deploy.yml` in both `website/.github/workflows/` and
-`tool/.github/workflows/`. Same `bmake` build steps as the legacy
-workflows, output synced to Storage instead of rsync'd over SSH:
-
-```yaml
-- name: Deploy to Supabase Storage
-  run: |
-    aws s3 sync dist/ "s3://${{ vars.SUPABASE_BUCKET }}/<env>/<project>/" \
-      --endpoint-url "https://${{ vars.SUPABASE_PROJECT_REF }}.supabase.co/storage/v1/s3" \
-      --delete
-  env:
-    AWS_ACCESS_KEY_ID:     ${{ secrets.SUPABASE_STORAGE_KEY_ID }}
-    AWS_SECRET_ACCESS_KEY: ${{ secrets.SUPABASE_STORAGE_SECRET }}
-```
-
-Environments (mirrors the "production, staging, or PR tests" ask):
-- **PR** → `preview/<branch>/<project>/` prefix, PR comment with the
-  preview URL (once the router Edge Function exists).
-- **`staging` branch push** → `staging/<project>/` prefix — new; no
-  persistent pre-prod environment exists today, only PR-previews and prod.
-- **`trunk`/`production` branch push** → `production/<project>/` prefix.
-
-The legacy `pr-deploy.yml`/`deploy.yml`/`production-deploy.yml` files are
-untouched — verified via `git status` after implementation.
-
-### admin — implemented
-Same three-file pattern (`supabase-pr-deploy.yml`/`-staging-`/`-deploy.yml`),
-all net-new since admin had no PR-preview or staging workflow at all before
-this. `default.mk`/`preview.mk`/`staging.mk`/`production.mk` generation
-mirrors the existing `duck-tape.mk` build convention; `AUTH_SERVER`/
-`AUTH_WORLD`/`BUCKET_ENDPOINT` swap-in happens as part of the later auth/S3
-cutover, not in these files yet. `PAVER_ENDPOINT`/`DEPARTER_ENDPOINT` stay
-pointed at the EC2 host unchanged.
+### website, tool & admin
+Built from their committed submodule trees and deployed by the root
+`nix run .#deploy` (`deploy/README.md`), with every endpoint, including
+`PAVER_ENDPOINT`/`DEPARTER_ENDPOINT`, taken from
+`environments/<environment>.json`. Their legacy workflows are untouched.
 
 ### paver & departer — implemented
 Paver has its own `production-deploy.yml`/`test-deploy.yml`. Departer had
@@ -267,26 +231,6 @@ migrations produce exactly `sql/` (`db schema check`, against a plain
 Postgres service container). On push to `trunk` it fails if the Supabase
 project was changed outside the migrations (`db schema drift`), then applies
 the pending ones (`db migration up`); `SUPABASE_DB_URL` is the only secret.
-
-### static-site router Edge Function — location not yet decided
-Drafted at root `supabase/functions/site-router/index.ts`:
-- Resolves environment (prod/staging/`pr-<branch>`) from subdomain or path.
-- Maps `/` → `<bucket>/<env>/<project>/index.html`, with SPA fallback
-  (unknown paths → `index.html`) for `tool`/`admin`.
-- Fetches the object from Storage and streams it back with the correct
-  content-type.
-
-**Open problem, found while wiring the database CI**: `website`, `tool`,
-`admin`, `paver`, `departer`, `offroad`, and `database` are each their own
-separate GitHub repo (this root checkout is a submodule superproject, not
-itself a CI target). A workflow living in any one of those repos can only
-see files inside that repo. The router doesn't belong to website, tool, or
-admin specifically — it fronts all three. Until this has a real repo home
-(a new small dedicated repo/submodule is the most likely answer, but that's
-a structural decision, not made here), it has no CI to deploy it and stays
-a reference implementation only. The `SUPABASE_SITE_ROUTER_URL` references
-in the website/tool/admin PR-preview workflows won't resolve to anything
-real until this is settled.
 
 ## Source of truth & schema diffing
 
@@ -334,8 +278,7 @@ up` against it, then reload data with `supabase-pull`.
 **Not done here**: per-PR database branching (Supabase Cloud's ephemeral
 DB-per-branch feature) — worth revisiting once the repo-ownership question
 above is settled, since branching pairs naturally with this migration-file
-model and would give PRs a real preview database, not just a preview
-static site.
+model and would give PRs a real preview database.
 
 ## Rollout order
 
@@ -348,9 +291,7 @@ static site.
    independent of the Supabase timeline, already overdue regardless.
 4. Migrate paver's S3 client to Supabase Storage once step 2's validation
    holds up.
-5. Deploy the router Edge Function; the `supabase-pr-deploy.yml`/
-   `-staging-`/`-deploy.yml` workflows for website/tool/admin are already
-   implemented and will start producing usable preview URLs once it exists.
+5. Deploy website/tool/admin to Cloudflare with `nix run .#deploy`.
 6. Auth migration, in order: (a) change `private.user_credentials()`'s
    claim key from `id` to `sub` (accept both during transition), (b) backfill
    `auth.users` via the Admin API using the existing `public.users.id` UUIDs,
@@ -364,9 +305,9 @@ static site.
 ## Verification
 
 - Each new CI workflow: open a test PR/push against the relevant submodule
-  and confirm the build succeeds and the deploy step lands in the correct
-  Storage prefix or EC2 path. For website/tool/admin, confirm the preview
-  URL renders correctly once the router Edge Function exists.
+  and confirm the build succeeds and the deploy step lands where intended.
+  For website/tool/admin, the deploy's own smoke checks verify the served
+  build.
 - `git status` in each submodule after any future edits to these files
   should show only the intended file(s) changed — the legacy workflows
   must stay untouched per decision #4 above.
@@ -379,21 +320,14 @@ static site.
 
 ## Implementation status
 
-Done: `website`, `tool`, `admin` each have `supabase-pr-deploy.yml`,
-`supabase-staging-deploy.yml`, `supabase-deploy.yml`; `departer` has
-`build.yml` + `deploy.yml` (paver already has its own deploy workflows);
-`offroad` has `build-sanity.yml`; `database` has `supabase-migrate.yml`,
-the declarative `sql/`, the baseline migration and the `db` tool. The
-static-site router Edge Function is drafted at root
-`supabase/functions/site-router/`, but has no repo to be deployed from yet
-(see "Open problem" above) — it isn't wired to any CI. All additions
-verified additive — no existing tracked file was modified.
+Done: website, tool and admin deploy through the root `nix run .#deploy`;
+`departer` has `build.yml` + `deploy.yml` (paver already has its own deploy
+workflows); `offroad` has `build-sanity.yml`; `database` has
+`supabase-migrate.yml`, the declarative `sql/`, the baseline migration and
+the `db` tool.
 
-Not yet done: the actual Supabase project/secrets/vars referenced by these
-workflows (`SUPABASE_PROJECT_REF`, `SUPABASE_BUCKET`,
-`SUPABASE_STORAGE_KEY_ID`/`_SECRET`, `SUPABASE_ACCESS_TOKEN`,
-`SUPABASE_DB_PASSWORD`, `SUPABASE_SITE_ROUTER_URL`,
-`PAVER_SERVER_HOST`/`_USER`, `DEPARTER_WORKSPACE`) don't exist yet and need
-to be created in each repo's GitHub Environment settings before these
-workflows can run successfully; the `private.user_credentials()` code
-change and `auth.users` backfill.
+Not yet done: the secrets and vars these workflows reference
+(`SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`,
+`PAVER_SERVER_HOST`/`_USER`, `DEPARTER_WORKSPACE`) still need creating in
+each repo's GitHub Environment settings; the `private.user_credentials()`
+code change and `auth.users` backfill.
