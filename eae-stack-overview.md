@@ -1,8 +1,8 @@
 # EAE Stack: What Moves Where
 
 A plain-language look at the planned infrastructure for Energy Access
-Explorer (EAE). For the engineering-level version of this plan, see
-`supabase-migration.md`.
+Explorer (EAE). For how each environment is deployed, see
+`deploy/README.md`.
 
 ## Summary
 
