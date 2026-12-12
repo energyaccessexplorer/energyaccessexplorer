@@ -1,4 +1,4 @@
-{ pkgs, web-assets, mail-templates, mail-templates-cli }:
+{ pkgs, web-assets, mail-templates, mail-templates-cli, supabase-project }:
 
 let
   # wrangler and its dependencies (workerd, esbuild, ...) come from the pinned
@@ -25,6 +25,7 @@ let
       wrangler
       flyctl
       supabase-cli
+      supabase-project
       mail-templates-cli
       bmake
       go
@@ -44,6 +45,7 @@ let
     text = ''
       WEB_ASSETS=${web-assets}
       MAIL_TEMPLATES=${mail-templates}
+      API_DOCS_JQ=${../api-docs.jq}
     '' + builtins.readFile ../deploy.sh;
   };
 
@@ -54,14 +56,12 @@ let
     "origin"
     "supabase.organization"
     "supabase.name"
-    "supabase.project_ref"
-    "supabase.pooler"
+    "supabase.region"
     "supabase.api.max_rows"
     "supabase.api.schemas"
     "supabase.storage.file_size_limit"
     "supabase.buckets"
     "auth.site_url"
-    "supabase.anon_key"
     "website.world"
     "tool.env"
     "tool.deployment"
@@ -111,6 +111,29 @@ in
       }
       jq -e '.cloudflare.routes | type == "array"' "$environment" > /dev/null || {
         echo "$(basename "$environment"): cloudflare.routes must be an array" >&2
+        exit 1
+      }
+
+      # The project is looked up at run time; its URL is the only placeholder.
+      pinned=$(jq -r '[.. | strings | select(test("[a-z]{20}\\.supabase\\.co") or (test("\\{[a-z_]+\\}") and (test("\\{supabase_url\\}") | not)))] | join(", ")' "$environment")
+      [ -z "$pinned" ] || {
+        echo "$(basename "$environment"): pinned project URL or unknown placeholder: $pinned" >&2
+        exit 1
+      }
+
+      # External buckets are declared without credentials, which come from
+      # PAVER_BUCKET_<NAME>_KEY/_SECRET; paver bucket names are unique.
+      bad=$(jq -r '(.workers.external_buckets // [])[]
+        | select((has("key") or has("secret") or has("service_key"))
+          or ([.name, .provider, .bucket, .region, .directory] | any(. == null or . == "")))
+        | .name // "(unnamed)"' "$environment")
+      [ -z "$bad" ] || {
+        echo "$(basename "$environment"): external bucket needs name, provider, bucket, region, directory and no credentials: $bad" >&2
+        exit 1
+      }
+      jq -e '[.workers.paver_buckets[].name, (.workers.external_buckets // [])[].name]
+        | length == (unique | length)' "$environment" > /dev/null || {
+        echo "$(basename "$environment"): paver bucket names repeat" >&2
         exit 1
       }
 

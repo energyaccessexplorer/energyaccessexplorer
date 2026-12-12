@@ -49,7 +49,7 @@ jobs:
             exit 0
           fi
           set +e
-          nix run .#auth-emails -- staging diff
+          nix run .#deploy -- --check staging supabase auth
           status=$?
           set -e
           # diff(1) uses 1 for differences, which are expected before a merge.

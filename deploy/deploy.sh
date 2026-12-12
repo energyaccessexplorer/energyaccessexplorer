@@ -11,15 +11,22 @@ SUPABASE_API="https://api.supabase.com/v1"
 usage() {
   cat >&2 <<'EOF'
 usage: eae-deploy [--dry-run | --check] <environment> <app>...
+       eae-deploy [--dry-run] down <environment> --yes=<environment>
 
   apps: setup supabase auth workers website tool admin router — always run
         in that order, or `all`.
+  down: delete the environment's Cloudflare Workers and their routes, Fly
+        app and Supabase project. External buckets and the account's
+        workers.dev subdomain are left alone; missing resources are fine.
 
   --dry-run  build and stage everything, print the generated wrangler configs
              and run `wrangler deploy --dry-run`; no token, no upload, no
              setup, no smoke checks.
   --check    read only: report what differs from the environment file and
-             exit non-zero if anything does (supabase only so far).
+             this tree; exit 3 when anything does. Starts nothing.
+
+  SUPABASE_ACCESS_TOKEN looks the Supabase project up by name; a dry run
+  without it builds against a placeholder project.
 EOF
   exit 2
 }
@@ -35,53 +42,71 @@ note() {
 
 DRY_RUN=0
 CHECK=0
+DOWN=0
 DRIFT=0
+YES=""
+case "${1:-}:${2:-}" in
+  down:*) DOWN=1; shift ;;
+  --dry-run:down) DRY_RUN=1; DOWN=1; shift 2 ;;
+esac
 ARGV=()
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
     --check) CHECK=1 ;;
+    --yes=*) YES=${arg#--yes=} ;;
     -h | --help) usage ;;
     -*) usage ;;
     *) ARGV+=("$arg") ;;
   esac
 done
 
-[ "${#ARGV[@]}" -ge 2 ] || usage
 [ "$((DRY_RUN + CHECK))" -le 1 ] || usage
-
-ENV_NAME="${ARGV[0]}"
-REQUESTED=("${ARGV[@]:1}")
-
-for want in "${REQUESTED[@]}"; do
-  case "$want" in
-    all | setup | supabase | auth | workers | website | tool | admin | router) ;;
-    *) die "unknown app '$want' (setup, supabase, auth, workers, website, tool, admin, router or all)" ;;
-  esac
-done
-
+ENV_NAME="${ARGV[0]:-}"
 APPS=()
-for app in setup supabase auth workers website tool admin router; do
+if [ "$DOWN" -eq 1 ]; then
+  [ "${#ARGV[@]}" -eq 1 ] && [ "$CHECK" -eq 0 ] || usage
+  [ -n "$ENV_NAME" ] || usage
+  [ "$ENV_NAME" = staging ] || die "down is only available for staging"
+  [ "$DRY_RUN" -eq 1 ] || [ "$YES" = "$ENV_NAME" ] ||
+    die "down ${ENV_NAME} needs --yes=${ENV_NAME}"
+else
+  [ -z "$YES" ] || usage
+  [ "${#ARGV[@]}" -ge 2 ] || usage
+  REQUESTED=("${ARGV[@]:1}")
   for want in "${REQUESTED[@]}"; do
     case "$want" in
-      all | "$app")
-        APPS+=("$app")
-        break
-        ;;
+      all | setup | supabase | auth | workers | website | tool | admin | router) ;;
+      *) die "unknown app '$want' (setup, supabase, auth, workers, website, tool, admin, router or all)" ;;
     esac
   done
-done
+  for app in setup supabase auth workers website tool admin router; do
+    for want in "${REQUESTED[@]}"; do
+      case "$want" in
+        all | "$app")
+          APPS+=("$app")
+          break
+          ;;
+      esac
+    done
+  done
+fi
 
-ENV_FILE="$PWD/environments/${ENV_NAME}.json"
-[ -f "$ENV_FILE" ] || die "no ${ENV_FILE} — run eae-deploy from the repository root"
+ENV_SOURCE="$PWD/environments/${ENV_NAME}.json"
+[ -f "$ENV_SOURCE" ] || die "no ${ENV_SOURCE} — run eae-deploy from the repository root"
+# The environment file with {supabase_url} expanded, once project has run.
+ENV_FILE=$ENV_SOURCE
 
 # jq -e fails on a missing key; null and "" are refused too.
 require() {
   local value
-  value=$(jq -er "$1" "$ENV_FILE") || die "${ENV_FILE}: missing $1"
+  value=$(jq -er "$1" "$ENV_FILE") || die "${ENV_SOURCE}: missing $1"
   if [ -z "$value" ]; then
-    die "${ENV_FILE}: empty $1"
+    die "${ENV_SOURCE}: empty $1"
   fi
+  case $value in
+    *"{supabase_url}"*) die "$1 read before the Supabase project was looked up" ;;
+  esac
   printf '%s' "$value"
 }
 
@@ -99,10 +124,12 @@ fi
 CF_ACCOUNT=$(require .cloudflare.account_id)
 CF_NAME=$(require .cloudflare.name)
 ORIGIN=$(require .origin)
-SUPABASE_REF=$(require .supabase.project_ref)
-SUPABASE_URL="https://${SUPABASE_REF}.supabase.co"
-SUPABASE_ANON_KEY=$(require .supabase.anon_key)
+SUPABASE_REF=""
+SUPABASE_URL=""
+SUPABASE_ANON_KEY=""
+SUPABASE_POOLER=""
 SUPABASE_SECRET_KEY=""
+PROJECT_MISSING=0
 
 export CLOUDFLARE_ACCOUNT_ID="$CF_ACCOUNT"
 export WRANGLER_SEND_METRICS=false
@@ -151,6 +178,33 @@ assets_config() {
     >"$WORK/${app}.wrangler.json"
 }
 
+# A hash of what a deploy is built from: its source and the part of the
+# environment it reads. Every deploy carries it, so --check can tell a stale
+# deploy without rebuilding or waking anything.
+inputs_tag() {
+  local app=$1 source settings
+  case $app in
+    router) source=$(git hash-object deploy/router/index.js) ;;
+    workers)
+      source="$(git rev-parse HEAD:workers HEAD:flake.lock)
+$(git -C paver rev-parse HEAD) $(git -C departer rev-parse HEAD) $(git -C offroad rev-parse HEAD)"
+      ;;
+    tool) source="$(git -C tool rev-parse HEAD) ${WEB_ASSETS}" ;;
+    *) source=$(git -C "$app" rev-parse HEAD) ;;
+  esac
+  case $app in
+    website) settings='{website, origin}' ;;
+    tool) settings='{tool}' ;;
+    admin) settings='{admin, origin}' ;;
+    router) settings='{cloudflare, origin}' ;;
+    workers) settings='{workers}' ;;
+  esac
+  {
+    printf '%s\n' "$app" "$source" "$SUPABASE_URL" "$SUPABASE_ANON_KEY" "$COMPAT_DATE"
+    jq -S -c "$settings" "$ENV_FILE"
+  } | sha256sum | cut -c1-16
+}
+
 deploy() {
   local app=$1
   local config="$WORK/${app}.wrangler.json"
@@ -160,8 +214,87 @@ deploy() {
     wrangler deploy --config "$config" --dry-run
   else
     note "deploying ${app} (${WORK}/${app}.wrangler.json)"
-    wrangler deploy --config "$config"
+    wrangler deploy --config "$config" --tag "$(inputs_tag "$app")"
   fi
+}
+
+# Cloudflare API reads; only `result` is printed, errors print their codes.
+cloudflare() {
+  local path=$1 body
+  body=$(curl -sS -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" "${API}${path}") || return 1
+  if [ "$(jq -r .success <<<"$body")" != true ]; then
+    jq -r --arg p "$path" '"eae-deploy: GET \($p): " + (.errors // [] | map("\(.code) \(.message)") | join("; "))' \
+      <<<"$body" >&2
+    return 1
+  fi
+  jq -c .result <<<"$body"
+}
+
+cloudflare_mutation() {
+  local method=$1 path=$2 body
+  body=$(curl -sS -X "$method" -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+    "${API}${path}") || return 1
+  # Script deletion answers 204 with no body.
+  [ -n "$body" ] || return 0
+  if [ "$(jq -r .success <<<"$body")" != true ]; then
+    jq -r --arg m "$method" --arg p "$path" \
+      '"eae-deploy: \($m) \($p): " + (.errors // [] | map("\(.code) \(.message)") | join("; "))' \
+      <<<"$body" >&2
+    return 1
+  fi
+  jq -c .result <<<"$body"
+}
+
+# The inputs tag of the Worker's live version; empty when the Worker is
+# missing.
+worker_tag() {
+  local name=$1 scripts version
+  scripts=$(cloudflare "/accounts/${CF_ACCOUNT}/workers/scripts") || die "could not list Workers"
+  jq -e --arg n "$name" 'any(.[]; .id == $n)' <<<"$scripts" >/dev/null || return 0
+  version=$(cloudflare "/accounts/${CF_ACCOUNT}/workers/scripts/${name}/deployments" |
+    jq -r '.deployments | max_by(.created_on) | .versions | max_by(.percentage) | .version_id') ||
+    die "could not read the deployments of ${name}"
+  cloudflare "/accounts/${CF_ACCOUNT}/workers/scripts/${name}/versions/${version}" |
+    jq -r '(.annotations // .metadata.annotations // {})["workers/tag"] // "untagged"'
+}
+
+check_worker() {
+  local app=$1 name want have
+  name=$CF_NAME
+  [ "$app" = router ] || name="${CF_NAME}-${app}"
+  want=$(inputs_tag "$app")
+  have=$(worker_tag "$name")
+  case $have in
+    "$want") note "${app}: ${name} is up to date (${want})" ;;
+    "") drift "${app}: Worker ${name} is missing" || true ;;
+    *) drift "${app}: ${name} runs ${have}, this tree builds ${want}" || true ;;
+  esac
+}
+
+check_cloudflare() {
+  local app=$1 want enabled
+  [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || die "${app}: CLOUDFLARE_API_TOKEN is not set"
+  project || return 0
+  check_worker "$app"
+  [ "$app" = router ] || return 0
+
+  want=$(jq -r .cloudflare.workers_dev "$ENV_FILE")
+  enabled=$(cloudflare "/accounts/${CF_ACCOUNT}/workers/scripts/${CF_NAME}/subdomain" 2>/dev/null |
+    jq -r '.enabled' || echo missing)
+  [ "$enabled" = "$want" ] || drift "router: workers.dev is ${enabled}, not ${want}" || true
+
+  # Custom domains are the routes the router owns outright; a hostname
+  # attached to another Worker is drift too.
+  local domains missing extra
+  domains=$(cloudflare "/accounts/${CF_ACCOUNT}/workers/domains") || die "router: could not list custom domains"
+  want=$(jq -c '[.cloudflare.routes[] | select(.custom_domain == true) | .pattern] | sort' "$ENV_FILE")
+  missing=$(jq -r --arg n "$CF_NAME" --argjson want "$want" \
+    '$want - [.[] | select(.service == $n) | .hostname] | join(", ")' <<<"$domains")
+  extra=$(jq -r --arg n "$CF_NAME" --argjson want "$want" \
+    '[.[] | select(.service == $n) | .hostname] - $want | join(", ")' <<<"$domains")
+  [ -z "$missing" ] || drift "router: custom domains not attached: ${missing}" || true
+  [ -z "$extra" ] || drift "router: custom domains not declared: ${extra}" || true
+  [ -n "$missing$extra" ] || note "router: custom domains match ($(jq -r 'length' <<<"$want"))"
 }
 
 requested() {
@@ -193,6 +326,17 @@ do_setup() {
   want=$(require .cloudflare.workers_subdomain)
   if [ "$DRY_RUN" -eq 1 ]; then
     note "setup: would ensure the workers.dev subdomain is '${want}'"
+    return
+  fi
+  if [ "$CHECK" -eq 1 ]; then
+    [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || die "setup: CLOUDFLARE_API_TOKEN is not set"
+    current=$(cloudflare "/accounts/${CF_ACCOUNT}/workers/subdomain" 2>/dev/null |
+      jq -r '.subdomain // empty' || true)
+    if [ "$current" = "$want" ]; then
+      note "setup: workers.dev subdomain is '${want}'"
+    else
+      drift "setup: workers.dev subdomain is '${current:-unclaimed}', not '${want}'" || true
+    fi
     return
   fi
 
@@ -228,7 +372,7 @@ do_setup() {
     return
   fi
   if [ -n "$current" ]; then
-    die "setup: the account's workers.dev subdomain is '${current}', not '${want}' — set cloudflare.workers_subdomain in ${ENV_FILE} to match"
+    die "setup: the account's workers.dev subdomain is '${current}', not '${want}' — set cloudflare.workers_subdomain in ${ENV_SOURCE} to match"
   fi
 
   call -X PUT -H 'Content-Type: application/json' \
@@ -240,6 +384,7 @@ do_setup() {
 
 do_website() {
   local src="$WORK/src/website"
+  project
   extract website
   printf '# SUPABASE_URL, SUPABASE_ANON_KEY and WEBSITE_WORLD come from the environment.\n' \
     >"$src/.env"
@@ -260,6 +405,7 @@ do_website() {
 
 do_tool() {
   local src="$WORK/src/tool" env_name
+  project
   env_name=$(require .tool.env)
   extract tool
   printf '{{define "base"}}{{end}}' >"$src/views/base.tmpl"
@@ -285,6 +431,7 @@ do_tool() {
 
 do_admin() {
   local src="$WORK/src/admin"
+  project
   extract admin
   {
     printf 'DT_BASE = "/admin"\n'
@@ -293,6 +440,7 @@ do_admin() {
     printf 'SUPABASE_URL = "%s"\n' "$SUPABASE_URL"
     printf 'SUPABASE_ANON_KEY = "%s"\n' "$SUPABASE_ANON_KEY"
     printf 'UPLOAD_BUCKET = "%s"\n' "$(require .admin.upload_bucket)"
+    printf 'UPLOAD_BUCKETS = %s\n' "$(jq -c '[.workers.paver_buckets[] | {(.name): .bucket}] | add // {}' "$ENV_FILE")"
     printf 'UPLOAD_PREFIX = "%s"\n' "$(require .admin.upload_prefix)"
     printf 'DT_UPLOAD = "%s"\n' "$(require .admin.upload)"
     printf 'DT_PRODUCTION = "%s/tool"\n' "$ORIGIN"
@@ -370,26 +518,59 @@ drift() {
   note "$*"
 }
 
-supabase_project() {
-  local org name ref status tries=0
-  org=$(require .supabase.organization)
+# Looks the project up by name, once; `project ensure` creates it when
+# missing. Every step that builds against the project calls this first. A dry
+# run without a token, or of a project not created yet, builds against a
+# placeholder; under --check a missing project is drift and returns 1.
+project() {
+  local mode=${1:-show} name info status=0
+  [ -z "$SUPABASE_REF" ] || return 0
+  [ "$PROJECT_MISSING" -eq 0 ] || return 1
   name=$(require .supabase.name)
-  ref=$(management GET "/organizations/${org}/projects?search=${name}" |
-    jq -r --arg n "$name" '[.projects[] | select(.name == $n)]
-      | if length > 1 then error("several projects named \($n)") else (first.ref // "") end') ||
-    die "supabase: could not list the projects of ${org}"
-  [ -n "$ref" ] || die "supabase: ${org} has no project named ${name}"
-  [ "$ref" = "$SUPABASE_REF" ] ||
-    die "supabase: project ${name} is ${ref}, but ${ENV_FILE} pins ${SUPABASE_REF}"
+  if [ -n "${SUPABASE_ACCESS_TOKEN:-}" ]; then
+    info=$(supabase-project "$mode" "$ENV_SOURCE") || status=$?
+  elif [ "$DRY_RUN" -eq 1 ]; then
+    status=3
+  else
+    die "SUPABASE_ACCESS_TOKEN is not set"
+  fi
 
-  until status=$(management GET "/projects/${ref}" | jq -r .status) &&
-    [ "$status" = ACTIVE_HEALTHY ]; do
-    tries=$((tries + 1))
-    [ "$tries" -lt 60 ] || die "supabase: ${name} is ${status:-unreachable}, not ACTIVE_HEALTHY"
-    [ "$tries" -gt 1 ] || note "supabase: waiting for ${name} (${status:-unreachable})"
-    sleep 10
-  done
-  note "supabase: ${name} is ${ref}, healthy"
+  case "$status:$DRY_RUN:$CHECK" in
+    0:*) ;;
+    3:1:*)
+      note "supabase: ${name} not looked up; building against https://dry-run.supabase.co"
+      info='{"ref": "dry-run", "url": "https://dry-run.supabase.co", "anon_key": "dry-run"}'
+      ;;
+    3:0:1)
+      PROJECT_MISSING=1
+      drift "supabase: project ${name} is missing" || true
+      return 1
+      ;;
+    3:*) die "supabase: there is no project ${name} yet; the supabase step creates it" ;;
+    *) die "supabase: could not look up the project ${name}" ;;
+  esac
+
+  SUPABASE_REF=$(jq -r .ref <<<"$info")
+  SUPABASE_URL=$(jq -r .url <<<"$info")
+  SUPABASE_ANON_KEY=$(jq -r '.anon_key // empty' <<<"$info")
+  SUPABASE_POOLER=$(jq -r '.pooler // empty' <<<"$info")
+  [ -n "$SUPABASE_ANON_KEY" ] || die "supabase: ${name} has no anon or publishable key yet"
+  if [ "$SUPABASE_REF" != dry-run ]; then
+    note "supabase: ${name} is ${SUPABASE_REF} ($(jq -r '"\(.status), \(.region)"' <<<"$info"))"
+    if [ "$(jq -r .region <<<"$info")" != "$(require .supabase.region)" ]; then
+      if [ "$CHECK" -eq 1 ]; then
+        drift "supabase: ${name} is in $(jq -r .region <<<"$info"), not $(require .supabase.region); a project cannot move" ||
+          true
+      else
+        die "supabase: ${name} is in $(jq -r .region <<<"$info"), not $(require .supabase.region); a project cannot move"
+      fi
+    fi
+  fi
+
+  ENV_FILE="$WORK/environment.json"
+  jq --arg url "$SUPABASE_URL" \
+    'walk(if type == "string" then gsub("\\{supabase_url\\}"; $url) else . end)' \
+    "$ENV_SOURCE" >"$ENV_FILE"
 }
 
 # Sends the fields of $3 that differ from what $2 reports back to $2.
@@ -436,10 +617,26 @@ supabase_settings() {
     + (.auth.smtp // {} | with_entries(.key = "smtp_" + .key))' "$ENV_FILE")"
 }
 
+# Migrations and seeds of the committed database tree, through the pooler in
+# session mode (5432), which migrations need. The CLI records each seed's hash
+# and runs a seed again only when its content changes.
+db_push() {
+  PGPASSWORD="$SUPABASE_DB_PASSWORD" supabase db push --yes --include-seed \
+    --workdir "$WORK/src/database" \
+    --db-url "postgresql://postgres.${SUPABASE_REF}@${SUPABASE_POOLER}:5432/postgres" "$@" 2>&1
+}
+
+pending_seeds() {
+  db_push --dry-run | awk '/^Would seed/ { on = 1; next } on && sub(/^ *• /, "") { print; next } { on = 0 }'
+}
+
 # Pending migrations are those of the committed database tree the project's
-# history lacks; only applying them needs the database password.
+# history lacks; pending seeds those the CLI has no record of in their current
+# content.
 supabase_migrations() {
-  local src="$WORK/src/database" here applied unknown pending pooler
+  local src="$WORK/src/database" here applied unknown pending seeds
+  [ -n "${SUPABASE_DB_PASSWORD:-}" ] || die "supabase: SUPABASE_DB_PASSWORD is not set"
+  [ -n "$SUPABASE_POOLER" ] || die "supabase: ${SUPABASE_REF} reports no pooler"
   extract database
   here=$(find "$src/supabase/migrations" -maxdepth 1 -name '*.sql' -exec basename {} \; |
     sed -n 's/^\([0-9][0-9]*\)_.*\.sql$/\1/p' | sort)
@@ -449,24 +646,50 @@ supabase_migrations() {
   [ -z "$unknown" ] ||
     die "supabase: the project has migrations database/ lacks: $(printf '%s' "$unknown" | tr '\n' ' ')"
   pending=$(comm -23 <(printf '%s\n' "$here") <(printf '%s\n' "$applied") | grep . || true)
-  if [ -z "$pending" ]; then
-    note "supabase: migrations up to date ($(printf '%s\n' "$applied" | grep -c .) applied)"
+  seeds=$(pending_seeds) || die "supabase: could not compare the seeds"
+  if [ -z "$pending$seeds" ]; then
+    note "supabase: migrations and seeds up to date ($(printf '%s\n' "$applied" | grep -c .) migrations applied)"
     return
   fi
-  drift "supabase: migrations pending: $(printf '%s' "$pending" | tr '\n' ' ')" || return 0
+  [ -z "$pending" ] || drift "supabase: migrations pending: $(printf '%s' "$pending" | tr '\n' ' ')" || true
+  [ -z "$seeds" ] || drift "supabase: seeds pending: $(printf '%s' "$seeds" | tr '\n' ' ')" || true
+  [ "$CHECK" -eq 0 ] || return 0
 
-  [ -n "${SUPABASE_DB_PASSWORD:-}" ] || die "supabase: SUPABASE_DB_PASSWORD is not set"
-  # Session mode, which migrations need; the API reports the transaction port.
-  pooler=$(management GET "/projects/${SUPABASE_REF}/config/database/pooler" |
-    jq -er '[.[] | select(.database_type == "PRIMARY")] | first | "\(.db_user)@\(.db_host):5432"') ||
-    die "supabase: could not read the pooler"
-  PGPASSWORD="$SUPABASE_DB_PASSWORD" supabase db push --yes --workdir "$src" \
-    --db-url "postgresql://${pooler}/postgres"
-
+  db_push >&2 || die "supabase: db push failed"
   applied=$(management GET "/projects/${SUPABASE_REF}/database/migrations" | jq -r '.[].version' | sort)
   [ -z "$(comm -23 <(printf '%s\n' "$here") <(printf '%s\n' "$applied") | grep . || true)" ] ||
     die "supabase: migrations still pending after db push"
-  note "supabase: migrations applied"
+  [ -z "$(pending_seeds)" ] || die "supabase: seeds still pending after db push"
+  note "supabase: migrations and seeds applied"
+}
+
+# The REST API's OpenAPI description, public for hosted readers; Supabase
+# serves it to secret keys only.
+supabase_api_docs() {
+  local object="docs/rest-api.json" status
+  secret_key
+  status=$(curl -sS -o "$WORK/openapi.json" -w '%{http_code}' -H "apikey: ${SUPABASE_SECRET_KEY}" \
+    -H "Authorization: Bearer ${SUPABASE_SECRET_KEY}" "${SUPABASE_URL}/rest/v1/") ||
+    die "supabase: could not read the REST API's description"
+  [ "$status" = 200 ] || die "supabase: the REST API's description: HTTP ${status}"
+  jq --arg host "${SUPABASE_URL#*://}" --arg scheme "${SUPABASE_URL%%://*}" \
+    -f "$API_DOCS_JQ" "$WORK/openapi.json" >"$WORK/rest-api.json"
+
+  status=$(curl -sS -o "$WORK/rest-api.live" -w '%{http_code}' -H "apikey: ${SUPABASE_SECRET_KEY}" \
+    -H "Authorization: Bearer ${SUPABASE_SECRET_KEY}" \
+    "${SUPABASE_URL}/storage/v1/object/authenticated/${object}") || status=000
+  if [ "$status" = 200 ] && cmp -s "$WORK/rest-api.live" "$WORK/rest-api.json"; then
+    note "supabase: API docs up to date"
+    return
+  fi
+  drift "supabase: API docs at ${object} differ" || return 0
+
+  status=$(curl -sS -o "$WORK/rest-api.out" -w '%{http_code}' -X POST \
+    -H "apikey: ${SUPABASE_SECRET_KEY}" -H "Authorization: Bearer ${SUPABASE_SECRET_KEY}" \
+    -H 'Content-Type: application/json' -H 'x-upsert: true' -H 'Cache-Control: max-age=60' \
+    --data-binary "@$WORK/rest-api.json" "${SUPABASE_URL}/storage/v1/object/${object}") || status=000
+  [ "$status" = 200 ] || die "supabase: could not publish ${object}: HTTP ${status}"
+  note "supabase: API docs published at ${SUPABASE_URL}/storage/v1/object/public/${object}"
 }
 
 # Declared buckets are created or brought in line; undeclared ones are
@@ -506,27 +729,33 @@ supabase_buckets() {
 
 do_supabase() {
   if [ "$DRY_RUN" -eq 1 ]; then
-    note "supabase: would converge $(require .supabase.name) (${SUPABASE_REF}):"
+    project
+    note "supabase: would converge $(require .supabase.name) (${SUPABASE_REF}) in $(require .supabase.region):"
     jq '{api: .supabase.api, storage: .supabase.storage, buckets: .supabase.buckets,
          auth: {site_url: .auth.site_url, redirect_urls: (.auth.redirect_urls + [.origin + "/**"] | unique),
                 smtp: (.auth.smtp // null)}}' "$ENV_FILE"
+    note "supabase: would apply pending migrations and seeds, and publish docs/rest-api.json"
     return
   fi
 
-  [ -n "${SUPABASE_ACCESS_TOKEN:-}" ] || die "supabase: SUPABASE_ACCESS_TOKEN is not set"
-  supabase_project
+  if [ "$CHECK" -eq 1 ]; then
+    project || return 0
+  else
+    project ensure
+  fi
   supabase_settings
   supabase_migrations
   supabase_buckets
+  supabase_api_docs
 }
 
 do_auth() {
+  project || return 0
   if [ "$DRY_RUN" -eq 1 ]; then
     note "auth: would push $(jq 'length' "$MAIL_TEMPLATES/auth.json") rendered Auth email fields to ${SUPABASE_REF}"
     return
   fi
 
-  [ -n "${SUPABASE_ACCESS_TOKEN:-}" ] || die "auth: SUPABASE_ACCESS_TOKEN is not set"
   if [ "$CHECK" -eq 1 ]; then
     if mail-templates diff "$SUPABASE_REF" >/dev/null; then
       note "auth: email templates up to date"
@@ -558,8 +787,109 @@ workers_context() {
   printf '%s' "$ctx"
 }
 
+# The credentials of external bucket $1 come from PAVER_BUCKET_<NAME>_KEY
+# and PAVER_BUCKET_<NAME>_SECRET.
+bucket_credentials() {
+  local var
+  var="PAVER_BUCKET_$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]' | tr -c '[:alnum:]' '_')"
+  printf '%s %s_KEY %s_SECRET' "$var" "$var" "$var"
+}
+
+# Signs a one-key listing of the bucket's directory. Keys that sign but may
+# not list are accepted with a warning: paver only ever presigns PUTs.
+verify_external_bucket() {
+  local bucket=$1 key=$2 secret=$3 name host region directory status code
+  name=$(jq -r .name <<<"$bucket")
+  region=$(jq -r .region <<<"$bucket")
+  directory=$(jq -r '.directory // ""' <<<"$bucket")
+  host="$(jq -r .bucket <<<"$bucket").s3.${region}.$(jq -r .provider <<<"$bucket" | sed 's/^s3\.//')"
+  status=$(curl -sS -o "$WORK/bucket-check.out" -w '%{http_code}' \
+    --aws-sigv4 "aws:amz:${region}:s3" --user "${key}:${secret}" \
+    -H 'x-amz-content-sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' \
+    "https://${host}/?list-type=2&max-keys=1&prefix=${directory%/}/") ||
+    die "workers: bucket ${name}: request failed"
+  code=$(sed -n 's:.*<Code>\(.*\)</Code>.*:\1:p' "$WORK/bucket-check.out" | head -1)
+  case "$status:$code" in
+    200:*) note "workers: bucket ${name} (${host}) reachable" ;;
+    403:AccessDenied)
+      printf 'eae-deploy: warning: bucket %s: the keys sign but may not list %s; writes are unverified\n' \
+        "$name" "$host" >&2
+      ;;
+    *) die "workers: bucket ${name} (${host}): HTTP ${status} ${code}" ;;
+  esac
+}
+
+# workers.external_buckets with their credentials, as paver's buckets file
+# takes them. Under a dry run the credentials are left out.
+external_buckets() {
+  local bucket name var key_var secret_var all="[]"
+  while read -r bucket; do
+    name=$(jq -r .name <<<"$bucket")
+    read -r var key_var secret_var <<<"$(bucket_credentials "$name")"
+    if [ "$DRY_RUN" -eq 1 ]; then
+      all=$(jq -c --argjson b "$bucket" '. + [$b | del(.geography)]' <<<"$all")
+      continue
+    fi
+    [ -n "${!key_var:-}" ] && [ -n "${!secret_var:-}" ] ||
+      die "workers: bucket ${name} needs ${key_var} and ${secret_var}"
+    verify_external_bucket "$bucket" "${!key_var}" "${!secret_var}"
+    all=$(jq -c --argjson b "$bucket" --arg k "${!key_var}" --arg s "${!secret_var}" \
+      '. + [$b | del(.geography) + {key: $k, secret: $s}]' <<<"$all")
+  done < <(jq -c '.workers.external_buckets // [] | .[]' "$ENV_FILE")
+  printf '%s' "$all"
+}
+
+# Machine state from the Fly API; the Machine is not started.
+check_workers() {
+  local app org region size memory want machines differences difference bucket name var key_var secret_var
+  [ -n "${FLY_API_TOKEN:-}" ] || die "workers: FLY_API_TOKEN is not set"
+  project || return 0
+  app=$(require .workers.fly.app)
+  org=$(require .workers.fly.org)
+  region=$(require .workers.fly.region)
+  size=$(require .workers.fly.vm_size)
+  memory=$(require .workers.fly.memory)
+  want=$(inputs_tag workers)
+
+  if ! flyctl apps list --org "$org" --json | jq -e --arg a "$app" 'any(.Name == $a)' >/dev/null; then
+    drift "workers: Fly app ${app} is missing" || true
+    return 0
+  fi
+  machines=$(flyctl machines list --app "$app" --json) || die "workers: could not list the Machines of ${app}"
+  differences=$(jq -r --arg region "$region" --arg size "$size" --arg memory "$memory" --arg want "$want" '
+    def mb: ascii_downcase | capture("^(?<n>[0-9]+)(?<u>gb|mb)$")
+      | (.n | tonumber) * (if .u == "gb" then 1024 else 1 end);
+    ($size | capture("^(?<kind>shared|performance)(-cpu)?-(?<cpus>[0-9]+)x$")) as $vm
+    | if length == 0 then "no Machine"
+      elif length > 1 then "\(length) Machines, not one"
+      else .[0] | [
+        (select(.region != $region) | "region \(.region), not \($region)"),
+        (select(.config.guest.cpu_kind != $vm.kind or .config.guest.cpus != ($vm.cpus | tonumber))
+          | "size \(.config.guest.cpu_kind) \(.config.guest.cpus)x, not \($size)"),
+        (select(.config.guest.memory_mb != ($memory | mb)) | "memory \(.config.guest.memory_mb)MB, not \($memory)"),
+        (select(.config.env.EAE_INPUTS != $want) | "runs \(.config.env.EAE_INPUTS // "untagged"), this tree builds \($want)")
+      ] | .[] end' <<<"$machines") || die "workers: could not read the Machines of ${app}"
+  if [ -z "$differences" ]; then
+    note "workers: ${app} is up to date (${want})"
+  fi
+  while read -r difference; do
+    [ -z "$difference" ] || drift "workers: ${app}: ${difference}" || true
+  done <<<"$differences"
+
+  while read -r bucket; do
+    name=$(jq -r .name <<<"$bucket")
+    read -r var key_var secret_var <<<"$(bucket_credentials "$name")"
+    if [ -n "${!key_var:-}" ] && [ -n "${!secret_var:-}" ]; then
+      verify_external_bucket "$bucket" "${!key_var}" "${!secret_var}"
+    else
+      note "workers: bucket ${name} not verified (${key_var} is not set)"
+    fi
+  done < <(jq -c '.workers.external_buckets // [] | .[]' "$ENV_FILE")
+}
+
 do_workers() {
-  local app org region ctx config
+  local app org region ctx config external
+  project
   app=$(require .workers.fly.app)
   org=$(require .workers.fly.org)
   region=$(require .workers.fly.region)
@@ -572,10 +902,12 @@ do_workers() {
     --arg size "$(require .workers.fly.vm_size)" --arg memory "$(require .workers.fly.memory)" \
     --arg url "$SUPABASE_URL" --arg anon "$SUPABASE_ANON_KEY" \
     --arg idle "$(require .workers.idle)" \
+    --arg inputs "$(inputs_tag workers)" \
     --argjson env "$(jq -c .workers "$ENV_FILE")" \
     '{app: $app, primary_region: $region,
       build: {dockerfile: "workers/Dockerfile"},
       env: {
+        EAE_INPUTS: $inputs,
         SUPABASE_URL: $url, SUPABASE_ANON_KEY: $anon, WORKERS_IDLE: $idle,
         PAVER_BUCKETS: ($env.paver_buckets | tojson),
         PAVER_ORIGINS: ($env.origins | join(",")),
@@ -594,6 +926,8 @@ do_workers() {
   if [ "$DRY_RUN" -eq 1 ]; then
     printf '\nworkers fly.json\n'
     jq . "$config"
+    printf '\nworkers PAVER_EXTERNAL_BUCKETS (credentials from the environment)\n'
+    external_buckets | jq .
     return
   fi
 
@@ -605,13 +939,114 @@ do_workers() {
     note "workers: created the Fly app ${app}"
   fi
 
+  external=$(external_buckets)
   secret_key
-  printf 'SUPABASE_SECRET_KEY=%s\n' "$SUPABASE_SECRET_KEY" |
+  # Always staged, so a bucket dropped from the file leaves paver too.
+  printf 'SUPABASE_SECRET_KEY=%s\nPAVER_EXTERNAL_BUCKETS=%s\n' "$SUPABASE_SECRET_KEY" "$external" |
     flyctl secrets import --app "$app" --stage >/dev/null
+  external=""
 
   note "workers: deploying ${app} (built on Fly's builder)"
   (cd "$ctx" && flyctl deploy --config fly.json --app "$app" --remote-only \
     --ha=false --yes --wait-timeout 20m)
+}
+
+down_external_buckets() {
+  local buckets
+  buckets=$(jq -r '(.workers.external_buckets // [])
+    | if length == 0 then "none" else map("\(.name) (\(.bucket))") | join(", ") end' "$ENV_SOURCE")
+  note "down: external buckets left untouched: ${buckets}"
+}
+
+down_cloudflare() {
+  local names scripts domains zones routes name id hostname zone pattern
+  names=$(jq -nc --arg n "$CF_NAME" '[$n, ($n + "-website"), ($n + "-tool"), ($n + "-admin")]')
+  scripts=$(cloudflare "/accounts/${CF_ACCOUNT}/workers/scripts") || die "down: could not list Workers"
+  domains=$(cloudflare "/accounts/${CF_ACCOUNT}/workers/domains") || die "down: could not list custom domains"
+
+  # Detach only hostnames owned by this environment's Workers.
+  while IFS=$'\t' read -r id hostname; do
+    [ -n "$id" ] || continue
+    cloudflare_mutation DELETE "/accounts/${CF_ACCOUNT}/workers/domains/${id}" >/dev/null ||
+      die "down: could not detach custom domain ${hostname}"
+    note "down: detached custom domain ${hostname}"
+  done < <(jq -r --argjson names "$names" \
+    '.[] | select(.service as $s | $names | index($s)) | [.id, .hostname] | @tsv' <<<"$domains")
+
+  # Script listings name their regular routes, but route deletion is zonal.
+  if jq -e 'any(.[]; (.routes // []) | length > 0)' <<<"$scripts" >/dev/null; then
+    zones=$(cloudflare "/zones?per_page=50") || die "down: could not list zones holding Worker routes"
+    while read -r zone; do
+      [ -n "$zone" ] || continue
+      routes=$(cloudflare "/zones/${zone}/workers/routes") || die "down: could not list Worker routes in zone ${zone}"
+      while IFS=$'\t' read -r id pattern; do
+        [ -n "$id" ] || continue
+        cloudflare_mutation DELETE "/zones/${zone}/workers/routes/${id}" >/dev/null ||
+          die "down: could not delete route ${pattern}"
+        note "down: deleted route ${pattern}"
+      done < <(jq -r --argjson names "$names" \
+        '.[] | select(.script as $s | $names | index($s)) | [.id, .pattern] | @tsv' <<<"$routes")
+    done < <(jq -r '.[].id' <<<"$zones")
+  fi
+
+  # Router first, so its service bindings are gone before the app Workers.
+  for name in "$CF_NAME" "${CF_NAME}-website" "${CF_NAME}-tool" "${CF_NAME}-admin"; do
+    if jq -e --arg n "$name" 'any(.[]; .id == $n)' <<<"$scripts" >/dev/null; then
+      cloudflare_mutation DELETE "/accounts/${CF_ACCOUNT}/workers/scripts/${name}" >/dev/null ||
+        die "down: could not delete Worker ${name}"
+      note "down: deleted Worker ${name}"
+    else
+      note "down: Worker ${name} is already absent"
+    fi
+  done
+}
+
+down_fly() {
+  local app org
+  app=$(require .workers.fly.app)
+  org=$(require .workers.fly.org)
+  if flyctl apps list --org "$org" --json | jq -e --arg a "$app" 'any(.Name == $a)' >/dev/null; then
+    flyctl apps destroy "$app" --yes >/dev/null || die "down: could not delete Fly app ${app}"
+    note "down: deleted Fly app ${app}"
+  else
+    note "down: Fly app ${app} is already absent"
+  fi
+}
+
+down_supabase() {
+  local name info status=0 ref
+  name=$(require .supabase.name)
+  info=$(supabase-project show "$ENV_SOURCE") || status=$?
+  case $status in
+    0)
+      ref=$(jq -r .ref <<<"$info")
+      management DELETE "/projects/${ref}" >/dev/null || die "down: could not delete Supabase project ${name}"
+      note "down: deleted Supabase project ${name} (${ref})"
+      ;;
+    3) note "down: Supabase project ${name} is already absent" ;;
+    *) die "down: could not look up Supabase project ${name}" ;;
+  esac
+}
+
+do_down() {
+  if [ "$DRY_RUN" -eq 1 ]; then
+    note "down: would detach routes and delete Cloudflare Workers ${CF_NAME}, ${CF_NAME}-website, ${CF_NAME}-tool and ${CF_NAME}-admin"
+    note "down: would delete Fly app $(require .workers.fly.app)"
+    note "down: would delete Supabase project $(require .supabase.name)"
+    note "down: the account's workers.dev subdomain is left unchanged"
+    down_external_buckets
+    return
+  fi
+
+  local var
+  for var in CLOUDFLARE_API_TOKEN FLY_API_TOKEN SUPABASE_ACCESS_TOKEN; do
+    [ -n "${!var:-}" ] || die "down: ${var} is not set"
+  done
+  down_cloudflare
+  down_fly
+  down_supabase
+  note "down: the account's workers.dev subdomain was left unchanged"
+  down_external_buckets
 }
 
 do_router() {
@@ -691,18 +1126,26 @@ smoke() {
   [ "$failed" -eq 0 ] || die "smoke checks failed"
 }
 
+if [ "$DOWN" -eq 1 ]; then
+  do_down
+  note "down: finished (${ENV_NAME})"
+  exit 0
+fi
+
 for app in "${APPS[@]}"; do
   case "$CHECK:$app" in
-    1:setup | 1:workers | 1:website | 1:tool | 1:admin | 1:router)
-      note "${app}: --check does not cover this step yet"
-      ;;
+    1:workers) check_workers ;;
+    1:website | 1:tool | 1:admin | 1:router) check_cloudflare "$app" ;;
     *) "do_${app}" ;;
   esac
 done
 
 if [ "$CHECK" -eq 1 ]; then
-  [ "$DRIFT" -eq 0 ] || die "drift: ${ENV_NAME} differs from ${ENV_FILE}"
-  note "check: ${ENV_NAME} matches ${ENV_FILE}"
+  if [ "$DRIFT" -eq 1 ]; then
+    printf 'eae-deploy: drift: %s differs from %s\n' "$ENV_NAME" "$ENV_SOURCE" >&2
+    exit 3
+  fi
+  note "check: ${ENV_NAME} matches ${ENV_SOURCE}"
   exit 0
 fi
 

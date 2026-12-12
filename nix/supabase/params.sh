@@ -29,6 +29,8 @@
 #   MIGRATE_PAVER          the paver binary
 #   PARAMS_JOBS            routines run at once
 #   PARAMS_ONLY            a country (or geography) id: only its datasets
+#   REPAVE_KEEP_PREFIXES   datasets whose outputs are all under these URL
+#                          prefixes (kept buckets) are left out
 #
 # migrate-infra sets all but TARGET_DB_PASSWORD, TARGET_SECRET_KEY and
 # PARAMS_ONLY from the flake's migrate-targets.
@@ -64,17 +66,18 @@ have=$({ echo "select 1 from information_schema.columns
 	where table_schema = 'public' and table_name = 'datasets' and column_name = 'paver_params';"; } |
 	target -At)
 [ "$have" = 1 ] ||
-	{ echo "public.datasets.paver_params is missing: apply the datasets_paver_params migration (db migration up)" >&2; exit 1; }
+	{ echo "public.datasets.paver_params is missing: apply the migrations (nix run .#deploy -- <environment> supabase)" >&2; exit 1; }
 
-[ -x "$PAVER" ] || { echo "no paver binary at $PAVER: nix develop --command make -C paver build" >&2; exit 1; }
-if [ -n "$(find "$REPO/paver" -maxdepth 1 \( -name '*.go' -o -name '*.sql' \) -newer "$PAVER")" ]; then
-	echo "$PAVER is older than its sources: nix develop --command make -C paver build" >&2
-	exit 1
-fi
+[ -x "$PAVER" ] || { echo "no paver binary at $PAVER (migrate-infra builds one)" >&2; exit 1; }
+
+# Repave leaves the kept buckets' files as they are: nothing to rebuild there.
+KEPT=$(jq -nc --arg s "${REPAVE_KEEP_PREFIXES:-}" '$s | split(",") | map(select(. != ""))')
 
 step "Listing datasets with paver outputs on $TARGET_URL..."
 target -At -f "$REPO/paver/params.sql" |
-	jq -c --arg only "$ONLY" 'select($only == "" or .root == $only or .geography == $only)' \
+	jq -c --arg only "$ONLY" --argjson kept "$KEPT" '
+		select($only == "" or .root == $only or .geography == $only)
+		| select([.outputs[]] | all(. as $u | $kept | any(. as $p | $u | startswith($p))) | not)' \
 		>"$DIR/params-jobs.jsonl"
 total=$(lines "$DIR/params-jobs.jsonl")
 step "$total datasets to infer, $JOBS at a time (a resumed run reruns only what changed)."

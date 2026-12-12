@@ -1352,29 +1352,6 @@ $EXTRA_FIELDS"
           text = "MAIL_TEMPLATES=${mail-templates}\n" + builtins.readFile ./nix/supabase/mail-templates.sh;
         };
 
-        # The same entry point on a laptop and in CI; the project ref comes
-        # from the environment file rather than the workflow.
-        auth-emails = pkgs.writeShellApplication {
-          name = "auth-emails";
-          runtimeInputs = [ mail-templates-cli pkgs.jq ];
-          text = ''
-            case "$#:''${2:-}" in
-            2:diff | 2:push) ;;
-            *)
-              echo "usage: auth-emails <environment> diff|push" >&2
-              exit 2
-              ;;
-            esac
-            file=${./environments}/"$1.json"
-            [ -f "$file" ] || {
-              echo "auth-emails: no environment file for $1" >&2
-              exit 2
-            }
-            ref=$(jq -er '.supabase.project_ref' "$file")
-            exec mail-templates "$2" "$ref"
-          '';
-        };
-
         # Auth (GoTrue) on :54331, Storage on :54332, PostgREST on :54333.
         run-supabase = pkgs.writeShellApplication {
           name = "run-supabase";
@@ -1437,18 +1414,26 @@ $EXTRA_FIELDS"
         # for the variables).
         migrate-targets =
           let
-            india = "7d10f6b0-32b1-4803-b202-4c4325cc4d83";
-            environment = name: builtins.fromJSON (builtins.readFile ./environments/${name}.json);
-            # The project and Auth URLs come from the environment file the
-            # deploy reads; its origin is always a valid redirect.
-            fromEnvironment = e: {
-              TARGET_PROJECT = e.supabase.project_ref;
-              TARGET_POOLER = e.supabase.pooler;
-              CONFIG_API_MAX_ROWS = e.supabase.api.max_rows;
-              CONFIG_API_SCHEMAS = e.supabase.api.schemas;
-              CONFIG_STORAGE_MAX_FILE_SIZE = e.supabase.storage.file_size_limit;
-              CONFIG_SITE_URL = e.auth.site_url;
-              CONFIG_REDIRECT_URLS = e.auth.redirect_urls ++ [ "${e.origin}/**" ];
+            # The project, looked up by name at run time, and its country
+            # buckets come from the environment file the deploy reads; files
+            # in its external buckets stay where they are.
+            readEnvironment = name: builtins.fromJSON (builtins.readFile ./environments/${name}.json);
+            # Every host style AWS serves an external bucket's files under.
+            keepPrefixes = e: builtins.concatMap (b:
+              let rest = pkgs.lib.removePrefix "s3." b.provider; in [
+                "https://${b.bucket}.${b.provider}/"
+                "https://${b.provider}/${b.bucket}/"
+              ] ++ pkgs.lib.optionals (b ? region && rest != b.provider) [
+                "https://${b.bucket}.s3.${b.region}.${rest}/"
+                "https://s3.${b.region}.${rest}/${b.bucket}/"
+              ]) (e.workers.external_buckets or [ ]);
+            fromEnvironment = name:
+              let e = readEnvironment name; in {
+              TARGET_ENVIRONMENT = "environments/${name}.json";
+              REPAVE_COUNTRY_BUCKETS = builtins.listToAttrs (
+                map (b: { name = b.geography; value = b.bucket; })
+                  (builtins.filter (b: b ? geography) e.workers.paver_buckets));
+              REPAVE_KEEP_PREFIXES = keepPrefixes e;
             };
             env = builtins.mapAttrs (_: v:
               if builtins.isList v then builtins.concatStringsSep "," v
@@ -1462,15 +1447,17 @@ $EXTRA_FIELDS"
               SOURCE_SSH = "eae-prod";
               SOURCE_TUNNEL_PORT = 15450;
               MIGRATE_DIR_ROOT = "data/repave";
-              MIGRATE_PAVER = "paver/paver";
+              # A paver binary; empty builds the flake's.
+              MIGRATE_PAVER = "";
               MIGRATE_CONFIRM = false;
               PARAMS_JOBS = 2;
               REPAVE_BUCKET = "paver-outputs";
-              REPAVE_BUCKETS_FILE = "paver/paver-buckets.json";
               REPAVE_COUNTRY_BUCKETS = { };
-              REPAVE_EXTERNAL_BUCKETS = [ ];
+              REPAVE_KEEP_PREFIXES = [ ];
               REPAVE_SKIP_COUNTRIES = [ ];
               REPAVE_FORCE = false;
+              # Re-encoding keeps every cell; rebuilding is new paver output.
+              REPAVE_REBUILD = false;
               REPAVE_JOBS = 4;
               REPAVE_LINK_HOSTS = "amazonaws\\.com";
               # What the tool (STORAGE_URL) and the website (WEBSITE_S3BUCKET)
@@ -1482,19 +1469,11 @@ $EXTRA_FIELDS"
                 "https://wri-public-data.s3.amazonaws.com/EnergyAccess/TZA/FINAL PURE INVESTMENT PROSPECTUS FOR TANZANIA 24112025.pdf"
               ];
 
-              # Above the most rows any list in tool or admin asks for.
-              CONFIG_API_MAX_ROWS = 10000;
-              # Rasters far exceed Storage's 50MB default; 1.5GB leaves room
-              # above the largest file the migration copies (967MB).
-              CONFIG_STORAGE_MAX_FILE_SIZE = 1610612736;
-              CONFIG_API_SCHEMAS = [ "public" "graphql_public" ];
               # A 6.3GB upload that was never paved: leave it at its source
               # instead of downloading it on every originals run.
               REPAVE_SKIP_URLS = [
                 "https://wri-public-data.s3.amazonaws.com/EnergyAccess/NGA/HREA+Nigeria/NGA_HREA_Consumption.tif"
               ];
-              CONFIG_SITE_URL = "";
-              CONFIG_REDIRECT_URLS = [ ];
             };
 
             # The stack run-supabase serves, loaded from the local legacy copy.
@@ -1507,43 +1486,26 @@ $EXTRA_FIELDS"
               LOAD_FIXUP_SQL = "database/scripts/geotiff-endpoints-local.sql";
             };
 
-            # India's files stay where production keeps them.
-            staging = fromEnvironment (environment "staging") // {
-              REPAVE_SKIP_COUNTRIES = [ india ];
+            # Staging leaves the files production keeps outside Supabase where
+            # they are too, so its migration rehearses production's.
+            staging = (fromEnvironment "staging") // {
+              REPAVE_KEEP_PREFIXES = keepPrefixes (readEnvironment "production");
             };
 
-            # India's files stay in India: its bucket is the AWS one in
-            # REPAVE_BUCKETS_FILE, never a Supabase bucket.
-            production = {
-              TARGET_PROJECT = "fjuzeptiewrqfxunivnu";
-              TARGET_POOLER = "aws-0-eu-central-1.pooler.supabase.com";
+            production = (fromEnvironment "production") // {
               MIGRATE_CONFIRM = true;
-              REPAVE_COUNTRY_BUCKETS = { ${india} = "india"; };
-              REPAVE_EXTERNAL_BUCKETS = [ "india" ];
-              CONFIG_SITE_URL = "https://www.energyaccessexplorer.org";
-              CONFIG_REDIRECT_URLS = [ "https://www.energyaccessexplorer.org/**" ];
-              CONFIG_SMTP_HOST = "smtp.resend.com";
-              CONFIG_SMTP_PORT = 465;
-              CONFIG_SMTP_ADMIN_EMAIL = "no-reply@energyaccessexplorer.org";
-              CONFIG_SMTP_SENDER_NAME = "Energy Access Explorer";
             };
           }));
 
-        supabase-config = pkgs.writeShellApplication {
-          name = "supabase-config";
+        supabase-project = pkgs.writeShellApplication {
+          name = "supabase-project";
           runtimeInputs = [ pkgs.jq pkgs.curl pkgs.coreutils ];
-          text = builtins.readFile ./nix/supabase/config.sh;
-        };
-
-        supabase-api-docs = pkgs.writeShellApplication {
-          name = "supabase-api-docs";
-          runtimeInputs = [ pkgs.jq pkgs.curl pkgs.coreutils pkgs.diffutils pkgs.gnugrep ];
-          text = builtins.readFile ./nix/supabase/api-docs.sh;
+          text = builtins.readFile ./nix/supabase/project.sh;
         };
 
         migrate-infra = pkgs.writeShellApplication {
           name = "migrate-infra";
-          runtimeInputs = [ supabase-api-docs supabase-config supabase-load supabase-params supabase-repave pkgs.postgresql_18 pkgs.coreutils pkgs.findutils pkgs.gnused pkgs.jq ];
+          runtimeInputs = [ supabase-project supabase-load supabase-params supabase-repave pkgs.postgresql_18 pkgs.coreutils pkgs.findutils pkgs.gnused pkgs.jq ];
           text = ''
             export MIGRATE_TARGETS=''${MIGRATE_TARGETS:-${migrate-targets}}
           '' + builtins.readFile ./nix/supabase/migrate-infra.sh;
@@ -1561,8 +1523,17 @@ $EXTRA_FIELDS"
         };
 
         deploy = import ./deploy/nix/default.nix {
-          inherit pkgs mail-templates mail-templates-cli;
+          inherit pkgs mail-templates mail-templates-cli supabase-project;
           web-assets = web.packages.web-assets;
+        };
+
+        # pass comes from the caller's PATH: it is their store and keyring.
+        provision = pkgs.writeShellApplication {
+          name = "provision";
+          runtimeInputs = [ deploy.packages.eae-deploy migrate-infra pkgs.jq pkgs.openssh pkgs.coreutils ];
+          text = ''
+            export MIGRATE_TARGETS=''${MIGRATE_TARGETS:-${migrate-targets}}
+          '' + builtins.readFile ./nix/provision.sh;
         };
 
       in
@@ -1594,11 +1565,6 @@ $EXTRA_FIELDS"
           program = "${mail-templates-cli}/bin/mail-templates";
         };
 
-        apps.auth-emails = {
-          type = "app";
-          program = "${auth-emails}/bin/auth-emails";
-        };
-
         apps.migrate-infra = {
           type = "app";
           program = "${migrate-infra}/bin/migrate-infra";
@@ -1609,11 +1575,16 @@ $EXTRA_FIELDS"
           program = "${deploy.packages.eae-deploy}/bin/eae-deploy";
         };
 
+        apps.provision = {
+          type = "app";
+          program = "${provision}/bin/provision";
+        };
+
         packages = {
           # The service launchers are packaged as well as put on the devShell's
           # PATH: the devShell pulls the whole toolchain (and its LibreOffice
           # download), which a restart of one service should not need.
-          inherit supabase-storage supabase-platform run-supabase migrate-infra migrate-targets run-paver run-worktree supabase-params mail-templates mail-templates-cli;
+          inherit supabase-storage supabase-platform run-supabase migrate-infra migrate-targets provision run-paver run-worktree supabase-params supabase-project mail-templates mail-templates-cli;
         } // web.packages // deploy.packages // workers.packages;
 
         checks = web.checks // deploy.checks;
@@ -1675,7 +1646,7 @@ $EXTRA_FIELDS"
             run-supabase
             migrate-infra
             mail-templates-cli
-            auth-emails
+            supabase-project
             gotrue-supabase
             update-submodules
             push-submodules

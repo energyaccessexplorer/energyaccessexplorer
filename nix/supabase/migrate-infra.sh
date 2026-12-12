@@ -1,12 +1,11 @@
-# migrate-infra — move EAE's database and files onto a Supabase project.
+# migrate-infra — move EAE's legacy database and files onto a Supabase
+# project, as often as needed until the project takes over: every step is
+# rerun safely, and a rerun reloads what changed in legacy and resumes the files.
 #
-#   migrate-infra <target> <config|db|params|repave|originals|docs|check|all|rollback>
+#   migrate-infra <target> <db|params|repave|originals|check|all|rollback|cutover>
 #
-#   config     the project's API settings: row limit and exposed schemas
-#              (nix/supabase/config.sh); needs SUPABASE_ACCESS_TOKEN
 #   db         the legacy database's data, checked table by table, with an
-#              Auth account for every user (nix/supabase/load.sh), and the
-#              reference data in database/supabase/seeds/
+#              Auth account for every user (nix/supabase/load.sh)
 #   params     the parameters every dataset's paver outputs were made with,
 #              inferred by rerunning the routine until its output reproduces
 #              the published one (nix/supabase/params.sh)
@@ -16,18 +15,22 @@
 #   originals  the unpaved originals -- source files and the file links in
 #              the datasets' text -- copied into Storage and repointed, and
 #              the files the apps name by path (REPAVE_ASSETS) under their keys
-#   docs       the REST API's OpenAPI description, published to the public
-#              docs bucket for hosted readers (nix/supabase/api-docs.sh)
-#   all        config (on a hosted project), db, params, repave, originals,
-#              docs: a reload puts the legacy endpoints back, and the
-#              manifests repoint them and restore the parameters without
-#              redoing the work
 #   check      read only: every published raster's header against the layout
 #              repave writes, listing the datasets still to repave; the stored
 #              type of every file the datasets name; what is still outside the
 #              buckets
+#   all        db, params, repave, originals, check: a reload puts the legacy
+#              endpoints back, and the manifests repoint them and restore the
+#              parameters without redoing the work
 #   rollback   point the datasets back at what they named before repave and
 #              originals
+#   cutover    record that the project no longer takes data from legacy, once
+#              check passes; from then on every step but check refuses
+#
+# The project's schema, settings, buckets and reference data are the deploy's
+# (nix run .#deploy -- <environment> supabase), which runs first. Files in an
+# environment's external buckets stay where they are: repave never writes to
+# them, and they need no keys.
 #
 # Targets and every value they set are the flake's migrate-targets, a JSON file
 # named by MIGRATE_TARGETS: "defaults" and one object per target, each mapping
@@ -35,6 +38,10 @@
 # them can be overridden for one run, empty included. A target names its
 # project by one of:
 #
+#   TARGET_ENVIRONMENT             an environments/<name>.json, whose project
+#                                  supabase-project looks up by name with
+#                                  SUPABASE_ACCESS_TOKEN; TARGET_DB_PASSWORD
+#                                  comes from the environment
 #   TARGET_PROJECT, TARGET_POOLER  a Supabase project ref and its pooler host;
 #                                  TARGET_DB_PASSWORD and TARGET_SECRET_KEY
 #                                  come from the environment
@@ -57,26 +64,25 @@ targets=$(jq -r 'keys - ["defaults"] | join("|")' "$MIGRATE_TARGETS")
 
 usage() {
 	cat >&2 <<EOF
-usage: migrate-infra <$targets> <config|db|params|repave|originals|docs|check|all|rollback>
+usage: migrate-infra <$targets> <db|params|repave|originals|check|all|rollback|cutover>
 
-  config     set the project's API settings
   db         copy the legacy database, with an Auth account for every user
   params     record the parameters each dataset's paver outputs were made with
   repave     move the processed files into the project's Storage
   originals  move the unpaved originals (source files, links in the text)
              and the files the apps name by path
-  docs       publish the REST API's description for Swagger UI and Redoc
   check      list what is not repaved, stored with the wrong type, or still
              outside the buckets (read only)
-  all        config (on a hosted project), db, params, repave, originals, docs
+  all        db, params, repave, originals, check
   rollback   point the datasets back at what they named before
+  cutover    stop taking data from legacy, once check passes
 EOF
 	exit 2
 }
 
 [ $# = 2 ] || usage
 TARGET=$1 STEP=$2
-case $STEP in config | db | params | repave | originals | docs | check | all | rollback) ;; *) usage ;; esac
+case $STEP in db | params | repave | originals | check | all | rollback | cutover) ;; *) usage ;; esac
 jq -e --arg t "$TARGET" 'has($t) and $t != "defaults"' "$MIGRATE_TARGETS" >/dev/null || usage
 
 export REPO=$PWD
@@ -87,6 +93,18 @@ while IFS=$'\t' read -r name value; do
 	[ -n "${!name+set}" ] || printf -v "$name" '%s' "$value"
 	export "${name?}"
 done < <(jq -r --arg t "$TARGET" '.defaults + .[$t] | to_entries[] | "\(.key)\t\(.value | tostring)"' "$MIGRATE_TARGETS")
+
+if [ -n "${TARGET_ENVIRONMENT:-}" ] && [ -z "${TARGET_PROJECT:-}" ]; then
+	project=$(supabase-project show "$REPO/$TARGET_ENVIRONMENT") ||
+		die "$TARGET: no project for $TARGET_ENVIRONMENT (nix run .#deploy -- $TARGET supabase creates it)"
+	export TARGET_PROJECT TARGET_POOLER
+	TARGET_PROJECT=$(jq -r .ref <<<"$project")
+	TARGET_POOLER=$(jq -er .pooler <<<"$project") || die "$TARGET: $TARGET_PROJECT reports no pooler yet"
+	if [ -z "${TARGET_SECRET_KEY:-}" ]; then
+		TARGET_SECRET_KEY=$(supabase-project secret-key "$TARGET_PROJECT") || die "$TARGET: no secret API key"
+		export TARGET_SECRET_KEY
+	fi
+fi
 
 if [ -n "${TARGET_KEYS_FILE:-}" ]; then
 	keys=$REPO/$TARGET_KEYS_FILE
@@ -105,10 +123,26 @@ export TARGET_DB_PASSWORD=${TARGET_DB_PASSWORD:-}
 
 host=${TARGET_URL#*://}
 export MIGRATE_DIR=${MIGRATE_DIR:-$REPO/$MIGRATE_DIR_ROOT/${host%%/*}}
-export MIGRATE_PAVER=$REPO/${MIGRATE_PAVER#"$REPO"/}
-export REPAVE_BUCKETS_FILE=$REPO/${REPAVE_BUCKETS_FILE#"$REPO"/}
+[ -z "${MIGRATE_PAVER:-}" ] || export MIGRATE_PAVER=$REPO/${MIGRATE_PAVER#"$REPO"/}
 
-if [ -n "${MIGRATE_CONFIRM:-}" ] && [ -z "${MIGRATE_YES:-}" ] && [ "$STEP" != check ]; then
+target_sql() {
+	PGPASSWORD=$TARGET_DB_PASSWORD psql "$TARGET_DB_URL" -X -q -At -v ON_ERROR_STOP=1 "$@"
+}
+
+# When the target was cut over, empty if not yet.
+cutover_at=$(target_sql -c "select case when to_regclass('private.legacy_cutover') is null then 'missing'
+	else coalesce((select at::text from private.legacy_cutover), '') end") ||
+	die "$TARGET: cannot read the database"
+case $cutover_at in
+	missing) die "$TARGET: private.legacy_cutover is missing; apply the database migrations first" ;;
+	"") ;;
+	*)
+		[ "$STEP" = check ] || die "$TARGET took over from legacy at $cutover_at; migrate-infra writes nothing there any more"
+		echo "migrate-infra: $TARGET took over from legacy at $cutover_at" >&2
+		;;
+esac
+
+if { [ -n "${MIGRATE_CONFIRM:-}" ] || [ "$STEP" = cutover ]; } && [ -z "${MIGRATE_YES:-}" ] && [ "$STEP" != check ]; then
 	printf 'migrate-infra %s writes to %s (database %s).\nType "%s" to continue: ' \
 		"$STEP" "$TARGET_URL" "${TARGET_DB_URL#*@}" "$TARGET" >&2
 	answer=
@@ -117,19 +151,19 @@ if [ -n "${MIGRATE_CONFIRM:-}" ] && [ -z "${MIGRATE_YES:-}" ] && [ "$STEP" != ch
 fi
 
 
+# The flake's paver, the build the workers image runs, from this checkout's
+# paver/; Nix rebuilds it only when its sources change.
 ensure_paver() {
-	[ -x "$MIGRATE_PAVER" ] && [ -z "$(find "$REPO/paver" -maxdepth 1 \( -name '*.go' -o -name '*.sql' \) -newer "$MIGRATE_PAVER" -print -quit)" ] && return
-
-	heading "build paver"
-	if command -v make >/dev/null && command -v go >/dev/null; then
-		make -C "$REPO/paver" build || true
-	else
-		nix --extra-experimental-features 'nix-command flakes' develop "$REPO" --command make -C "$REPO/paver" build || true
+	if [ -n "${MIGRATE_PAVER:-}" ]; then
+		[ -x "$MIGRATE_PAVER" ] || die "no paver binary at $MIGRATE_PAVER"
+		return
 	fi
-
+	heading "build paver"
+	MIGRATE_PAVER=$(nix --extra-experimental-features 'nix-command flakes' build \
+		"git+file://$REPO?submodules=1#paver" --no-link --print-out-paths)/bin/paver ||
+		die "paver build failed"
 	[ -x "$MIGRATE_PAVER" ] || die "paver build failed: no binary at $MIGRATE_PAVER"
-	[ -z "$(find "$REPO/paver" -maxdepth 1 \( -name '*.go' -o -name '*.sql' \) -newer "$MIGRATE_PAVER" -print -quit)" ] ||
-		die "paver is older than its sources after make -C paver build"
+	export MIGRATE_PAVER
 }
 
 heading() {
@@ -142,12 +176,8 @@ db() {
 	heading db
 	supabase-load || return
 	if [ -n "${LOAD_FIXUP_SQL:-}" ]; then
-		PGPASSWORD=$TARGET_DB_PASSWORD psql "$TARGET_DB_URL" -X -q -v ON_ERROR_STOP=1 \
-			-v base="$TARGET_URL" -f "$REPO/$LOAD_FIXUP_SQL"
+		target_sql -v base="$TARGET_URL" -f "$REPO/$LOAD_FIXUP_SQL"
 	fi
-	heading seed
-	PGPASSWORD=$TARGET_DB_PASSWORD psql "$TARGET_DB_URL" -X -q -v ON_ERROR_STOP=1 \
-		-f "$REPO/database/supabase/seeds/countries.sql"
 }
 
 files() {
@@ -162,21 +192,17 @@ params() {
 	supabase-params
 }
 
-config() {
-	heading config
-	supabase-config
-}
-
-docs() {
-	heading docs
-	supabase-api-docs
+cutover() {
+	files check || die "$TARGET: check must pass before cutover"
+	heading cutover
+	target_sql -c "insert into private.legacy_cutover default values"
+	echo "migrate-infra: $TARGET no longer takes data from legacy"
 }
 
 case $STEP in
-	config) config ;;
-	docs) docs ;;
 	db) db ;;
 	params) params ;;
 	repave | originals | check | rollback) files "$STEP" ;;
-	all) { [ -z "${TARGET_PROJECT:-}" ] || config; } && db && params && files repave && files originals && docs ;;
+	all) db && params && files repave && files originals && files check ;;
+	cutover) cutover ;;
 esac
