@@ -20,3 +20,5 @@ e9310d0808ee585d66a07eee01a99b28e02380bb:deploy/environments/staging.json:generi
 e9310d0808ee585d66a07eee01a99b28e02380bb:deploy/environments/staging.json:jwt:12
 ed474c6f1fa16545d5ce1a0f8a5bab0294f10353:assets/javascripts/locale-picker.js:generic-api-key:23
 f7ef1118eb4386b43d770b334c2613d7213c78d2:templates/supabase.mustache:generic-api-key:1
+c021d81dffa98d339092c7890d57824a4e6e75b8:environments/production.json:generic-api-key:54
+1d1b068c3fa866d6f7a641f9af2d7f7dc25a6391:environments/staging.json:jwt:15
