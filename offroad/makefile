@@ -67,6 +67,7 @@ tool:
 		patch -p1 <offroad.diff; \
 		bmake reconfig env=local; \
 		bmake clean deps build; \
+		mkdir -p ../build/tool; \
 		cp -r dist/* ../build/tool;)
 
 all: clean gobuild website tool fetch zip os=${os}
