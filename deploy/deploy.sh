@@ -888,7 +888,7 @@ check_workers() {
 }
 
 do_workers() {
-  local app org region ctx config external
+  local app org region ctx config external imported
   project
   app=$(require .workers.fly.app)
   org=$(require .workers.fly.org)
@@ -941,10 +941,22 @@ do_workers() {
 
   external=$(external_buckets)
   secret_key
-  # Always staged, so a bucket dropped from the file leaves paver too.
-  printf 'SUPABASE_SECRET_KEY=%s\nPAVER_EXTERNAL_BUCKETS=%s\n' "$SUPABASE_SECRET_KEY" "$external" |
-    flyctl secrets import --app "$app" --stage >/dev/null
+  # Import replaces the whole secret set, so removed bucket credentials go too.
+  # Staged secrets are not applied reliably when a new app's first deploy rolls
+  # a Machine at the same time; the Machine must have them before it starts.
+  note "workers: setting Fly secrets on ${app}"
+  # Arguments preserve the bucket JSON verbatim; import's dotenv parser does not.
+  if ! flyctl secrets set --app "$app" --detach \
+    "SUPABASE_SECRET_KEY=$SUPABASE_SECRET_KEY" "PAVER_EXTERNAL_BUCKETS=$external" \
+    >"$WORK/fly-secrets.log" 2>&1; then
+    die "workers: Fly refused its secrets (output suppressed: errors can echo values)"
+  fi
   external=""
+  # Never roll a Machine until both secrets have landed.
+  imported=$(flyctl secrets list --app "$app" --json) || die "workers: could not verify Fly's secrets"
+  jq -e 'map(.Name) as $names | ["SUPABASE_SECRET_KEY", "PAVER_EXTERNAL_BUCKETS"]
+    | all(. as $name | $names | index($name) != null)' <<<"$imported" >/dev/null ||
+    die "workers: Fly did not store SUPABASE_SECRET_KEY and PAVER_EXTERNAL_BUCKETS"
 
   note "workers: deploying ${app} (built on Fly's builder)"
   (cd "$ctx" && flyctl deploy --config fly.json --app "$app" --remote-only \
