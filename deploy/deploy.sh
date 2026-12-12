@@ -40,6 +40,19 @@ note() {
   printf 'eae-deploy: %s\n' "$*"
 }
 
+# Header lines for curl -H @file. A command line is readable by every process
+# on the machine, so no token is ever an argument.
+bearer() { printf 'Authorization: Bearer %s\n' "$1"; }
+key_headers() { printf 'apikey: %s\nAuthorization: Bearer %s\n' "$1" "$1"; }
+
+# A curl config line for curl --config, for the same reason.
+curl_user() {
+  local value="$1:$2"
+  value=${value//\\/\\\\}
+  value=${value//\"/\\\"}
+  printf 'user = "%s"\n' "$value"
+}
+
 DRY_RUN=0
 CHECK=0
 DOWN=0
@@ -146,6 +159,11 @@ STAGE="$WORK/stage"
 mkdir -p "$STAGE" "$WORK/home" "$WORK/xdg" "$WORK/src"
 
 export HOME="$WORK/home"
+# flyctl writes every API request, secret values included, to
+# $FLY_CONFIG_DIR/logs/flyctl-*.log, and writes none when logs is a file.
+export FLY_CONFIG_DIR="$HOME/.fly"
+mkdir -p "$FLY_CONFIG_DIR"
+: >"$FLY_CONFIG_DIR/logs"
 export XDG_CONFIG_HOME="$WORK/xdg"
 export WRANGLER_LOG_PATH="$WORK/wrangler.log"
 export GOPATH="$WORK/go"
@@ -221,7 +239,7 @@ deploy() {
 # Cloudflare API reads; only `result` is printed, errors print their codes.
 cloudflare() {
   local path=$1 body
-  body=$(curl -sS -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" "${API}${path}") || return 1
+  body=$(curl -sS -H @<(bearer "$CLOUDFLARE_API_TOKEN") "${API}${path}") || return 1
   if [ "$(jq -r .success <<<"$body")" != true ]; then
     jq -r --arg p "$path" '"eae-deploy: GET \($p): " + (.errors // [] | map("\(.code) \(.message)") | join("; "))' \
       <<<"$body" >&2
@@ -232,7 +250,7 @@ cloudflare() {
 
 cloudflare_mutation() {
   local method=$1 path=$2 body
-  body=$(curl -sS -X "$method" -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+  body=$(curl -sS -X "$method" -H @<(bearer "$CLOUDFLARE_API_TOKEN") \
     "${API}${path}") || return 1
   # Script deletion answers 204 with no body.
   [ -n "$body" ] || return 0
@@ -353,11 +371,11 @@ do_setup() {
   }
 
   call() {
-    curl -sS -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" "$@" | call_result
+    curl -sS -H @<(bearer "$CLOUDFLARE_API_TOKEN") "$@" | call_result
   }
 
   # 10007: the account has no workers.dev subdomain yet.
-  response=$(curl -sS -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+  response=$(curl -sS -H @<(bearer "$CLOUDFLARE_API_TOKEN") \
     "${API}/accounts/${CF_ACCOUNT}/workers/subdomain") ||
     die "setup: request to the Cloudflare API failed"
   if printf '%s' "$response" | jq -e '.errors // [] | any(.code == 10007)' >/dev/null; then
@@ -463,19 +481,22 @@ do_admin() {
   deploy admin
 }
 
-# Management API calls. Bodies travel on stdin and responses stay out of the
-# terminal: an error prints only the status and the API's message.
+# Management API calls. Bodies travel on stdin, and responses, which can hold
+# secret keys, stay in memory and out of the terminal: an error prints only the
+# status and the API's message.
 management() {
-  local method=$1 path=$2 body=${3:-} status
-  status=$(printf '%s' "$body" | curl -sS -o "$WORK/management.out" -w '%{http_code}' \
-    -X "$method" -H "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" \
+  local method=$1 path=$2 body=${3:-} out status
+  out=$(printf '%s' "$body" | curl -sS -w '\n%{http_code}' \
+    -X "$method" -H @<(bearer "$SUPABASE_ACCESS_TOKEN") \
     -H 'Content-Type: application/json' ${body:+--data-binary @-} \
     "${SUPABASE_API}${path}") || return 1
+  status=${out##*$'\n'}
+  out=${out%$'\n'*}
   case $status in
-    2??) cat "$WORK/management.out" ;;
+    2??) printf '%s' "$out" ;;
     *)
       printf 'eae-deploy: %s %s: HTTP %s %s\n' "$method" "$path" "$status" \
-        "$(jq -r '.message // empty' "$WORK/management.out" 2>/dev/null)" >&2
+        "$(jq -r '.message // empty' <<<"$out" 2>/dev/null)" >&2
       return 1
       ;;
   esac
@@ -487,15 +508,14 @@ secret_key() {
   if [ -z "$SUPABASE_SECRET_KEY" ]; then
     SUPABASE_SECRET_KEY=$(management GET "/projects/${SUPABASE_REF}/api-keys?reveal=true" |
       jq -er 'map(select(.type == "secret")) + map(select(.name == "service_role"))
-        | first | .api_key') || die "could not read the project's secret API key"
+        | first | .api_key' 2>/dev/null) || die "could not read the project's secret API key"
   fi
 }
 
 storage() {
   local method=$1 path=$2 body=${3:-} status
   status=$(printf '%s' "$body" | curl -sS -o "$WORK/storage.out" -w '%{http_code}' \
-    -X "$method" -H "apikey: ${SUPABASE_SECRET_KEY}" \
-    -H "Authorization: Bearer ${SUPABASE_SECRET_KEY}" \
+    -X "$method" -H @<(key_headers "$SUPABASE_SECRET_KEY") \
     -H 'Content-Type: application/json' ${body:+--data-binary @-} \
     "${SUPABASE_URL}/storage/v1${path}") || return 1
   case $status in
@@ -668,15 +688,14 @@ supabase_migrations() {
 supabase_api_docs() {
   local object="docs/rest-api.json" status
   secret_key
-  status=$(curl -sS -o "$WORK/openapi.json" -w '%{http_code}' -H "apikey: ${SUPABASE_SECRET_KEY}" \
-    -H "Authorization: Bearer ${SUPABASE_SECRET_KEY}" "${SUPABASE_URL}/rest/v1/") ||
+  status=$(curl -sS -o "$WORK/openapi.json" -w '%{http_code}' -H @<(key_headers "$SUPABASE_SECRET_KEY") \
+    "${SUPABASE_URL}/rest/v1/") ||
     die "supabase: could not read the REST API's description"
   [ "$status" = 200 ] || die "supabase: the REST API's description: HTTP ${status}"
   jq --arg host "${SUPABASE_URL#*://}" --arg scheme "${SUPABASE_URL%%://*}" \
     -f "$API_DOCS_JQ" "$WORK/openapi.json" >"$WORK/rest-api.json"
 
-  status=$(curl -sS -o "$WORK/rest-api.live" -w '%{http_code}' -H "apikey: ${SUPABASE_SECRET_KEY}" \
-    -H "Authorization: Bearer ${SUPABASE_SECRET_KEY}" \
+  status=$(curl -sS -o "$WORK/rest-api.live" -w '%{http_code}' -H @<(key_headers "$SUPABASE_SECRET_KEY") \
     "${SUPABASE_URL}/storage/v1/object/authenticated/${object}") || status=000
   if [ "$status" = 200 ] && cmp -s "$WORK/rest-api.live" "$WORK/rest-api.json"; then
     note "supabase: API docs up to date"
@@ -685,7 +704,7 @@ supabase_api_docs() {
   drift "supabase: API docs at ${object} differ" || return 0
 
   status=$(curl -sS -o "$WORK/rest-api.out" -w '%{http_code}' -X POST \
-    -H "apikey: ${SUPABASE_SECRET_KEY}" -H "Authorization: Bearer ${SUPABASE_SECRET_KEY}" \
+    -H @<(key_headers "$SUPABASE_SECRET_KEY") \
     -H 'Content-Type: application/json' -H 'x-upsert: true' -H 'Cache-Control: max-age=60' \
     --data-binary "@$WORK/rest-api.json" "${SUPABASE_URL}/storage/v1/object/${object}") || status=000
   [ "$status" = 200 ] || die "supabase: could not publish ${object}: HTTP ${status}"
@@ -804,7 +823,7 @@ verify_external_bucket() {
   directory=$(jq -r '.directory // ""' <<<"$bucket")
   host="$(jq -r .bucket <<<"$bucket").s3.${region}.$(jq -r .provider <<<"$bucket" | sed 's/^s3\.//')"
   status=$(curl -sS -o "$WORK/bucket-check.out" -w '%{http_code}' \
-    --aws-sigv4 "aws:amz:${region}:s3" --user "${key}:${secret}" \
+    --aws-sigv4 "aws:amz:${region}:s3" --config <(curl_user "$key" "$secret") \
     -H 'x-amz-content-sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' \
     "https://${host}/?list-type=2&max-keys=1&prefix=${directory%/}/") ||
     die "workers: bucket ${name}: request failed"
@@ -817,6 +836,20 @@ verify_external_bucket() {
       ;;
     *) die "workers: bucket ${name} (${host}): HTTP ${status} ${code}" ;;
   esac
+}
+
+# One line of `flyctl secrets import`, which reads stdin, keeping the value off
+# the command line. Its parser keeps a value verbatim unless it spans lines,
+# is empty, starts with a space or a quote, or has a # after an even number of
+# quotes; those are refused rather than altered.
+fly_secret() {
+  local before=${2%%#*} quotes
+  quotes=${before//[^\"]/}
+  case $2 in '' | ' '* | '"'* | *$'\n'* | *$'\r'*) return 1 ;; esac
+  if [ "$before" != "$2" ] && [ $((${#quotes} % 2)) -eq 0 ]; then
+    return 1
+  fi
+  printf '%s=%s\n' "$1" "$2"
 }
 
 # workers.external_buckets with their credentials, as paver's buckets file
@@ -834,8 +867,10 @@ external_buckets() {
       die "workers: bucket ${name} needs ${key_var} and ${secret_var}"
     # stdout is the JSON this returns.
     verify_external_bucket "$bucket" "${!key_var}" "${!secret_var}" >&2
-    all=$(jq -c --argjson b "$bucket" --arg k "${!key_var}" --arg s "${!secret_var}" \
-      '. + [$b | del(.geography) + {key: $k, secret: $s}]' <<<"$all")
+    # jq reads them from its environment, and its errors could echo them.
+    all=$(BUCKET_KEY=${!key_var} BUCKET_SECRET=${!secret_var} jq -c --argjson b "$bucket" \
+      '. + [$b | del(.geography) + {key: $ENV.BUCKET_KEY, secret: $ENV.BUCKET_SECRET}]' \
+      <<<"$all" 2>/dev/null) || die "workers: could not add bucket ${name}"
   done < <(jq -c '.workers.external_buckets // [] | .[]' "$ENV_FILE")
   printf '%s' "$all"
 }
@@ -889,7 +924,7 @@ check_workers() {
 }
 
 do_workers() {
-  local app org region ctx config external imported
+  local app org region ctx config external secrets imported
   project
   app=$(require .workers.fly.app)
   org=$(require .workers.fly.org)
@@ -944,17 +979,19 @@ do_workers() {
   jq -e 'type == "array"' <<<"$external" >/dev/null 2>&1 ||
     die "workers: the external bucket list is not a JSON array"
   secret_key
-  # Import replaces the whole secret set, so removed bucket credentials go too.
-  # Staged secrets are not applied reliably when a new app's first deploy rolls
-  # a Machine at the same time; the Machine must have them before it starts.
+  # PAVER_EXTERNAL_BUCKETS is the whole list, so a bucket dropped from the
+  # file loses its credentials too. Staged secrets are not applied reliably
+  # when a new app's first deploy rolls a Machine at the same time; the
+  # Machine must have them before it starts.
   note "workers: setting Fly secrets on ${app}"
-  # Arguments preserve the bucket JSON verbatim; import's dotenv parser does not.
-  if ! flyctl secrets set --app "$app" --detach \
-    "SUPABASE_SECRET_KEY=$SUPABASE_SECRET_KEY" "PAVER_EXTERNAL_BUCKETS=$external" \
-    >"$WORK/fly-secrets.log" 2>&1; then
-    die "workers: Fly refused its secrets (output suppressed: errors can echo values)"
-  fi
+  secrets=$(fly_secret SUPABASE_SECRET_KEY "$SUPABASE_SECRET_KEY" &&
+    fly_secret PAVER_EXTERNAL_BUCKETS "$external") ||
+    die "workers: a secret has a form Fly's import would alter"
   external=""
+  # Fly's errors can echo the values they reject, so none of its output shows.
+  printf '%s\n' "$secrets" | flyctl secrets import --app "$app" --detach >/dev/null 2>&1 ||
+    die "workers: Fly refused its secrets"
+  secrets=""
   # Never roll a Machine until both secrets have landed.
   imported=$(flyctl secrets list --app "$app" --json) || die "workers: could not verify Fly's secrets"
   jq -e 'map(.Name) as $names | ["SUPABASE_SECRET_KEY", "PAVER_EXTERNAL_BUCKETS"]
@@ -1092,6 +1129,7 @@ smoke() {
     for name in paver departer; do
       want=$(cat "$WORK/workers-context/.revisions/$name")
       tries=0
+      note "smoke: waiting for ${WORKERS_ORIGIN}/${name} to run ${want} (up to 10 minutes)"
       until got=$(curl -fsS -m 30 "${WORKERS_ORIGIN}/${name}/commit" 2>/dev/null) &&
         [ "$got" = "$want" ]; do
         tries=$((tries + 1))

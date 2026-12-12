@@ -23,7 +23,7 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
 api() {
-	curl -sS --fail-with-body -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" "$@" "$API"
+	curl -sS --fail-with-body -H @<(printf 'Authorization: Bearer %s\n' "$SUPABASE_ACCESS_TOKEN") "$@" "$API"
 }
 
 # One file per field, so the diff reads as templates rather than JSON strings.
@@ -31,11 +31,11 @@ api() {
 fetch() {
 	rm -rf "${WORK:?}/$ref"
 	mkdir -p "$WORK/$ref"
-	api > "$WORK/config.json"
+	config=$(api)
 	jq -r 'keys[]' "$MAIL_TEMPLATES/auth.json" | while read -r k; do
-		jq -j --arg k "$k" '.[$k] // ""' "$WORK/config.json" > "$WORK/$ref/$k"
+		printf '%s' "$config" | jq -j --arg k "$k" '.[$k] // ""' > "$WORK/$ref/$k"
 	done
-	rm -f "$WORK/config.json"
+	config=""
 }
 
 mkdir -p "$WORK/built"

@@ -145,10 +145,11 @@ step "Merging users whose emails differ only in case..."
 # Before the accounts exist, it reports every user as lacking one.
 target -f "$REPO/database/scripts/dedupe-users.sql" 2>&1 | { grep -v 'no Auth account' || true; }
 
+# The key and the body, which can hold a password, stay off the command line.
 auth() {
-	curl -s -o "$WORK/auth.out" -w '%{http_code}' -X "$1" "$TARGET_URL/auth/v1/admin/users$2" \
-		-H "apikey: $TARGET_SECRET_KEY" -H "Authorization: Bearer $TARGET_SECRET_KEY" \
-		-H "Content-Type: application/json" -d "$3"
+	printf '%s' "$3" | curl -s -o "$WORK/auth.out" -w '%{http_code}' -X "$1" "$TARGET_URL/auth/v1/admin/users$2" \
+		-H @<(printf 'apikey: %s\nAuthorization: Bearer %s\n' "$TARGET_SECRET_KEY" "$TARGET_SECRET_KEY") \
+		-H "Content-Type: application/json" --data-binary @-
 }
 
 target -At -F $'\t' -c "select id, email, coalesce(role::text, 'guest') from public.users order by email" >"$WORK/users"
@@ -166,8 +167,8 @@ progress() {
 while IFS=$'\t' read -r id email role; do
 	done_=$((done_ + 1))
 	meta=$(jq -nc --arg role "$role" '{role: $role, provider: "email", providers: ["email"]}')
-	status=$(auth POST "" "$(jq -nc --arg id "$id" --arg email "$email" --argjson meta "$meta" --arg password "$LOAD_PASSWORD" \
-		'{id: $id, email: $email, email_confirm: true, app_metadata: $meta} + if $password == "" then {} else {password: $password} end')")
+	status=$(auth POST "" "$(LOAD_PASSWORD=$LOAD_PASSWORD jq -nc --arg id "$id" --arg email "$email" --argjson meta "$meta" \
+		'{id: $id, email: $email, email_confirm: true, app_metadata: $meta} + if $ENV.LOAD_PASSWORD == "" then {} else {password: $ENV.LOAD_PASSWORD} end')")
 	case $status in
 		200 | 201) created=$((created + 1)); progress; continue ;;
 		409 | 422) status=$(auth PUT "/$id" "$(jq -nc --argjson meta "$meta" '{app_metadata: $meta}')") ;;
@@ -193,7 +194,7 @@ if [ -n "$LOAD_TEST_USERS" ]; then
 	for email in "${test_users[@]}"; do
 		id=$(echo "select id from auth.users where lower(email) = lower(:'email')" | target -At -v email="$email")
 		[ -n "$id" ] || { echo "no Auth account for test user $email" >&2; failed=$((failed + 1)); continue; }
-		status=$(auth PUT "/$id" "$(jq -nc --arg p "$LOAD_TEST_PASSWORD" '{password: $p}')")
+		status=$(auth PUT "/$id" "$(LOAD_TEST_PASSWORD=$LOAD_TEST_PASSWORD jq -nc '{password: $ENV.LOAD_TEST_PASSWORD}')")
 		[ "$status" = 200 ] || { echo "password for $email: HTTP $status" >&2; failed=$((failed + 1)); }
 	done
 fi

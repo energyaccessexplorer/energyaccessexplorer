@@ -116,8 +116,9 @@ target() {
 }
 
 storage() {
-	curl -s -o "$WORK/storage.out" -w '%{http_code}' -H "apikey: $TARGET_SECRET_KEY" \
-		-H "Authorization: Bearer $TARGET_SECRET_KEY" -H "Content-Type: application/json" "$@"
+	curl -s -o "$WORK/storage.out" -w '%{http_code}' \
+		-H @<(printf 'apikey: %s\nAuthorization: Bearer %s\n' "$TARGET_SECRET_KEY" "$TARGET_SECRET_KEY") \
+		-H "Content-Type: application/json" "$@"
 }
 
 lines() {
@@ -311,9 +312,9 @@ for b in $(jq -r 'keys[]' <<<"$HOMES"); do
 done
 
 # Paver gets only the project's buckets, in its environment, never on disk.
-PAVER_BUCKETS_JSON=$(jq -nc --argjson homes "$HOMES" --arg public "$PUBLIC" \
-	--arg storage "$TARGET_URL/storage/v1" --arg key "$TARGET_SECRET_KEY" \
-	'$homes | keys | map({name: ., provider: "supabase", bucket: ., public: $public, storage: $storage, service_key: $key})')
+PAVER_BUCKETS_JSON=$(TARGET_SECRET_KEY=$TARGET_SECRET_KEY jq -nc --argjson homes "$HOMES" --arg public "$PUBLIC" \
+	--arg storage "$TARGET_URL/storage/v1" \
+	'$homes | keys | map({name: ., provider: "supabase", bucket: ., public: $public, storage: $storage, service_key: $ENV.TARGET_SECRET_KEY})')
 export PAVER_BUCKETS_JSON
 
 # Jobs from a SQL file ($1, path from the repo root), each given its

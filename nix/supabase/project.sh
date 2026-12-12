@@ -25,22 +25,21 @@ die() {
 
 : "${SUPABASE_ACCESS_TOKEN:?a Supabase personal access token}"
 
-# Responses stay out of the terminal: an error prints only the status and
-# the API's message.
+# Responses, which can hold secret keys, stay in memory and out of the
+# terminal: an error prints only the status and the API's message.
 call() {
 	local method=$1 path=$2 body=${3:-} out status
-	out=$(mktemp)
-	status=$(printf '%s' "$body" | curl -sS -o "$out" -w '%{http_code}' -X "$method" \
-		-H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' \
-		${body:+--data-binary @-} "$API$path") || { rm -f "$out"; return 1; }
+	out=$(printf '%s' "$body" | curl -sS -w '\n%{http_code}' -X "$method" \
+		-H @<(printf 'Authorization: Bearer %s\n' "$SUPABASE_ACCESS_TOKEN") -H 'Content-Type: application/json' \
+		${body:+--data-binary @-} "$API$path") || return 1
+	status=${out##*$'\n'}
+	out=${out%$'\n'*}
 	if [ "${status:0:1}" != 2 ]; then
 		printf 'supabase-project: %s %s: HTTP %s %s\n' "$method" "$path" "$status" \
-			"$(jq -r '.message // empty' "$out" 2>/dev/null)" >&2
-		rm -f "$out"
+			"$(jq -r '.message // empty' <<<"$out" 2>/dev/null)" >&2
 		return 1
 	fi
-	cat "$out"
-	rm -f "$out"
+	printf '%s' "$out"
 }
 
 field() {
@@ -86,8 +85,7 @@ ensure() {
 		: "${SUPABASE_DB_PASSWORD:?creating $NAME needs SUPABASE_DB_PASSWORD}"
 		size=$(jq -r '.supabase.instance_size // empty' "$FILE")
 		body=$(jq -n --arg name "$NAME" --arg org "$ORG" --arg region "$region" --arg size "$size" \
-			--arg pass "$SUPABASE_DB_PASSWORD" \
-			'{name: $name, organization_slug: $org, db_pass: $pass,
+			'{name: $name, organization_slug: $org, db_pass: $ENV.SUPABASE_DB_PASSWORD,
 			  region_selection: {type: "specific", code: $region}}
 			 + (if $size == "" then {} else {desired_instance_size: $size} end)')
 		ref=$(call POST /projects "$body" | jq -er .ref) || die "could not create $NAME in $ORG"
@@ -135,7 +133,7 @@ show)
 ensure) ensure ;;
 secret-key)
 	call GET "/projects/$2/api-keys?reveal=true" |
-		jq -er 'map(select(.type == "secret")) + map(select(.name == "service_role")) | first | .api_key' ||
+		jq -er 'map(select(.type == "secret")) + map(select(.name == "service_role")) | first | .api_key' 2>/dev/null ||
 		die "could not read the secret API key of $2"
 	;;
 esac

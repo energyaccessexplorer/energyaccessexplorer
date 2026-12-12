@@ -13,8 +13,7 @@ cd "$OFFROAD_WORKSPACE"
 IDSFILE="$builds/$id" ID="$id" bmake gobuild website tool fetch zip "os=$os"
 
 curl -fsS -X POST \
-  -H "apikey: $SUPABASE_SECRET_KEY" \
-  -H "Authorization: Bearer $SUPABASE_SECRET_KEY" \
+  -H @<(printf 'apikey: %s\nAuthorization: Bearer %s\n' "$SUPABASE_SECRET_KEY" "$SUPABASE_SECRET_KEY") \
   -H "Content-Type: application/zip" \
   -H "x-upsert: true" \
   --data-binary "@$zip" \

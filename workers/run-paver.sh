@@ -16,15 +16,18 @@
 
 mkdir -p "$PAVER_DIR/work"
 
+# The credentials reach jq through its environment, and its errors could echo
+# them: the list is checked first, quietly.
+export PAVER_EXTERNAL_BUCKETS=${PAVER_EXTERNAL_BUCKETS:-[]}
+jq -e -n '$ENV.PAVER_EXTERNAL_BUCKETS | fromjson | type == "array"' >/dev/null 2>&1 ||
+  { echo "run-paver: PAVER_EXTERNAL_BUCKETS is not a JSON array" >&2; exit 1; }
 PAVER_BUCKETS_JSON=$(jq -nc \
   --argjson buckets "$PAVER_BUCKETS" \
-  --argjson external "${PAVER_EXTERNAL_BUCKETS:-[]}" \
   --arg url "$SUPABASE_URL" \
-  --arg key "$SUPABASE_SECRET_KEY" \
   '($buckets | map({name, provider: "supabase", bucket, directory,
       public: ($url + "/storage/v1/object/public"),
       storage: ($url + "/storage/v1"),
-      service_key: $key})) + $external')
+      service_key: $ENV.SUPABASE_SECRET_KEY})) + ($ENV.PAVER_EXTERNAL_BUCKETS | fromjson)')
 export PAVER_BUCKETS_JSON
 unset PAVER_EXTERNAL_BUCKETS SUPABASE_SECRET_KEY
 
