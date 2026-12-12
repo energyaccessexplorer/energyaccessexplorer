@@ -18,5 +18,9 @@ STATUS_ENDPOINT = "http://eae.localhost/status"
 UPLOAD_BUCKET = "wri-public-data"
 UPLOAD_PREFIX = "EnergyAccess/uploads"
 
+# Paver bucket names (admin's upload_platform) mapped to a Supabase bucket of
+# their own; a platform missing here is outside Supabase, signed by paver.
+UPLOAD_BUCKETS = {}
+
 # Password recovery stays in the deployment that asked for it.
 EMAIL_RESET ?= "https://www.energyaccessexplorer.org/password-reset/"

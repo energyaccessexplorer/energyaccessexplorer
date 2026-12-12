@@ -35,6 +35,7 @@ build: check-supabase deps
 		| jq '.departer_endpoint = ${DEPARTER_ENDPOINT}' \
 		| jq '.status = ${STATUS_ENDPOINT}' \
 		| jq '.upload_bucket = ${UPLOAD_BUCKET}' \
+		| jq '.upload_buckets = ${UPLOAD_BUCKETS}' \
 		| jq '.upload_prefix = ${UPLOAD_PREFIX}' \
 		| jq '.email_reset = ${EMAIL_RESET}' \
 		> tmpconfig

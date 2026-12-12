@@ -1267,9 +1267,10 @@ function upload() {
 	const storage = config.upload === "s3";
 	const maas = and$1(!storage, !!config.upload);
 
-	// Public URL of the object signupload() writes, derived from the same two
-	// names so the field can never point somewhere the PUT did not write.
-	const bucket = `${config.supabase_url}/storage/v1/object/public/${config.upload_bucket}/${config.upload_prefix}/`;
+	// Public URL of the objects signupload() writes into bucket b, derived from
+	// the same names so the field can never point somewhere the PUT did not write.
+	const public_prefix = b => `${config.supabase_url}/storage/v1/object/public/${b}/${config.upload_prefix}/`;
+	const bucket = public_prefix(config.upload_bucket);
 
 	const storage_modal = new modal({ "id": 'storage-modal' });
 
@@ -1406,9 +1407,9 @@ function upload() {
 	}
 	// Storage's signed upload URL names the object in the bucket; the PUT below
 	// carries the file, and the object is public once written.
-	function signupload(file) {
+	function signupload(file, b = config.upload_bucket) {
 		const object = `${config.upload_prefix}/${file.key}`;
-		const url = `${config.supabase_url}/storage/v1/object/upload/sign/${config.upload_bucket}/${object}`;
+		const url = `${config.supabase_url}/storage/v1/object/upload/sign/${b}/${object}`;
 
 		return fetch(url, {
 			"method":  'POST',
@@ -1583,7 +1584,17 @@ Saved as: <br><br>
 				await scm.upload_platform(__data) :
 				null;
 
-			if (storage && platform) {
+			// A platform with a Supabase bucket of its own is uploaded to like the
+			// default one; any other is a bucket outside Supabase.
+			const own = platform && config.upload_buckets?.[platform];
+
+			if (storage && own) {
+				fn = Whatever
+					.then(_ => signupload(file, own))
+					.then(u => upload(u, file, p))
+					.then(_ => file.url = public_prefix(own) + file.key);
+			}
+			else if (storage && platform) {
 				fn = Whatever
 					.then(_ => paversign(file, platform))
 					.then(u => upload(u, file, p))
