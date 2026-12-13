@@ -1,3 +1,5 @@
+# shellcheck shell=bash
+#
 # migrate-infra — move EAE's legacy database and files onto a Supabase
 # project, as often as needed until the project takes over: every step is
 # rerun safely, and a rerun reloads what changed in legacy and resumes the files.
@@ -52,10 +54,10 @@
 #
 # and may set MIGRATE_CONFIRM (ask before writing, unless MIGRATE_YES=1) and
 # LOAD_FIXUP_SQL (run on the target after db, with :base its URL).
-# REPAVE_COUNTRY_BUCKETS, REPAVE_KEEP_PREFIXES and
-# REPAVE_KEEP_PREFIXES_ENVIRONMENT (the environment whose external buckets are
-# kept, staging's being production's) say what the environment file would. Paths
-# are from the repo root, where this runs.
+# REPAVE_COUNTRY_BUCKETS, REPAVE_KEEP_PREFIXES and REPAVE_KEEP_PREFIXES_FROM
+# override what the environment file routes and keeps: the latter names the
+# environment whose external buckets are kept, its own by default. Paths are
+# from the repo root, where this runs.
 
 set -euo pipefail
 
@@ -104,35 +106,18 @@ while IFS=$'\t' read -r name value; do
 done < <(jq -r --arg t "$TARGET" '.defaults + .[$t] | to_entries[] | "\(.key)\t\(.value | tostring)"' "$MIGRATE_TARGETS")
 
 # An environment file is a deployment input, not part of the committed tree, so
-# what it decides about the buckets is read here rather than by the flake.
+# what it routes the files to and what it keeps outside the buckets is asked of
+# deploy/env-query.sh here rather than of the flake.
 if [ -n "${TARGET_ENVIRONMENT:-}" ]; then
-	target_file=$REPO/$TARGET_ENVIRONMENT
-	[ -f "$target_file" ] ||
-		die "$TARGET: no $TARGET_ENVIRONMENT (bash deploy/env-file.sh $TARGET renders it)"
+	ENVIRONMENT=$(basename "$TARGET_ENVIRONMENT" .json)
 	if [ -z "${REPAVE_COUNTRY_BUCKETS:-}" ]; then
-		REPAVE_COUNTRY_BUCKETS=$(jq -r '[.workers.paver_buckets[]
-			| select(.geography)
-			| "\(.geography)=\(.bucket)"] | join(",")' "$target_file") ||
-			die "$TARGET: could not read $TARGET_ENVIRONMENT's paver buckets"
+		REPAVE_COUNTRY_BUCKETS=$(bash "$REPO/deploy/env-query.sh" "$ENVIRONMENT" paver-buckets)
 	fi
 	if [ -z "${REPAVE_KEEP_PREFIXES:-}" ]; then
-		kept=${REPAVE_KEEP_PREFIXES_ENVIRONMENT:-}
-		if [ -n "$kept" ]; then
-			kept_file=$REPO/environments/$kept.json
-			[ -f "$kept_file" ] ||
-				die "$TARGET: no environments/$kept.json, whose external buckets are kept"
-		else
-			kept_file=$target_file
-		fi
-		REPAVE_KEEP_PREFIXES=$(jq -r '[(.workers.external_buckets // [])[]
-			| . as $b
-			| ($b.provider | sub("^s3\\."; "")) as $rest
-			| ["https://\($b.bucket).\($b.provider)/", "https://\($b.provider)/\($b.bucket)/"]
-			  + (if ($b | has("region")) and $rest != $b.provider then
-				["https://\($b.bucket).s3.\($b.region).\($rest)/", "https://s3.\($b.region).\($rest)/\($b.bucket)/"]
-			    else [] end)]
-			| add // [] | join(",")' "$kept_file") ||
-			die "$TARGET: could not read $(basename "$kept_file")'s external buckets"
+		# Staging repaves into its own bucket, so the files production already
+		# keeps outside Supabase are the ones that must stay put.
+		REPAVE_KEEP_PREFIXES=$(bash "$REPO/deploy/env-query.sh" \
+			"${REPAVE_KEEP_PREFIXES_FROM:-$ENVIRONMENT}" keep-prefixes)
 	fi
 	export REPAVE_COUNTRY_BUCKETS REPAVE_KEEP_PREFIXES
 fi

@@ -28,7 +28,8 @@ let
 
   # Per-target values; environment variables override them for one run. What an
   # environment file decides -- its paver buckets and the external buckets kept
-  # -- migrate-infra reads at run time, the file being a deployment input.
+  # -- migrate-infra asks deploy/env-query.sh at run time, the file being a
+  # deployment input the flake cannot read.
   migrate-targets =
     let
       env = builtins.mapAttrs (_: v:
@@ -75,12 +76,11 @@ let
       # Staging preserves the files production keeps outside Supabase.
       staging = {
         TARGET_ENVIRONMENT = "environments/staging.json";
-        REPAVE_KEEP_PREFIXES_ENVIRONMENT = "production";
+        REPAVE_KEEP_PREFIXES_FROM = "production";
       };
 
       production = {
         TARGET_ENVIRONMENT = "environments/production.json";
-        REPAVE_KEEP_PREFIXES_ENVIRONMENT = "production";
         MIGRATE_CONFIRM = true;
       };
     }));
