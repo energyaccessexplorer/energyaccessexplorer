@@ -10,7 +10,7 @@ SUPABASE_API="https://api.supabase.com/v1"
 
 usage() {
   cat >&2 <<'EOF'
-usage: eae-deploy [--dry-run | --check] <environment> <app>...
+usage: eae-deploy [--dry-run | --check] [--force] <environment> <app>...
        eae-deploy [--dry-run] down <environment> --yes=<environment>
 
   apps: setup supabase auth workers website tool admin router — always run
@@ -24,6 +24,13 @@ usage: eae-deploy [--dry-run | --check] <environment> <app>...
              setup, no smoke checks.
   --check    read only: report what differs from the environment file and
              this tree; exit 3 when anything does. Starts nothing.
+  --force    build and deploy website, tool, admin and workers even when what
+             runs already carries this tree's tag.
+
+  The workers image is x86_64-linux. A Mac builds it through the builders in
+  nix.conf, or, with EAE_BUILD_HOST=<user>@<host>, over this shell's own ssh to
+  a Linux machine, which is what lets an ssh agent unlock the key. The image is
+  streamed from there and never copied back.
 
   SUPABASE_ACCESS_TOKEN looks the Supabase project up by name; a dry run
   without it builds against a placeholder project.
@@ -55,6 +62,7 @@ curl_user() {
 
 DRY_RUN=0
 CHECK=0
+FORCE=0
 DOWN=0
 DRIFT=0
 YES=""
@@ -67,6 +75,7 @@ for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
     --check) CHECK=1 ;;
+    --force) FORCE=1 ;;
     --yes=*) YES=${arg#--yes=} ;;
     -h | --help) usage ;;
     -*) usage ;;
@@ -143,12 +152,18 @@ SUPABASE_ANON_KEY=""
 SUPABASE_POOLER=""
 SUPABASE_SECRET_KEY=""
 PROJECT_MISSING=0
+WORKERS_CTX=""
+WORKERS_DRV=""
+DEPLOYED=()
 
 export CLOUDFLARE_ACCOUNT_ID="$CF_ACCOUNT"
 export WRANGLER_SEND_METRICS=false
 
-# wrangler, npm and go all want a writable HOME under the sandbox.
+# wrangler, npm and go all want a writable HOME under the sandbox. The real
+# path, because a path: flake input may not go through a symlink and macOS's
+# /tmp is one.
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/eae-deploy.XXXXXX")
+WORK=$(cd "$WORK" && pwd -P)
 cleanup() {
   SUPABASE_SECRET_KEY=""
   rm -rf "$WORK"
@@ -202,13 +217,19 @@ assets_config() {
 inputs_tag() {
   local app=$1 source settings
   case $app in
-    router) source=$(git hash-object deploy/router/index.js) ;;
+    router) source="$(git hash-object deploy/router/index.js)
+$(declare -f do_router deploy)" ;;
     workers)
-      source="$(git rev-parse HEAD:workers HEAD:flake.lock)
-$(git -C paver rev-parse HEAD) $(git -C departer rev-parse HEAD) $(git -C offroad rev-parse HEAD)"
+      [ -n "$WORKERS_DRV" ] || die "workers: the image is not evaluated yet"
+      source="${WORKERS_DRV}
+$(declare -f do_workers)"
       ;;
-    tool) source="$(git -C tool rev-parse HEAD) ${WEB_ASSETS}" ;;
-    *) source=$(git -C "$app" rev-parse HEAD) ;;
+    *)
+      source="$(git -C "$app" rev-parse HEAD)
+$(git hash-object flake.lock deploy/package-lock.json)
+$(declare -f "do_${app}" extract assets_config prefixed_root deploy)"
+      [ "$app" != tool ] || source+=" ${WEB_ASSETS}"
+      ;;
   esac
   case $app in
     website) settings='{website, origin}' ;;
@@ -233,6 +254,7 @@ deploy() {
   else
     note "deploying ${app} (${WORK}/${app}.wrangler.json)"
     wrangler deploy --config "$config" --tag "$(inputs_tag "$app")"
+    DEPLOYED+=("$app")
   fi
 }
 
@@ -323,6 +345,31 @@ requested() {
     fi
   done
   return 1
+}
+
+deployed() {
+  local app
+  for app in "${DEPLOYED[@]}"; do
+    if [ "$app" = "$1" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# A built app whose Worker already runs this tree's tag is not built again.
+# The router is not built, deploys in seconds and converges its routes, so it
+# always deploys.
+unchanged() {
+  local app=$1 name want have
+  [ "$FORCE" -eq 0 ] && [ "$DRY_RUN" -eq 0 ] && [ "$CHECK" -eq 0 ] || return 1
+  case $app in website | tool | admin) ;; *) return 1 ;; esac
+  project
+  name="${CF_NAME}-${app}"
+  want=$(inputs_tag "$app")
+  have=$(worker_tag "$name")
+  [ "$have" = "$want" ] || return 1
+  note "${app}: ${name} already runs ${want}; not built again"
 }
 
 # The apps under their own path prefix, as the router forwards them unrepaired:
@@ -643,11 +690,14 @@ supabase_settings() {
 db_push() {
   PGPASSWORD="$SUPABASE_DB_PASSWORD" supabase db push --yes --include-seed \
     --workdir "$WORK/src/database" \
-    --db-url "postgresql://postgres.${SUPABASE_REF}@${SUPABASE_POOLER}:5432/postgres" "$@" 2>&1
+    --db-url "postgresql://postgres.${SUPABASE_REF}@${SUPABASE_POOLER}/postgres" "$@" 2>&1
 }
 
 pending_seeds() {
-  db_push --dry-run | awk '/^Would seed/ { on = 1; next } on && sub(/^ *• /, "") { print; next } { on = 0 }'
+  local out
+  out=$(db_push --dry-run) || { printf '%s\n' "$out" >&2; return 1; }
+  printf '%s\n' "$out" |
+    awk '/^Would seed/ { on = 1; next } on && sub(/^ *• /, "") { print; next } { on = 0 }'
 }
 
 # Pending migrations are those of the committed database tree the project's
@@ -786,9 +836,10 @@ do_auth() {
   mail-templates push "$SUPABASE_REF"
 }
 
-# The workers image is built on Fly's builder from the committed trees of the
-# root and the submodules it builds, never the working copy.
+# Sets WORKERS_CTX, once: the committed trees of the root and the submodules
+# the workers image is built from, never the working copy.
 workers_context() {
+  [ -z "$WORKERS_CTX" ] || return 0
   local ctx="$WORK/workers-context" name sha
   mkdir -p "$ctx/.revisions"
   git archive HEAD | tar -x -C "$ctx"
@@ -803,7 +854,88 @@ workers_context() {
     printf '%s' "$sha" >"$ctx/.revisions/$name"
     printf '%s %s\n' "$name" "$sha"
   done
-  printf '%s' "$ctx"
+  WORKERS_CTX=$ctx
+}
+
+WORKERS_IMAGE_ATTR="packages.x86_64-linux.workers-image"
+
+# Sets WORKERS_DRV, once: the derivation of the image the context builds. It
+# changes exactly when the image would, and takes seconds.
+workers_drv() {
+  [ -z "$WORKERS_DRV" ] || return 0
+  workers_context
+  WORKERS_DRV=$(nix --extra-experimental-features 'nix-command flakes' eval --raw \
+    "path:${WORKERS_CTX}#${WORKERS_IMAGE_ATTR}.drvPath") ||
+    die "workers: could not evaluate the image"
+}
+
+# skopeo's auth file for Fly's registry, which takes the API token as the
+# password of any user.
+fly_registry_auth() {
+  jq -n '{auths: {"registry.fly.io": {auth: ("x:" + $ENV.FLY_API_TOKEN | @base64)}}}' 2>/dev/null
+}
+
+# Builds the image and pushes it as registry.fly.io/<app>:<tag>. The registry
+# already holds every layer of an earlier push, so only changed store paths
+# upload; skopeo's blob cache, kept in cache/skopeo, is what lets it know them.
+#
+# The image is x86_64-linux. A Mac builds it through the builders in nix.conf —
+# the daemon's ssh, so no agent is in reach and the key must be unlocked. With
+# EAE_BUILD_HOST the build goes to that machine over this shell's ssh instead,
+# which an agent can answer for, and the image streams back through the pipe
+# rather than landing in the local store.
+push_workers_image() {
+  local image=$1 stream store=()
+  if [ -n "${EAE_BUILD_HOST:-}" ]; then
+    # Only the build goes out: a flake input cannot be fetched into a remote
+    # store, so evaluation stays in this machine's own.
+    store=(--eval-store "${NIX_REMOTE:-daemon}" --store "ssh-ng://${EAE_BUILD_HOST}")
+    note "workers: building ${WORKERS_IMAGE_ATTR} on ${EAE_BUILD_HOST}"
+  else
+    note "workers: building ${WORKERS_IMAGE_ATTR}"
+  fi
+  stream=$(nix --extra-experimental-features 'nix-command flakes' build "${store[@]}" --no-link \
+    --print-out-paths "path:${WORKERS_CTX}#${WORKERS_IMAGE_ATTR}") ||
+    die "workers: could not build the image"
+  note "workers: pushing ${image}"
+  mkdir -p "$PWD/cache/skopeo"
+  if [ -n "${EAE_BUILD_HOST:-}" ]; then
+    # shellcheck disable=SC2029 # the store path is one we resolved
+    ssh "$EAE_BUILD_HOST" "$stream"
+  else
+    "$stream"
+  fi |
+    XDG_DATA_HOME="$PWD/cache/skopeo" skopeo --insecure-policy copy \
+      --dest-authfile <(fly_registry_auth) docker-archive:/dev/stdin "docker://${image}" ||
+    die "workers: could not push ${image}"
+}
+
+# What differs between app $1's Machines and tag $2, one line each: nothing
+# when its one Machine runs the tag with the declared region and size.
+workers_differences() {
+  local app=$1 want=$2 region size memory machines
+  region=$(require .workers.fly.region)
+  size=$(require .workers.fly.vm_size)
+  memory=$(require .workers.fly.memory)
+  machines=$(flyctl machines list --app "$app" --json) || die "workers: could not list the Machines of ${app}"
+  jq -r --arg region "$region" --arg size "$size" --arg memory "$memory" --arg want "$want" '
+    def mb: ascii_downcase | capture("^(?<n>[0-9]+)(?<u>gb|mb)$")
+      | (.n | tonumber) * (if .u == "gb" then 1024 else 1 end);
+    ($size | capture("^(?<kind>shared|performance)(-cpu)?-(?<cpus>[0-9]+)x$")) as $vm
+    | if length == 0 then "no Machine"
+      elif length > 1 then "\(length) Machines, not one"
+      else .[0] | [
+        (select(.region != $region) | "region \(.region), not \($region)"),
+        (select(.config.guest.cpu_kind != $vm.kind or .config.guest.cpus != ($vm.cpus | tonumber))
+          | "size \(.config.guest.cpu_kind) \(.config.guest.cpus)x, not \($size)"),
+        (select(.config.guest.memory_mb != ($memory | mb)) | "memory \(.config.guest.memory_mb)MB, not \($memory)"),
+        (select(.config.env.EAE_INPUTS != $want) | "runs \(.config.env.EAE_INPUTS // "untagged"), this tree builds \($want)")
+      ] | .[] end' <<<"$machines" || die "workers: could not read the Machines of ${app}"
+}
+
+# Names and digests of app $1's secrets; a digest changes with its value.
+fly_digests() {
+  flyctl secrets list --app "$1" --json | jq -c 'map({Name, Digest}) | sort_by(.Name)'
 }
 
 # The credentials of external bucket $1 come from PAVER_BUCKET_<NAME>_KEY
@@ -877,34 +1009,19 @@ external_buckets() {
 
 # Machine state from the Fly API; the Machine is not started.
 check_workers() {
-  local app org region size memory want machines differences difference bucket name var key_var secret_var
+  local app org want differences difference bucket name var key_var secret_var
   [ -n "${FLY_API_TOKEN:-}" ] || die "workers: FLY_API_TOKEN is not set"
   project || return 0
   app=$(require .workers.fly.app)
   org=$(require .workers.fly.org)
-  region=$(require .workers.fly.region)
-  size=$(require .workers.fly.vm_size)
-  memory=$(require .workers.fly.memory)
+  workers_drv >/dev/null
   want=$(inputs_tag workers)
 
   if ! flyctl apps list --org "$org" --json | jq -e --arg a "$app" 'any(.Name == $a)' >/dev/null; then
     drift "workers: Fly app ${app} is missing" || true
     return 0
   fi
-  machines=$(flyctl machines list --app "$app" --json) || die "workers: could not list the Machines of ${app}"
-  differences=$(jq -r --arg region "$region" --arg size "$size" --arg memory "$memory" --arg want "$want" '
-    def mb: ascii_downcase | capture("^(?<n>[0-9]+)(?<u>gb|mb)$")
-      | (.n | tonumber) * (if .u == "gb" then 1024 else 1 end);
-    ($size | capture("^(?<kind>shared|performance)(-cpu)?-(?<cpus>[0-9]+)x$")) as $vm
-    | if length == 0 then "no Machine"
-      elif length > 1 then "\(length) Machines, not one"
-      else .[0] | [
-        (select(.region != $region) | "region \(.region), not \($region)"),
-        (select(.config.guest.cpu_kind != $vm.kind or .config.guest.cpus != ($vm.cpus | tonumber))
-          | "size \(.config.guest.cpu_kind) \(.config.guest.cpus)x, not \($size)"),
-        (select(.config.guest.memory_mb != ($memory | mb)) | "memory \(.config.guest.memory_mb)MB, not \($memory)"),
-        (select(.config.env.EAE_INPUTS != $want) | "runs \(.config.env.EAE_INPUTS // "untagged"), this tree builds \($want)")
-      ] | .[] end' <<<"$machines") || die "workers: could not read the Machines of ${app}"
+  differences=$(workers_differences "$app" "$want")
   if [ -z "$differences" ]; then
     note "workers: ${app} is up to date (${want})"
   fi
@@ -924,24 +1041,24 @@ check_workers() {
 }
 
 do_workers() {
-  local app org region ctx config external secrets imported
+  local app org region want config differences external secrets before after
   project
   app=$(require .workers.fly.app)
   org=$(require .workers.fly.org)
   region=$(require .workers.fly.region)
   WORKERS_ORIGIN="https://${app}.fly.dev"
 
-  ctx=$(workers_context | tee /dev/stderr | tail -1)
-  config="$ctx/fly.json"
+  workers_drv
+  want=$(inputs_tag workers)
+  config="$WORKERS_CTX/fly.json"
   jq -n \
     --arg app "$app" --arg region "$region" \
     --arg size "$(require .workers.fly.vm_size)" --arg memory "$(require .workers.fly.memory)" \
     --arg url "$SUPABASE_URL" --arg anon "$SUPABASE_ANON_KEY" \
     --arg idle "$(require .workers.idle)" \
-    --arg inputs "$(inputs_tag workers)" \
+    --arg inputs "$want" \
     --argjson env "$(jq -c .workers "$ENV_FILE")" \
     '{app: $app, primary_region: $region,
-      build: {dockerfile: "workers/Dockerfile"},
       env: {
         EAE_INPUTS: $inputs,
         SUPABASE_URL: $url, SUPABASE_ANON_KEY: $anon, WORKERS_IDLE: $idle,
@@ -974,33 +1091,53 @@ do_workers() {
     flyctl apps create "$app" --org "$org" >/dev/null
     note "workers: created the Fly app ${app}"
   fi
+  if [ "$FORCE" -eq 1 ]; then
+    differences="--force"
+  else
+    differences=$(workers_differences "$app" "$want")
+  fi
 
   external=$(external_buckets)
   jq -e 'type == "array"' <<<"$external" >/dev/null 2>&1 ||
     die "workers: the external bucket list is not a JSON array"
   secret_key
   # PAVER_EXTERNAL_BUCKETS is the whole list, so a bucket dropped from the
-  # file loses its credentials too. Staged secrets are not applied reliably
-  # when a new app's first deploy rolls a Machine at the same time; the
-  # Machine must have them before it starts.
+  # file loses its credentials too.
   note "workers: setting Fly secrets on ${app}"
   secrets=$(fly_secret SUPABASE_SECRET_KEY "$SUPABASE_SECRET_KEY" &&
     fly_secret PAVER_EXTERNAL_BUCKETS "$external") ||
     die "workers: a secret has a form Fly's import would alter"
   external=""
+  before=$(fly_digests "$app") || die "workers: could not list Fly's secrets"
+  # Staged secrets are not applied reliably when a new app's first deploy
+  # rolls a Machine at the same time, so a deploy gets them set outright.
   # Fly's errors can echo the values they reject, so none of its output shows.
-  printf '%s\n' "$secrets" | flyctl secrets import --app "$app" --detach >/dev/null 2>&1 ||
-    die "workers: Fly refused its secrets"
+  if [ -n "$differences" ]; then
+    printf '%s\n' "$secrets" | flyctl secrets import --app "$app" --detach >/dev/null 2>&1
+  else
+    printf '%s\n' "$secrets" | flyctl secrets import --app "$app" --stage >/dev/null 2>&1
+  fi || die "workers: Fly refused its secrets"
   secrets=""
+  after=$(fly_digests "$app") || die "workers: could not list Fly's secrets"
   # Never roll a Machine until both secrets have landed.
-  imported=$(flyctl secrets list --app "$app" --json) || die "workers: could not verify Fly's secrets"
   jq -e 'map(.Name) as $names | ["SUPABASE_SECRET_KEY", "PAVER_EXTERNAL_BUCKETS"]
-    | all(. as $name | $names | index($name) != null)' <<<"$imported" >/dev/null ||
+    | all(. as $name | $names | index($name) != null)' <<<"$after" >/dev/null ||
     die "workers: Fly did not store SUPABASE_SECRET_KEY and PAVER_EXTERNAL_BUCKETS"
 
-  note "workers: deploying ${app} (built on Fly's builder)"
-  (cd "$ctx" && flyctl deploy --config fly.json --app "$app" --remote-only \
-    --ha=false --yes --wait-timeout 20m)
+  if [ -n "$differences" ]; then
+    note "workers: ${app}: ${differences//$'\n'/; }"
+    push_workers_image "registry.fly.io/${app}:${want}"
+    note "workers: deploying registry.fly.io/${app}:${want}"
+    flyctl deploy --config "$config" --app "$app" --image "registry.fly.io/${app}:${want}" \
+      --ha=false --yes --wait-timeout 10m
+    DEPLOYED+=(workers)
+  elif [ "$before" != "$after" ]; then
+    note "workers: ${app} already runs ${want}; restarting it with its changed secrets"
+    flyctl secrets deploy --app "$app" --detach || die "workers: could not restart ${app}"
+    DEPLOYED+=(workers)
+  else
+    note "workers: ${app} already runs ${want} with these secrets; not built again"
+  fi
 }
 
 down_external_buckets() {
@@ -1125,7 +1262,7 @@ do_router() {
 smoke() {
   local path code failed=0 tries=0 name want got
 
-  if requested workers; then
+  if deployed workers; then
     for name in paver departer; do
       want=$(cat "$WORK/workers-context/.revisions/$name")
       tries=0
@@ -1153,7 +1290,7 @@ smoke() {
     sleep 10
   done
 
-  if requested tool; then
+  if deployed tool; then
     if curl -fsS "${ORIGIN}/tool/common/manifest.json" -o "$WORK/served-manifest.json" &&
       cmp -s "$STAGE/tool/common/manifest.json" "$WORK/served-manifest.json"; then
       note "smoke: ${ORIGIN}/tool/common/manifest.json matches the build"
@@ -1164,7 +1301,7 @@ smoke() {
     fi
   fi
 
-  if requested router; then
+  if deployed router; then
     for path in "/" "/tool/s/" "/admin/"; do
       code=$(curl -sS -o /dev/null -w '%{http_code}' "${ORIGIN}${path}?verify=$(date +%s)" || true)
       if [ "$code" = 200 ]; then
@@ -1185,12 +1322,14 @@ if [ "$DOWN" -eq 1 ]; then
   exit 0
 fi
 
+# A step that fails stops the run; --check reports through drift and its exit
+# status instead.
 for app in "${APPS[@]}"; do
   case "$CHECK:$app" in
     1:workers) check_workers ;;
     1:website | 1:tool | 1:admin | 1:router) check_cloudflare "$app" ;;
-    *) "do_${app}" ;;
-  esac
+    *) unchanged "$app" || "do_${app}" ;;
+  esac || [ "$CHECK" -eq 1 ] || die "${app} failed"
 done
 
 if [ "$CHECK" -eq 1 ]; then
@@ -1206,4 +1345,4 @@ if [ "$DRY_RUN" -eq 0 ]; then
   smoke
 fi
 
-note "done: ${APPS[*]} (${ENV_NAME})"
+note "done: ${APPS[*]} (${ENV_NAME}); deployed: ${DEPLOYED[*]:-nothing}"

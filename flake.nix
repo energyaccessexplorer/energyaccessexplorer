@@ -1587,7 +1587,9 @@ $EXTRA_FIELDS"
           inherit supabase-storage supabase-platform run-supabase migrate-infra migrate-targets provision run-paver run-worktree supabase-params supabase-project mail-templates mail-templates-cli;
         } // web.packages // deploy.packages // workers.packages;
 
-        checks = web.checks // deploy.checks;
+        checks = web.checks // deploy.checks // {
+          paver = workers.packages.paver-tests;
+        };
 
         devShells.default = pkgs.mkShell {
           SANDBOX_ALLOW_SOCKETS = "/tmp/eae-postgres/.s.PGSQL.5432";

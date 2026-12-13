@@ -1,8 +1,8 @@
 # The workers image: paver and departer behind eae-workers on one Machine.
-# workers-root is what the image runs; workers/Dockerfile copies its closure
-# into an empty image on Fly's builder. A git flake leaves submodules empty:
-# build from a context with them unpacked (eae-deploy stages one), or locally
-# with git+file://$PWD?submodules=1.
+# workers-image streams it, one layer per store path, for x86_64-linux, which
+# is what Fly runs. A git flake leaves submodules empty: build from a context
+# with them unpacked (eae-deploy stages one), or locally with
+# git+file://$PWD?submodules=1.
 { pkgs, src }:
 
 let
@@ -15,7 +15,7 @@ let
     in if builtins.pathExists file then lib.fileContents file else "unknown";
 
   built = import ./packages.nix { inherit pkgs src rev; };
-  inherit (built) paver departer offroad-tools;
+  inherit (built) paver paver-tests departer offroad-tools;
 
   eae-workers = pkgs.buildGoModule {
     pname = "eae-workers";
@@ -65,9 +65,21 @@ let
       ln -s ${pkgs.coreutils}/bin/env $out/bin/env
     '';
   };
+
+  workers-image = pkgs.dockerTools.streamLayeredImage {
+    name = "eae-workers";
+    tag = "latest";
+    contents = [ workers-root ];
+    extraCommands = ''
+      mkdir -p usr/bin tmp
+      ln -s ${pkgs.coreutils}/bin/env usr/bin/env
+      chmod 1777 tmp
+    '';
+    config.Entrypoint = [ "${workers-root}/bin/eae-workers-start" ];
+  };
 in
 {
   packages = {
-    inherit paver departer offroad-tools eae-workers workers-root;
+    inherit paver paver-tests departer offroad-tools eae-workers workers-root workers-image;
   };
 }

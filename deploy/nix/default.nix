@@ -24,6 +24,8 @@ let
     runtimeInputs = with pkgs; [
       wrangler
       flyctl
+      skopeo
+      openssh
       supabase-cli
       supabase-project
       mail-templates-cli

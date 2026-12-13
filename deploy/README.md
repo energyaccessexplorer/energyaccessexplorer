@@ -25,8 +25,12 @@ public; the app Workers are reached through its service bindings.
 
 The Fly app in `workers.fly.app` serves `/paver/*` and `/departer/*`. Its
 Machine starts on demand and exits after `workers.idle` without requests or
-jobs. The image is built by Nix on Fly's remote builder; the Dockerfile only
-runs that build and copies its closure.
+jobs. Its image is `packages.x86_64-linux.workers-image`, built here by Nix,
+pushed to `registry.fly.io/<app>:<tag>` and deployed with `flyctl deploy
+--image`; from a Mac that needs an x86_64-linux builder, either one in
+`nix.conf` or `EAE_BUILD_HOST=<user>@<host>`, which builds over the calling
+shell's ssh so an agent can unlock the key. Only changed store paths upload. A
+Machine that already runs the tree's tag is left alone.
 
 ## Inputs
 

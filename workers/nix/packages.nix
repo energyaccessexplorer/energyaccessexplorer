@@ -13,6 +13,10 @@ let
     subPackages = [ "." ];
     vendorHash = "sha256-GlX4bqePiv9pJ4f7xKHXaaDpmXpC+EAmbzEUySdGTR4=";
 
+    # The suite loads whole rasters through GDAL; it belongs on a machine with
+    # memory to spare (paver-tests), not in the image build.
+    doCheck = false;
+
     nativeBuildInputs = [ pkgs.pkg-config ];
     nativeCheckInputs = [ pkgs.gdal ];
     buildInputs = [ pkgs.gdal ];
@@ -24,6 +28,10 @@ let
       "-X main.SOCKET_ACCEPT_PATTERN=*"
     ];
   };
+
+  paver-tests = paver.overrideAttrs (_: {
+    doCheck = true;
+  });
 
   departer = pkgs.buildGoModule {
     pname = "departer";
@@ -70,5 +78,5 @@ let
   };
 in
 {
-  inherit paver departer offroad-tools;
+  inherit paver paver-tests departer offroad-tools;
 }
