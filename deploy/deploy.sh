@@ -189,13 +189,19 @@ export GOFLAGS=-modcacherw
 # Build from the committed tree, never the working copy.
 extract() {
   local app=$1 sha
-  sha=$(git -C "$app" rev-parse --short HEAD)
-  if [ -n "$(git -C "$app" status --porcelain)" ]; then
+  mkdir -p "$WORK/src/$app"
+  # website is a submodule, with commits of its own.
+  if [ "$(git ls-tree HEAD "$app" | cut -d' ' -f2)" = commit ]; then
+    sha=$(git -C "$app" rev-parse --short HEAD)
+    git -C "$app" archive HEAD | tar -x -C "$WORK/src/$app"
+  else
+    sha=$(git log -1 --format=%h HEAD -- "$app")
+    git archive "HEAD:$app" | tar -x -C "$WORK/src/$app"
+  fi
+  if [ -n "$(git status --porcelain -- "$app")" ]; then
     printf 'eae-deploy: warning: %s has uncommitted changes; deploying commit %s\n' \
       "$app" "$sha" >&2
   fi
-  mkdir -p "$WORK/src/$app"
-  git -C "$app" archive HEAD | tar -x -C "$WORK/src/$app"
   printf '%s %s\n' "$app" "$sha"
 }
 
@@ -225,7 +231,7 @@ $(declare -f do_router deploy)" ;;
 $(declare -f do_workers)"
       ;;
     *)
-      source="$(git -C "$app" rev-parse HEAD)
+      source="$(git rev-parse "HEAD:$app")
 $(git hash-object flake.lock deploy/package-lock.json)
 $(declare -f "do_${app}" extract assets_config prefixed_root deploy)"
       [ "$app" != tool ] || source+=" ${WEB_ASSETS}"
@@ -836,21 +842,19 @@ do_auth() {
   mail-templates push "$SUPABASE_REF"
 }
 
-# Sets WORKERS_CTX, once: the committed trees of the root and the submodules
-# the workers image is built from, never the working copy.
+# Sets WORKERS_CTX, once: the committed tree the workers image is built from,
+# never the working copy. .revisions/<name> is the last commit to touch each
+# service, which is what its /commit endpoint reports.
 workers_context() {
   [ -z "$WORKERS_CTX" ] || return 0
   local ctx="$WORK/workers-context" name sha
+  if [ -n "$(git status --porcelain --untracked-files=no -- paver departer offroad workers)" ]; then
+    printf 'eae-deploy: warning: uncommitted changes under paver, departer, offroad or workers are not deployed\n' >&2
+  fi
   mkdir -p "$ctx/.revisions"
   git archive HEAD | tar -x -C "$ctx"
   for name in paver departer offroad; do
-    sha=$(git -C "$name" rev-parse --short HEAD)
-    if [ -n "$(git -C "$name" status --porcelain --untracked-files=no)" ]; then
-      printf 'eae-deploy: warning: %s has uncommitted changes; deploying commit %s\n' \
-        "$name" "$sha" >&2
-    fi
-    mkdir -p "$ctx/$name"
-    git -C "$name" archive HEAD | tar -x -C "$ctx/$name"
+    sha=$(git log -1 --format=%h HEAD -- "$name")
     printf '%s' "$sha" >"$ctx/.revisions/$name"
     printf '%s %s\n' "$name" "$sha"
   done

@@ -58,10 +58,10 @@
         # that described it.
         legacy-schema = pkgs.writeShellScript "legacy-schema" ''
           set -eu
-          rev=23e0714
-          ${pkgs.git}/bin/git -C database show "$rev:split/schema-header.sql"
-          ${pkgs.git}/bin/git -C database show "$rev:sql/include.txt" | while read -r file; do
-            ${pkgs.git}/bin/git -C database show "$rev:''${file#./}"
+          rev=9259696
+          ${pkgs.git}/bin/git show "$rev:database/split/schema-header.sql"
+          ${pkgs.git}/bin/git show "$rev:database/sql/include.txt" | while read -r file; do
+            ${pkgs.git}/bin/git show "$rev:database/''${file#./}"
             printf '\n\n'
           done
         '';
@@ -590,8 +590,8 @@ CSS
           exec ${postgresql}/bin/psql --host="$PGHOST" -d eae
         '';
 
-        # The database submodule packages db in its own flake; a flake cannot
-        # read submodule contents, so this resolves it at run time.
+        # database/ packages db in its own flake, with its own inputs; this finds
+        # it from wherever in the checkout it is run.
         db = pkgs.writeShellScriptBin "db" ''
           export DB_PLATFORM=${supabase-platform}/bin/supabase-platform
           dir=$PWD
@@ -651,157 +651,6 @@ CSS
           ${postgresql}/bin/psql "$LOCAL_DB" --quiet --command "NOTIFY pgrst, 'reload schema';"
 
           echo "Done. Local database loaded with production data."
-        '';
-
-        update-submodules = pkgs.writeShellScriptBin "update-submodules" ''
-          set -eu
-
-          # Submodules live at the repo root, one per entry in .gitmodules,
-          # and in worktrees they are separate worktrees of those repos on the
-          # worktree's branch. 'main' would already be checked out in the main
-          # checkout, so this only makes sense there.
-          if [ -f .worktree ]; then
-            echo "Error: this is a worktree (.worktree marker present)."
-            echo "Its submodules are on the worktree's branch, and 'main' is checked"
-            echo "out in the main checkout — run this there instead."
-            exit 1
-          fi
-
-          echo "Fetching and fast-forwarding submodules to their upstream..."
-          echo ""
-          echo "(each submodule's checked-out branch -> its @{u}; in practice"
-          echo " origin/main for most, origin/trunk and origin/master for the rest)"
-          echo ""
-
-          # Names are git config identifiers (no spaces), so the word-split loop
-          # is safe; paths are then read back verbatim per name.
-          NAMES=$(${pkgs.git}/bin/git config --file .gitmodules --name-only --get-regexp '\.path$' \
-            | ${pkgs.gnused}/bin/sed 's/^submodule\.//; s/\.path$//')
-
-          FAILED=""
-          for name in $NAMES; do
-            sub=$(${pkgs.git}/bin/git config --file .gitmodules "submodule.$name.path")
-
-            if [ ! -e "$sub/.git" ]; then
-              printf '  skip   %-10s (not initialized)\n' "$sub"
-              continue
-            fi
-
-            if ! ${pkgs.git}/bin/git -C "$sub" fetch --all --quiet; then
-              printf '  FAIL   %-10s (fetch failed)\n' "$sub"
-              FAILED="$FAILED $sub"
-              continue
-            fi
-
-            branch=$(${pkgs.git}/bin/git -C "$sub" rev-parse --abbrev-ref HEAD)
-            if [ "$branch" = "HEAD" ]; then
-              printf '  skip   %-10s (detached HEAD)\n' "$sub"
-              continue
-            fi
-
-            # Submodules here are not all on 'main' (database and departer use
-            # 'trunk', offroad uses 'master'), so track the checked-out branch's
-            # upstream rather than hardcoding one branch name.
-            upstream=$(${pkgs.git}/bin/git -C "$sub" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null) \
-              || upstream="origin/$branch"
-            if ! ${pkgs.git}/bin/git -C "$sub" rev-parse --verify --quiet "$upstream" >/dev/null; then
-              printf '  skip   %-10s (no upstream for %s)\n' "$sub" "$branch"
-              continue
-            fi
-
-            before=$(${pkgs.git}/bin/git -C "$sub" rev-parse --short HEAD)
-            if ${pkgs.git}/bin/git -C "$sub" merge --ff-only "$upstream" >/dev/null 2>&1; then
-              after=$(${pkgs.git}/bin/git -C "$sub" rev-parse --short HEAD)
-              if [ "$before" = "$after" ]; then
-                printf '  ok     %-10s (already at %s, %s)\n' "$sub" "$upstream" "$after"
-              else
-                printf '  ok     %-10s (%s -> %s, %s)\n' "$sub" "$before" "$after" "$upstream"
-              fi
-            else
-              printf '  FAIL   %-10s (cannot fast-forward %s to %s)\n' "$sub" "$branch" "$upstream"
-              FAILED="$FAILED $sub"
-            fi
-          done
-
-          echo ""
-          if [ -n "$FAILED" ]; then
-            echo "Some submodules could not be updated:$FAILED"
-            echo "(dirty tree or diverged branch — resolve manually in each)"
-            exit 1
-          fi
-
-          echo "All submodules up to date with their upstream."
-          echo "Note: the recorded submodule pointers in this repo are now stale"
-          echo "— 'git status' will show them; commit the new ones if you want to pin them."
-        '';
-
-        push-submodules = pkgs.writeShellScriptBin "push-submodules" ''
-          set -eu
-
-          # Pushes each submodule's currently checked-out branch to origin,
-          # setting its upstream on the first push (`git push -u origin HEAD`).
-          # Unlike update-submodules this is safe in a worktree too: there the
-          # submodules are worktrees on the worktree's branch, and pushing them
-          # is exactly how the branch gets shared — but note this pushes only
-          # committed work, and never the superproject itself.
-          echo "Pushing submodules' checked-out branches (git push -u origin HEAD)..."
-          echo ""
-
-          # Names are git config identifiers (no spaces), so the word-split loop
-          # is safe; paths are then read back verbatim per name.
-          NAMES=$(${pkgs.git}/bin/git config --file .gitmodules --name-only --get-regexp '\.path$' \
-            | ${pkgs.gnused}/bin/sed 's/^submodule\.//; s/\.path$//')
-
-          FAILED=""
-          for name in $NAMES; do
-            sub=$(${pkgs.git}/bin/git config --file .gitmodules "submodule.$name.path")
-
-            if [ ! -e "$sub/.git" ]; then
-              printf '  skip   %-10s (not initialized)\n' "$sub"
-              continue
-            fi
-
-            branch=$(${pkgs.git}/bin/git -C "$sub" rev-parse --abbrev-ref HEAD)
-            if [ "$branch" = "HEAD" ]; then
-              printf '  skip   %-10s (detached HEAD)\n' "$sub"
-              continue
-            fi
-
-            # How many commits are not on the upstream yet — also tells us when
-            # there is nothing to do. No upstream yet (a brand-new branch) is
-            # precisely the case -u exists for.
-            if upstream=$(${pkgs.git}/bin/git -C "$sub" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null); then
-              pending=$(${pkgs.git}/bin/git -C "$sub" rev-list --count "$upstream..HEAD")
-            else
-              upstream="origin/$branch"
-              pending="new"
-            fi
-
-            if [ "$pending" = "0" ]; then
-              printf '  ok     %-10s (already up to date with %s)\n' "$sub" "$upstream"
-              continue
-            fi
-
-            if out=$(${pkgs.git}/bin/git -C "$sub" push -u origin HEAD 2>&1); then
-              case "$pending" in
-                new) printf '  ok     %-10s (new branch %s -> %s)\n' "$sub" "$branch" "$upstream" ;;
-                *)   printf '  ok     %-10s (%s -> %s, %s new commit(s))\n' "$sub" "$upstream" "$branch" "$pending" ;;
-              esac
-            else
-              printf '  FAIL   %-10s (push failed)\n' "$sub"
-              printf '%s\n' "$out" | ${pkgs.gnused}/bin/sed '/^$/!s/^/         /'
-              FAILED="$FAILED $sub"
-            fi
-          done
-
-          echo ""
-          if [ -n "$FAILED" ]; then
-            echo "Some submodules could not be pushed:$FAILED"
-            echo "(no access, non-fast-forward, or no commits on the branch — resolve manually)"
-            exit 1
-          fi
-
-          echo "All submodules pushed."
         '';
 
         # libreoffice-bin's stock .app crashes headless on Darwin (its
@@ -896,13 +745,11 @@ CSS
           # Socket/subdomain-safe name
           NAME=$(printf '%s' "$WM_HANDLE" | tr -c 'A-Za-z0-9_-' '-')
 
-          echo "[worktree-setup] Linking submodules from main checkout (tool, admin, website, database, paver, departer, offroad)..."
-          for sub in tool admin website database paver departer offroad; do
-            [ -e "$sub/.git" ] && continue
-            rmdir "$sub" 2>/dev/null || true
-            git -C "$MAIN/$sub" worktree add -b "$WM_HANDLE" "$WT/$sub" \
-              || git -C "$MAIN/$sub" worktree add "$WT/$sub" "$WM_HANDLE"
-          done
+          if [ ! -e website/.git ]; then
+            rmdir website 2>/dev/null || true
+            git -C "$MAIN/website" worktree add -b "$WM_HANDLE" "$WT/website" \
+              || git -C "$MAIN/website" worktree add "$WT/website" "$WM_HANDLE"
+          fi
 
           # COW-copy (--reflink=auto, instant on APFS/btrfs) a path from the main checkout if present there and absent here.
           cow() {
@@ -940,9 +787,9 @@ CSS
 
 Your test URL: **http://__NAME__.eae.localhost**
 
-Branch "__NAME__" is checked out in every submodule. Postgres, PostgREST and
-Departer run shared from the main checkout; Paver runs its own dedicated
-instance for this worktree (its own socket, named after the worktree).
+Branch "__NAME__", here and in the website submodule. Postgres, PostgREST and
+Departer run shared from the main checkout; Paver runs its own dedicated instance for this worktree (its own
+socket, named after the worktree).
 
 Use the `run-eae` skill (`.claude/skills/run-eae/SKILL.md`) for how to
 start the dev-server(s) and open this URL in a real browser (Claude:
@@ -966,106 +813,18 @@ EOF
           WT="''${WM_WORKTREE_PATH:-$PWD}"
           HANDLE="''${WM_HANDLE:-}"
 
-          SUBMODULES="tool admin website database paver departer offroad"
-          BASE_BRANCH="main"
-
           if [ -z "$HANDLE" ]; then
-            echo "[worktree-teardown] WM_HANDLE not set, skipping submodule merge/cleanup."
+            echo "[worktree-teardown] WM_HANDLE not set, skipping cleanup."
             exit 0
           fi
 
-          STATE_DIR=$(mktemp -d)
-          trap 'rm -rf "$STATE_DIR"' EXIT
-
-          # Phase 1: classify each submodule (best-effort — never blocks removal).
-          # Only tries to auto-squash-merge a genuinely open+mergeable PR; everything
-          # else (no PR, closed PR, merged PR, GitHub lookup failure) just skips to
-          # Phase 2, where `git branch -d` (not -D) is the actual safety net: it
-          # refuses to delete a branch with commits unmerged anywhere reachable.
-          for sub in $SUBMODULES; do
-            if ! git -C "$MAIN/$sub" show-ref --verify --quiet "refs/heads/$HANDLE"; then
-              echo "skip" > "$STATE_DIR/$sub"
-              continue
-            fi
-
-            repo="energyaccessexplorer/$sub"
-            pr_json=$(gh pr list --repo "$repo" --head "$HANDLE" --base "$BASE_BRANCH" --state open --json number,mergeable --limit 1 2>/dev/null || echo '[]')
-            pr_count=$(echo "$pr_json" | jq 'length' 2>/dev/null || echo 0)
-
-            if [ "$pr_count" -eq 0 ]; then
-              echo "skip" > "$STATE_DIR/$sub"
-              continue
-            fi
-
-            pr_number=$(echo "$pr_json" | jq -r '.[0].number')
-            pr_mergeable=$(echo "$pr_json" | jq -r '.[0].mergeable')
-
-            # mergeable is often UNKNOWN briefly; poll instead of trusting the first read.
-            tries=0
-            while [ "$pr_mergeable" = "UNKNOWN" ] && [ "$tries" -lt 5 ]; do
-              sleep 2
-              pr_mergeable=$(gh pr view "$pr_number" --repo "$repo" --json mergeable -q .mergeable 2>/dev/null || echo UNKNOWN)
-              tries=$((tries + 1))
-            done
-
-            if [ "$pr_mergeable" = "MERGEABLE" ]; then
-              echo "to-merge $pr_number" > "$STATE_DIR/$sub"
-            else
-              echo "skip" > "$STATE_DIR/$sub"
-            fi
-          done
-
-          # Phase 2: execute.
-          for sub in $SUBMODULES; do
-            state=$(cat "$STATE_DIR/$sub")
-            base="$BASE_BRANCH"
-            repo="energyaccessexplorer/$sub"
-
-            case "$state" in
-              to-merge*)
-                pr_number=$(echo "$state" | cut -d' ' -f2)
-                if gh pr merge "$pr_number" --repo "$repo" --squash --delete-branch=false; then
-                  echo "[worktree-teardown] Squash-merged $sub PR #$pr_number"
-                  git -C "$MAIN/$sub" fetch origin
-                  git -C "$MAIN/$sub" checkout "$base"
-                  git -C "$MAIN/$sub" merge --ff-only "origin/$base"
-                else
-                  echo "[worktree-teardown] Could not squash-merge $sub PR #$pr_number, leaving branch '$HANDLE' in place." >&2
-                fi
-                ;;
-            esac
-
-            git -C "$MAIN/$sub" worktree remove --force "$WT/$sub" 2>/dev/null || true
-
-            if git -C "$MAIN/$sub" show-ref --verify --quiet "refs/heads/$HANDLE"; then
-              if git -C "$MAIN/$sub" branch -d "$HANDLE" 2>/dev/null; then
-                echo "[worktree-teardown] Deleted merged branch '$HANDLE' in $sub"
-              else
-                echo "[worktree-teardown] Keeping branch '$HANDLE' in $sub (has commits not merged anywhere)"
-              fi
-            fi
-          done
-
-          # Phase 3: bump submodule pointers in the superproject and push.
-          # Best-effort: a dirty or diverged main checkout must never block
-          # removal. Sync via fetch + merge --ff-only — `git pull` honours
-          # this repo's pull.rebase=true and aborts on a dirty tree even for
-          # a no-op --ff-only pull.
-          cd "$MAIN"
-          if git fetch origin && git checkout main && git merge --ff-only origin/main; then
-            git add tool admin website database paver departer offroad
-            if git diff --cached --quiet; then
-              echo "[worktree-teardown] No submodule pointers changed, nothing to push."
-            else
-              git commit -m "Update submodule pointers after merging $HANDLE"
-              git push origin main
-              echo "[worktree-teardown] Pushed submodule pointer update to main."
-            fi
-          else
-            echo "[worktree-teardown] Skipped submodule pointer bump (could not fast-forward main)." >&2
+          # -d, not -D: a branch with commits merged nowhere stays.
+          git -C "$MAIN/website" worktree remove --force "$WT/website" 2>/dev/null || true
+          if git -C "$MAIN/website" branch -d "$HANDLE" 2>/dev/null; then
+            echo "[worktree-teardown] Deleted merged branch '$HANDLE' in website"
           fi
 
-          # Phase 4: remove the ticket's staging deploy, if any.
+          # The ticket's legacy staging deploy, if any.
           TICKET=$(printf '%s' "$HANDLE" | grep -oiE '^eae-[0-9]+' | tr '[:lower:]' '[:upper:]')
           if [ -n "$TICKET" ]; then
             if ssh eae-test "if [ -d /var/www/html/pr/$TICKET ]; then rm -rf /var/www/html/pr/$TICKET; echo removed; else echo absent; fi" | grep -q removed; then
@@ -1393,7 +1152,7 @@ $EXTRA_FIELDS"
           text = builtins.readFile ./nix/supabase/load.sh;
         };
 
-        # paver is the checkout's build: a submodule is not in the flake's source.
+        # migrate-infra passes the paver it built as MIGRATE_PAVER.
         supabase-repave = pkgs.writeShellApplication {
           name = "supabase-repave";
           runtimeInputs = [ pkgs.postgresql_18 pkgs.jq pkgs.curl pkgs.coreutils pkgs.findutils pkgs.gawk pkgs.gdal ];
@@ -1401,7 +1160,7 @@ $EXTRA_FIELDS"
         };
 
         # Reruns the routine a dataset publishes with until its output
-        # reproduces the published file: paver is the checkout's build.
+        # reproduces the published file, with migrate-infra's MIGRATE_PAVER.
         supabase-params = pkgs.writeShellApplication {
           name = "supabase-params";
           runtimeInputs = [ pkgs.postgresql_18 pkgs.jq pkgs.curl pkgs.coreutils pkgs.findutils pkgs.gawk pkgs.gdal ];
@@ -1650,8 +1409,6 @@ $EXTRA_FIELDS"
             mail-templates-cli
             supabase-project
             gotrue-supabase
-            update-submodules
-            push-submodules
             soffice
             supabase-pull
             build-infra-html
@@ -1715,8 +1472,6 @@ $EXTRA_FIELDS"
             echo "  stop            - Stop all services"
             echo "  database        - Open database shell (psql)"
             echo "  prod-database   - Open production database shell via eae-prod (SSH)"
-            echo "  update-submodules - Fetch and fast-forward every submodule to its upstream (origin/main for most)"
-            echo "  push-submodules - Push every submodule's current branch to origin (git push -u origin HEAD)"
             echo "  workmux add <n> - Create a worktree + tmux window for parallel agents"
             echo "  jira-list       - List EAE tickets assigned to you"
             echo "  jira-view <KEY> - View a ticket and download its attachments to jira-attachments/<KEY>"

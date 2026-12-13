@@ -160,7 +160,7 @@ ensure_paver() {
 	fi
 	heading "build paver"
 	MIGRATE_PAVER=$(nix --extra-experimental-features 'nix-command flakes' build \
-		"git+file://$REPO?submodules=1#paver" --no-link --print-out-paths)/bin/paver ||
+		"git+file://$REPO#paver" --no-link --print-out-paths)/bin/paver ||
 		die "paver build failed"
 	[ -x "$MIGRATE_PAVER" ] || die "paver build failed: no binary at $MIGRATE_PAVER"
 	export MIGRATE_PAVER

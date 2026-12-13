@@ -95,8 +95,7 @@ rm -f /tmp/eae-dev-<name>.sock /tmp/paver-server-<name>.sock
   `ls /tmp/eae-dev-*.sock /tmp/paver-server-*.sock` before restarting.
 
 **Paver needs its binary built once per worktree** — `paver/paver` is
-gitignored, and `worktree-setup` only links the submodule, it never builds
-it. Check first (`ls paver/paver`); only build if it's missing:
+gitignored, and `worktree-setup` never builds it. Check first (`ls paver/paver`); only build if it's missing:
 ```sh
 nix develop ../.. --command make -C paver build
 ```
@@ -185,7 +184,7 @@ request with its argv, cwd, injected flags and exit code.
   then **restart your dev-server** (see "Worktree dev-server: you own it"
   above) — the watcher won't recover on its own, and in a worktree restarting
   it is entirely in your hands. While the build is broken, run `bmake`
-  directly in the affected submodule (`tool/`, `admin/`, or `website/`; you
+  directly in the affected app (`tool/`, `admin/`, or `website/`; you
   are already inside `nix develop`), read the error, fix it, and re-run
   `bmake` — repeat until it builds clean.
 - `*.eae.localhost` needs a local dnsmasq + `/etc/resolver/localhost` setup

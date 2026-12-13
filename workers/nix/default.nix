@@ -1,8 +1,6 @@
 # The workers image: paver and departer behind eae-workers on one Machine.
 # workers-image streams it, one layer per store path, for x86_64-linux, which
-# is what Fly runs. A git flake leaves submodules empty: build from a context
-# with them unpacked (eae-deploy stages one), or locally with
-# git+file://$PWD?submodules=1.
+# is what Fly runs.
 { pkgs, src }:
 
 let

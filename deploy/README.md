@@ -5,7 +5,7 @@ Each step brings its piece in line with the environment file, creating what is
 missing, so rerunning it on a complete environment changes nothing. It
 converges the Supabase project, renders and pushes Auth emails, builds and
 deploys paver and departer as one on-demand Fly.io Machine, and builds the
-website, tool and admin from their committed submodule trees for Cloudflare
+website, tool and admin from their committed trees for Cloudflare
 Workers Static Assets. A laptop and CI run the same command with the same
 pinned toolchain: bmake, Go, Node and TypeScript from the flake's nixpkgs,
 Wrangler from `package-lock.json`, and flyctl and the Supabase CLI from
