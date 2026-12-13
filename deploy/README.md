@@ -185,6 +185,12 @@ Storage, so `setup`, `supabase` and `auth` are refused for ticket environments.
 Their Machines exit after five idle minutes and start again on the next
 request.
 
+Two knobs avoid hardcoding policy: `feature_branch.idle` in the environment
+file sets the feature-branch Machine timeout (default `"5m"`), and the daily
+collector reads the account and Fly org from `environments/staging.json` —
+overridable with `EAE_FEATURE_BRANCH_SOURCE`, `EAE_GC_MAX_AGE_DAYS` and
+`EAE_GC_MAX_PREVIEWS`.
+
 Closing a same-repository PR, merged or not, deletes every ticket deployment
 named by its commit messages. Fork PRs are ignored by cleanup. Ticket tags in
 commits pushed directly to `main` also trigger cleanup. A daily workflow then

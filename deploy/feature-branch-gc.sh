@@ -1,12 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "${CLOUDFLARE_ACCOUNT_ID:?CLOUDFLARE_ACCOUNT_ID is required}"
 : "${CLOUDFLARE_API_TOKEN:?CLOUDFLARE_API_TOKEN is required}"
 : "${FLY_API_TOKEN:?FLY_API_TOKEN is required}"
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repo_root"
+
+# Feature branches live beside staging, so its environment file names the
+# account, the Fly org and the preview policy. Never production.
+environment_file=${EAE_FEATURE_BRANCH_SOURCE:-environments/staging.json}
+[ -f "$environment_file" ] || { echo "no $environment_file" >&2; exit 1; }
+
+CLOUDFLARE_ACCOUNT_ID=${CLOUDFLARE_ACCOUNT_ID:-$(jq -er '.cloudflare.account_id' "$environment_file")}
+FLY_ORG=$(jq -er '.workers.fly.org' "$environment_file")
+max_age_days=${EAE_GC_MAX_AGE_DAYS:-7}
+max_previews=${EAE_GC_MAX_PREVIEWS:-10}
+export CLOUDFLARE_ACCOUNT_ID
 
 # A plain file at this path suppresses flyctl's request logs, which can hold secrets.
 export FLY_CONFIG_DIR
@@ -27,7 +37,7 @@ queue_delete() {
   targets+=("$ticket")
 }
 
-apps=$(flyctl apps list --org energy-access-explorer --json)
+apps=$(flyctl apps list --org "$FLY_ORG" --json)
 app_names=$(jq -r '.[] | (.Name // .name // empty)' <<<"$apps")
 while IFS= read -r app; do
   [[ $app =~ ^eae-[0-9]+-workers$ ]] || continue
@@ -41,7 +51,7 @@ while IFS= read -r app; do
     | if length == 0 then 0 else max end
   ' <<<"$machines")
 
-  cutoff=$(($(date +%s) - 7 * 24 * 60 * 60))
+  cutoff=$(($(date +%s) - max_age_days * 24 * 60 * 60))
   if ((updated == 0 || updated < cutoff)); then
     queue_delete "$ticket" "expired"
   else
@@ -49,10 +59,10 @@ while IFS= read -r app; do
   fi
 done <<<"$app_names"
 
-if ((${#unexpired[@]} > 10)); then
+if ((${#unexpired[@]} > max_previews)); then
   while read -r _ ticket; do
-    queue_delete "$ticket" "outside the 10 newest unexpired feature branches"
-  done < <(printf '%s\n' "${unexpired[@]}" | sort -nr | tail -n +11)
+    queue_delete "$ticket" "outside the ${max_previews} newest unexpired feature branches"
+  done < <(printf '%s\n' "${unexpired[@]}" | sort -nr | tail -n +$((max_previews + 1)))
 fi
 
 scripts='[]'

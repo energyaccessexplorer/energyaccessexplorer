@@ -149,12 +149,13 @@ if [ "$FEATURE_BRANCH" -eq 1 ]; then
     --arg origin "https://${ENV_NAME}.$(jq -r .cloudflare.workers_subdomain "$ENV_SOURCE").workers.dev" \
     --arg app "${ENV_NAME}-workers" \
     --arg host "${ENV_NAME}.$(jq -r .cloudflare.workers_subdomain "$ENV_SOURCE").workers.dev" \
+    --arg idle "$(jq -r '.feature_branch.idle // "5m"' "$ENV_SOURCE")" \
     '.cloudflare.name = $name | .cloudflare.workers_dev = true | .cloudflare.routes = []
      | .origin = $origin
      | .auth.site_url = $origin | .auth.redirect_urls = [$origin + "/**"]
      | .admin.paver_endpoint = ("https://" + $app + ".fly.dev/paver")
      | .admin.departer_endpoint = ("https://" + $app + ".fly.dev/departer")
-     | .workers.fly.app = $app | .workers.idle = "5m"
+     | .workers.fly.app = $app | .workers.idle = $idle
      | .workers.origins = [$host]' \
     "$ENV_SOURCE" >"$ENV_FILE"
 else

@@ -27,8 +27,6 @@ jobs:
           ref: main
           persist-credentials: false
       - uses: cachix/install-nix-action@v31
-      - name: Read the Cloudflare account
-        run: echo "CLOUDFLARE_ACCOUNT_ID=$(jq -er '.cloudflare.account_id' environments/staging.json)" >> "$GITHUB_ENV"
       - id: plan
         run: |
           echo 'tickets<<JSON' >> "$GITHUB_OUTPUT"
@@ -57,8 +55,6 @@ jobs:
           ref: main
           persist-credentials: false
       - uses: cachix/install-nix-action@v31
-      - name: Read the Cloudflare account
-        run: echo "CLOUDFLARE_ACCOUNT_ID=$(jq -er '.cloudflare.account_id' environments/staging.json)" >> "$GITHUB_ENV"
       - id: recheck
         run: |
           result=$(nix run .#feature-branch-gc -- "$TICKET")
