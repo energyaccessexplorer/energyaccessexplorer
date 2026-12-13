@@ -1,32 +1,4 @@
-[submodule "database"]
-	path = database
-	url = git@github.com:energyaccessexplorer/database.git
-	branch = staging
-[submodule "tool"]
-	path = tool
-	url = git@github.com:energyaccessexplorer/tool.git
-	branch = staging
 [submodule "website"]
 	path = website
 	url = git@github.com:energyaccessexplorer/website.git
-	branch = staging
-[submodule "admin"]
-	path = admin
-	url = git@github.com:energyaccessexplorer/admin.git
-	branch = staging
-[submodule "paver"]
-	path = paver
-	url = git@github.com:energyaccessexplorer/paver.git
-	branch = staging
-[submodule "departer"]
-	path = departer
-	url = git@github.com:energyaccessexplorer/departer.git
-	branch = staging
-[submodule "offroad"]
-	path = offroad
-	url = git@github.com:energyaccessexplorer/offroad.git
-	branch = staging
-[submodule "maas"]
-	path = maas
-	url = git@github.com:energyaccessexplorer/maas.git
 	branch = staging
