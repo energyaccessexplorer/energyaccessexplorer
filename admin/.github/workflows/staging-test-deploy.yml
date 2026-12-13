@@ -1,0 +1,82 @@
+# The test server's admin build, at /admin: staging is what test serves. A
+# ticket deploy writes its own directory beside it.
+name: STAGING TEST DEPLOY
+
+on:
+  push:
+    branches: [ staging ]
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+
+    # The Supabase project this branch builds against.
+    environment: staging
+    env:
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: sudo apt-get install -y bmake curl jq rsync
+
+      - name: Check the staging environment
+        run: |
+          test -n "${{ vars.SUPABASE_URL }}" && test -n "${{ vars.SUPABASE_ANON_KEY }}" || {
+            echo "::error::the staging environment needs SUPABASE_URL and SUPABASE_ANON_KEY"
+            exit 1
+          }
+
+      - name: Build test.mk from secrets
+        run: |
+          cat > test.mk <<EOF
+          DT_BASE = "/admin"
+          DT_LOGO = "/admin/lib/images/eae-logo.svg"
+          DT_API = "${{ vars.SUPABASE_URL }}/rest/v1"
+          SUPABASE_URL = "${{ vars.SUPABASE_URL }}"
+          SUPABASE_ANON_KEY = "${{ vars.SUPABASE_ANON_KEY }}"
+          UPLOAD_BUCKET = "paver-outputs"
+          UPLOAD_PREFIX = "EnergyAccess/uploads"
+          DT_PRODUCTION = "https://test.energyaccessexplorer.org/tool"
+          DT_UPLOAD = "s3"
+          EMAIL_RESET = "https://test.energyaccessexplorer.org/password-reset/"
+          PAVER_ENDPOINT = "https://paver.energyaccessexplorer.org/staging/paver"
+          DEPARTER_ENDPOINT = "https://paver.energyaccessexplorer.org/staging/departer"
+          BUCKET_ENDPOINT = "${{ vars.BUCKET_ENDPOINT }}"
+          EOF
+
+      - name: Build
+        run: bmake env=test build
+
+      - name: Make destination directory
+        uses: appleboy/ssh-action@v1.2.2
+        with:
+          host:     ${{ secrets.PR_DEPLOY_HOST }}
+          username: ${{ secrets.PR_DEPLOY_USER }}
+          port:     ${{ secrets.PR_DEPLOY_PORT }}
+          key:      ${{ secrets.PR_DEPLOY_KEY }}
+          script:   mkdir -p ${{ secrets.PR_DEPLOY_PATH }}/trunk/admin
+
+      - name: Deploy
+        uses: burnett01/rsync-deployments@7.1.0
+        with:
+          switches:    -a --delete --itemize-changes
+          path:        dist/
+          remote_path: ${{ secrets.PR_DEPLOY_PATH }}/trunk/admin/
+          remote_host: ${{ secrets.PR_DEPLOY_HOST }}
+          remote_port: ${{ secrets.PR_DEPLOY_PORT }}
+          remote_user: ${{ secrets.PR_DEPLOY_USER }}
+          remote_key:  ${{ secrets.PR_DEPLOY_KEY }}
+
+      - name: Verify the served build matches staging
+        run: |
+          curl -fsS "https://test.energyaccessexplorer.org/admin/index.html?verify=$GITHUB_SHA" -o /tmp/served
+          cmp dist/index.html /tmp/served || {
+            echo "::error::staging is not served: admin/index.html differs from the build"
+            exit 1
+          }
+
+          test -n "$(curl -fsS https://paver.energyaccessexplorer.org/staging/paver/commit)"
+          test -n "$(curl -fsS https://paver.energyaccessexplorer.org/staging/departer/commit)"

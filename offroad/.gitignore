@@ -1,0 +1,13 @@
+/.env
+/runme*
+/data/
+/build/
+/tool/
+/website/
+/energyaccessexplorer-*.zip
+/files-cache/
+/photos/
+/logos/
+/offroad
+/makefile-bak
+*~

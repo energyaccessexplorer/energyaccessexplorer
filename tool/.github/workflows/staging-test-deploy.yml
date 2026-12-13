@@ -1,0 +1,83 @@
+# The test server's own build, at /tool: staging is what test serves. A ticket
+# deploy writes its own directory beside it and is not affected.
+name: STAGING TEST DEPLOY
+
+on:
+  push:
+    branches: [ staging ]
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+
+    # The Supabase project this branch builds against.
+    environment: staging
+    env:
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get install -y bmake curl jq
+          sudo npm install -g typescript@5.9.3
+
+      - name: Check the staging environment
+        run: |
+          test -n "${{ vars.SUPABASE_URL }}" && test -n "${{ vars.SUPABASE_ANON_KEY }}" || {
+            echo "::error::the staging environment needs the variables SUPABASE_URL and SUPABASE_ANON_KEY"
+            exit 1
+          }
+
+      - name: Build .env
+        run: |
+          printf '{{define "base"}}{{end}}' > views/base.tmpl
+
+          cat <<- EOF >.env
+          	DOMAIN = "${{ vars.DOMAIN }}"
+          	WORLD = "${{ vars.WORLD_URL }}"
+          	TITLE = "${{ vars.TITLE }}"
+          	SUPABASE_URL = "${{ vars.SUPABASE_URL }}"
+          	SUPABASE_ANON_KEY = "${{ vars.SUPABASE_ANON_KEY }}"
+          	MAPBOX_TOKEN = "${{ vars.MAPBOX_TOKEN }}"
+          	MAPBOX_THEME = "${{ vars.MAPBOX_THEME }}"
+          EOF
+
+      - name: Run make
+        run: |
+          bmake deps reconfig build env=test
+
+      - name: Make destination directory
+        uses: appleboy/ssh-action@v1.2.2
+        with:
+          host:     ${{ secrets.PR_DEPLOY_HOST }}
+          username: ${{ secrets.PR_DEPLOY_USER }}
+          port:     ${{ secrets.PR_DEPLOY_PORT }}
+          key:      ${{ secrets.PR_DEPLOY_KEY }}
+          script:   |
+            mkdir -p ${{ secrets.PR_DEPLOY_PATH }}/trunk/tool
+
+      - name: Deploy the thing
+        uses: burnett01/rsync-deployments@7.1.0
+        with:
+          switches: -a --delete --itemize-changes
+          path: dist/
+          remote_path: ${{ secrets.PR_DEPLOY_PATH }}/trunk/tool/
+          remote_host: ${{ secrets.PR_DEPLOY_HOST }}
+          remote_port: ${{ secrets.PR_DEPLOY_PORT }}
+          remote_user: ${{ secrets.PR_DEPLOY_USER }}
+          remote_key:  ${{ secrets.PR_DEPLOY_KEY }}
+
+      # A green deploy means the served bytes match this build, not merely that
+      # rsync exited 0. Query-bust so a cached old file cannot satisfy the gate.
+      - name: Verify the served build matches staging
+        run: |
+          for f in a/main.js a/parse.js a/raster-range.js; do
+            curl -fsS "https://test.energyaccessexplorer.org/tool/$f?verify=$GITHUB_SHA" -o /tmp/served
+            cmp "dist/$f" /tmp/served || {
+              echo "::error::staging is not served: $f differs from the build"
+              exit 1
+            }
+          done

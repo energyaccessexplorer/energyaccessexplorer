@@ -1,0 +1,12 @@
+[Unit]
+Description=Paver service
+
+[Service]
+User=${PAVER_USER}
+WorkingDirectory=${PAVER_WORKDIR}
+ExecStartPre=rm -f ${PAVER_SOCKET}
+ExecStart=${PAVER_CMD}
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
