@@ -59,8 +59,10 @@ find_ref() {
 show() {
 	local ref=$1 project pooler anon
 	project=$(call GET "/projects/$ref") || die "could not read project $ref"
+	# The pooler host and its port differ per project; both come from the API.
 	pooler=$(call GET "/projects/$ref/config/database/pooler" 2>/dev/null |
-		jq -r '[.[] | select(.database_type == "PRIMARY")] | first.db_host // empty' || true)
+		jq -r '[.[] | select(.database_type == "PRIMARY")] | first |
+			if . == null then empty else "\(.db_host):\(.db_port)" end' || true)
 	# The legacy anon key while the project has one, else the publishable key.
 	anon=$(call GET "/projects/$ref/api-keys" 2>/dev/null |
 		jq -r '(map(select(.name == "anon")) + map(select(.type == "publishable")))

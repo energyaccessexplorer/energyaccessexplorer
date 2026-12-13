@@ -42,7 +42,7 @@
 #                                  supabase-project looks up by name with
 #                                  SUPABASE_ACCESS_TOKEN; TARGET_DB_PASSWORD
 #                                  comes from the environment
-#   TARGET_PROJECT, TARGET_POOLER  a Supabase project ref and its pooler host;
+#   TARGET_PROJECT, TARGET_POOLER  a Supabase project ref and its pooler host:port;
 #                                  TARGET_DB_PASSWORD and TARGET_SECRET_KEY
 #                                  come from the environment
 #   TARGET_KEYS_FILE               a keys.env written by run-supabase, with
@@ -116,7 +116,7 @@ if [ -n "${TARGET_KEYS_FILE:-}" ]; then
 else
 	: "${TARGET_PROJECT:?$TARGET names neither TARGET_PROJECT nor TARGET_KEYS_FILE}" "${TARGET_POOLER:?}"
 	export TARGET_URL=${TARGET_URL:-https://$TARGET_PROJECT.supabase.co}
-	export TARGET_DB_URL=${TARGET_DB_URL:-postgresql://postgres.$TARGET_PROJECT@$TARGET_POOLER:5432/postgres?sslmode=require}
+	export TARGET_DB_URL=${TARGET_DB_URL:-postgresql://postgres.$TARGET_PROJECT@$TARGET_POOLER/postgres?sslmode=require}
 	: "${TARGET_DB_PASSWORD:?the $TARGET database password}" "${TARGET_SECRET_KEY:?a secret API key of $TARGET}"
 fi
 export TARGET_DB_PASSWORD=${TARGET_DB_PASSWORD:-}

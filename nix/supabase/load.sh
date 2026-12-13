@@ -10,7 +10,7 @@
 #
 # Run through migrate-infra, which sets these from the flake's migrate-targets:
 #
-#   TARGET_DB_URL       postgresql://postgres.<ref>@<pooler>:5432/postgres
+#   TARGET_DB_URL       postgresql://postgres.<ref>@<pooler>:<port>/postgres
 #   TARGET_DB_PASSWORD  its password, if it takes one (kept out of the URL: it needs no encoding)
 #   TARGET_URL          https://<ref>.supabase.co
 #   TARGET_SECRET_KEY   a secret API key (sb_secret_…)
