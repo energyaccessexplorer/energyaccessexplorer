@@ -416,17 +416,46 @@ func s3has(s3 s3config, key string, size int64) bool {
 	return r.StatusCode == http.StatusOK && r.ContentLength == size
 }
 
-// s3presigned_by_name presigns for a bucket named in the buckets file, taking
-// the object's prefix from the caller rather than from the entry.
-func s3presigned_by_name(platform string, method string, directory string, filename string) (string, error) {
-	conf, err := s3config_get(platform)
-	if err != nil {
-		return "", err
+// Uploads admin signs through paver go under this prefix — its upload_directory
+// in admin/src/config-extras.js — which is the one the database's admin_upload
+// policy allows.
+const upload_prefix = "EnergyAccess/uploads"
+
+// upload_buckets are the buckets admin uploads into, named as paver knows them
+// (bucket_for_geography in admin/src/paver.js): a country with a bucket of its
+// own, and the one every other geography goes to.
+var upload_buckets = []string{"world", "india"}
+
+// upload_bucket says paver signs uploads for the bucket admin names platform;
+// the scratch and test buckets in the same list are not its.
+func upload_bucket(platform string) bool {
+	for _, name := range upload_buckets {
+		if name == platform {
+			return true
+		}
 	}
 
-	conf.Directory = directory
+	return false
+}
 
-	return s3presigned(conf, method, filename)
+// upload_path says directory and filename name a file under the upload prefix:
+// plain segments, and none that climbs out of it. Both come from the caller, so
+// every spelling of a way out — .., an absolute path, a backslash, a percent
+// escape inside one segment — has to fail here.
+func upload_path(directory, filename string) bool {
+	if directory != upload_prefix && !strings.HasPrefix(directory, upload_prefix+"/") {
+		return false
+	}
+
+	key := directory + "/" + filename
+
+	for _, segment := range strings.Split(key, "/") {
+		if segment == "" || segment == "." || segment == ".." || strings.ContainsAny(segment, `\%`) {
+			return false
+		}
+	}
+
+	return true
 }
 
 func s3presigned(conf s3config, method string, key string) (url string, err error) {

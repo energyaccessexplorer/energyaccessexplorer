@@ -37,6 +37,11 @@ type server_routine struct {
 	required []string
 }
 
+// admin_roles are the roles the database's admin_upload policy grants
+// (database/sql/storage/tables/objects.sql): the people who administer a
+// project, and so the only ones whose jobs paver runs or uploads it signs.
+var admin_roles = []string{"admin", "leader", "manager", "director", "root"}
+
 func serve() {
 	server_setup()
 
@@ -190,7 +195,7 @@ var server_routines = map[string]server_routine{
 }
 
 func _routines(w http.ResponseWriter, r *http.Request) {
-	c, err := auth_check(r, []string{"*"})
+	c, err := auth_check(r, admin_roles)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
@@ -349,7 +354,7 @@ func _s3presigned_handler(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(200)
 
 	case "GET":
-		if _, err := auth_check(r, []string{"*"}); err != nil {
+		if _, err := auth_check(r, admin_roles); err != nil {
 			http.Error(w, err.Error(), http.StatusForbidden)
 			return
 		}
@@ -368,7 +373,30 @@ func _s3presigned_handler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		url, err := s3presigned_by_name(platform, method, directory, filename)
+		if method != "PUT" {
+			http.Error(w, "Only PUT uploads are signed", 405)
+			return
+		}
+
+		if !upload_bucket(platform) {
+			http.Error(w, fmt.Sprintf("Bucket '%s' does not take uploads through paver", platform), 400)
+			return
+		}
+
+		if !upload_path(directory, filename) {
+			http.Error(w, "Uploads go under "+upload_prefix, 400)
+			return
+		}
+
+		conf, err := s3config_get(platform)
+		if err != nil {
+			http.Error(w, fmt.Sprintf("No such bucket: '%s'", platform), 400)
+			return
+		}
+
+		conf.Directory = directory
+
+		url, err := s3presigned(conf, method, filename)
 		if err != nil {
 			logger.Println("_s3presigned_handler failed: s3presigned: \n", err.Error(), q)
 			http.Error(w, "S3 configuration error", 500)
