@@ -6,6 +6,10 @@ package-lock.json
 # deploy/ pins its own toolchain; the lockfile is an input to the Nix build.
 !deploy/package-lock.json
 cache
+# environments/<environment>.json is rendered from its template by
+# deploy/env-file.sh: the repository holds the templates only.
+environments/*.json
+!environments/*.example.json
 notes
 ea-public.pem
 ea.jwk

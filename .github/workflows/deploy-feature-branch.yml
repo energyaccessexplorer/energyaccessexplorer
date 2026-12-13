@@ -58,4 +58,46 @@ jobs:
           fetch-depth: 0
           submodules: recursive
       - uses: cachix/install-nix-action@v31
+      - name: Render environments/staging.json from repository variables
+        env:
+          EAE_CLOUDFLARE_ACCOUNT_ID: ${{ vars.EAE_CLOUDFLARE_ACCOUNT_ID }}
+          EAE_CLOUDFLARE_NAME: ${{ vars.EAE_CLOUDFLARE_NAME }}
+          EAE_CLOUDFLARE_WORKERS_SUBDOMAIN: ${{ vars.EAE_CLOUDFLARE_WORKERS_SUBDOMAIN }}
+          EAE_CLOUDFLARE_WORKERS_DEV: ${{ vars.EAE_CLOUDFLARE_WORKERS_DEV }}
+          EAE_CLOUDFLARE_ROUTES: ${{ vars.EAE_CLOUDFLARE_ROUTES }}
+          EAE_ORIGIN: ${{ vars.EAE_ORIGIN }}
+          EAE_SUPABASE_ORGANIZATION: ${{ vars.EAE_SUPABASE_ORGANIZATION }}
+          EAE_SUPABASE_NAME: ${{ vars.EAE_SUPABASE_NAME }}
+          EAE_SUPABASE_REGION: ${{ vars.EAE_SUPABASE_REGION }}
+          EAE_SUPABASE_API_MAX_ROWS: ${{ vars.EAE_SUPABASE_API_MAX_ROWS }}
+          EAE_SUPABASE_API_SCHEMAS: ${{ vars.EAE_SUPABASE_API_SCHEMAS }}
+          EAE_SUPABASE_STORAGE_FILE_SIZE_LIMIT: ${{ vars.EAE_SUPABASE_STORAGE_FILE_SIZE_LIMIT }}
+          EAE_SUPABASE_BUCKETS: ${{ vars.EAE_SUPABASE_BUCKETS }}
+          EAE_AUTH_SITE_URL: ${{ vars.EAE_AUTH_SITE_URL }}
+          EAE_AUTH_REDIRECT_URLS: ${{ vars.EAE_AUTH_REDIRECT_URLS }}
+          EAE_LOGIN_WORLD: ${{ vars.EAE_LOGIN_WORLD }}
+          EAE_TOOL_ENV: ${{ vars.EAE_TOOL_ENV }}
+          EAE_TOOL_DEPLOYMENT: ${{ vars.EAE_TOOL_DEPLOYMENT }}
+          EAE_TOOL_DOMAIN: ${{ vars.EAE_TOOL_DOMAIN }}
+          EAE_TOOL_TITLE: ${{ vars.EAE_TOOL_TITLE }}
+          EAE_TOOL_WORLD: ${{ vars.EAE_TOOL_WORLD }}
+          EAE_TOOL_MAPBOX_TOKEN: ${{ vars.EAE_TOOL_MAPBOX_TOKEN }}
+          EAE_TOOL_MAPBOX_THEME: ${{ vars.EAE_TOOL_MAPBOX_THEME }}
+          EAE_ADMIN_UPLOAD: ${{ vars.EAE_ADMIN_UPLOAD }}
+          EAE_ADMIN_UPLOAD_BUCKET: ${{ vars.EAE_ADMIN_UPLOAD_BUCKET }}
+          EAE_ADMIN_UPLOAD_PREFIX: ${{ vars.EAE_ADMIN_UPLOAD_PREFIX }}
+          EAE_ADMIN_PAVER_ENDPOINT: ${{ vars.EAE_ADMIN_PAVER_ENDPOINT }}
+          EAE_ADMIN_DEPARTER_ENDPOINT: ${{ vars.EAE_ADMIN_DEPARTER_ENDPOINT }}
+          EAE_WORKERS_FLY_ORG: ${{ vars.EAE_WORKERS_FLY_ORG }}
+          EAE_WORKERS_FLY_APP: ${{ vars.EAE_WORKERS_FLY_APP }}
+          EAE_WORKERS_FLY_REGION: ${{ vars.EAE_WORKERS_FLY_REGION }}
+          EAE_WORKERS_FLY_VM_SIZE: ${{ vars.EAE_WORKERS_FLY_VM_SIZE }}
+          EAE_WORKERS_FLY_MEMORY: ${{ vars.EAE_WORKERS_FLY_MEMORY }}
+          EAE_WORKERS_IDLE: ${{ vars.EAE_WORKERS_IDLE }}
+          EAE_WORKERS_ORIGINS: ${{ vars.EAE_WORKERS_ORIGINS }}
+          EAE_WORKERS_PAVER_BUCKETS: ${{ vars.EAE_WORKERS_PAVER_BUCKETS }}
+          EAE_WORKERS_EXTERNAL_BUCKETS: ${{ vars.EAE_WORKERS_EXTERNAL_BUCKETS }}
+          EAE_WORKERS_DEPARTER_BUCKET: ${{ vars.EAE_WORKERS_DEPARTER_BUCKET }}
+          EAE_WORKERS_STORAGE_URL: ${{ vars.EAE_WORKERS_STORAGE_URL }}
+        run: bash deploy/env-file.sh staging
       - run: nix run .#deploy -- "$TICKET" all

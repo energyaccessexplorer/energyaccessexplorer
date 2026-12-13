@@ -1,0 +1,61 @@
+{
+  "cloudflare": {
+    "account_id": "${EAE_CLOUDFLARE_ACCOUNT_ID}",
+    "name": "${EAE_CLOUDFLARE_NAME}",
+    "workers_subdomain": "${EAE_CLOUDFLARE_WORKERS_SUBDOMAIN}",
+    "workers_dev": ${EAE_CLOUDFLARE_WORKERS_DEV},
+    "routes": ${EAE_CLOUDFLARE_ROUTES}
+  },
+  "origin": "${EAE_ORIGIN}",
+  "supabase": {
+    "organization": "${EAE_SUPABASE_ORGANIZATION}",
+    "name": "${EAE_SUPABASE_NAME}",
+    "region": "${EAE_SUPABASE_REGION}",
+    "api": {
+      "max_rows": ${EAE_SUPABASE_API_MAX_ROWS},
+      "schemas": ${EAE_SUPABASE_API_SCHEMAS}
+    },
+    "storage": {
+      "file_size_limit": ${EAE_SUPABASE_STORAGE_FILE_SIZE_LIMIT}
+    },
+    "buckets": ${EAE_SUPABASE_BUCKETS}
+  },
+  "auth": {
+    "site_url": "${EAE_AUTH_SITE_URL}",
+    "redirect_urls": ${EAE_AUTH_REDIRECT_URLS}
+  },
+  "login": {
+    "world": "${EAE_LOGIN_WORLD}"
+  },
+  "tool": {
+    "env": "${EAE_TOOL_ENV}",
+    "deployment": "${EAE_TOOL_DEPLOYMENT}",
+    "domain": "${EAE_TOOL_DOMAIN}",
+    "title": "${EAE_TOOL_TITLE}",
+    "world": "${EAE_TOOL_WORLD}",
+    "mapbox_token": "${EAE_TOOL_MAPBOX_TOKEN}",
+    "mapbox_theme": "${EAE_TOOL_MAPBOX_THEME}"
+  },
+  "admin": {
+    "upload": "${EAE_ADMIN_UPLOAD}",
+    "upload_bucket": "${EAE_ADMIN_UPLOAD_BUCKET}",
+    "upload_prefix": "${EAE_ADMIN_UPLOAD_PREFIX}",
+    "paver_endpoint": "${EAE_ADMIN_PAVER_ENDPOINT}",
+    "departer_endpoint": "${EAE_ADMIN_DEPARTER_ENDPOINT}"
+  },
+  "workers": {
+    "fly": {
+      "org": "${EAE_WORKERS_FLY_ORG}",
+      "app": "${EAE_WORKERS_FLY_APP}",
+      "region": "${EAE_WORKERS_FLY_REGION}",
+      "vm_size": "${EAE_WORKERS_FLY_VM_SIZE}",
+      "memory": "${EAE_WORKERS_FLY_MEMORY}"
+    },
+    "idle": "${EAE_WORKERS_IDLE}",
+    "origins": ${EAE_WORKERS_ORIGINS},
+    "paver_buckets": ${EAE_WORKERS_PAVER_BUCKETS},
+    "external_buckets": ${EAE_WORKERS_EXTERNAL_BUCKETS},
+    "departer_bucket": "${EAE_WORKERS_DEPARTER_BUCKET}",
+    "storage_url": "${EAE_WORKERS_STORAGE_URL}"
+  }
+}

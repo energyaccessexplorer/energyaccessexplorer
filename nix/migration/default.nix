@@ -26,27 +26,11 @@ let
     text = builtins.readFile ../supabase/params.sh;
   };
 
-  # Per-target values; environment variables override them for one run.
+  # Per-target values; environment variables override them for one run. What an
+  # environment file decides -- its paver buckets and the external buckets kept
+  # -- migrate-infra reads at run time, the file being a deployment input.
   migrate-targets =
     let
-      readEnvironment = name: builtins.fromJSON (builtins.readFile ../../environments/${name}.json);
-      # Every host style AWS serves an external bucket's files under.
-      keepPrefixes = e: builtins.concatMap (b:
-        let rest = pkgs.lib.removePrefix "s3." b.provider; in [
-          "https://${b.bucket}.${b.provider}/"
-          "https://${b.provider}/${b.bucket}/"
-        ] ++ pkgs.lib.optionals (b ? region && rest != b.provider) [
-          "https://${b.bucket}.s3.${b.region}.${rest}/"
-          "https://s3.${b.region}.${rest}/${b.bucket}/"
-        ]) (e.workers.external_buckets or [ ]);
-      fromEnvironment = name:
-        let e = readEnvironment name; in {
-        TARGET_ENVIRONMENT = "environments/${name}.json";
-        REPAVE_COUNTRY_BUCKETS = builtins.listToAttrs (
-          map (b: { name = b.geography; value = b.bucket; })
-            (builtins.filter (b: b ? geography) e.workers.paver_buckets));
-        REPAVE_KEEP_PREFIXES = keepPrefixes e;
-      };
       env = builtins.mapAttrs (_: v:
         if builtins.isList v then builtins.concatStringsSep "," v
         else if builtins.isAttrs v then builtins.concatStringsSep "," (pkgs.lib.mapAttrsToList (k: x: "${k}=${x}") v)
@@ -64,8 +48,6 @@ let
         MIGRATE_CONFIRM = false;
         PARAMS_JOBS = 2;
         REPAVE_BUCKET = "paver-outputs";
-        REPAVE_COUNTRY_BUCKETS = { };
-        REPAVE_KEEP_PREFIXES = [ ];
         REPAVE_SKIP_COUNTRIES = [ ];
         REPAVE_FORCE = false;
         # Re-encoding keeps every cell; rebuilding is new paver output.
@@ -91,11 +73,14 @@ let
       };
 
       # Staging preserves the files production keeps outside Supabase.
-      staging = (fromEnvironment "staging") // {
-        REPAVE_KEEP_PREFIXES = keepPrefixes (readEnvironment "production");
+      staging = {
+        TARGET_ENVIRONMENT = "environments/staging.json";
+        REPAVE_KEEP_PREFIXES_ENVIRONMENT = "production";
       };
 
-      production = (fromEnvironment "production") // {
+      production = {
+        TARGET_ENVIRONMENT = "environments/production.json";
+        REPAVE_KEEP_PREFIXES_ENVIRONMENT = "production";
         MIGRATE_CONFIRM = true;
       };
     }));

@@ -41,7 +41,9 @@
 #   TARGET_ENVIRONMENT             an environments/<name>.json, whose project
 #                                  supabase-project looks up by name with
 #                                  SUPABASE_ACCESS_TOKEN; TARGET_DB_PASSWORD
-#                                  comes from the environment
+#                                  comes from the environment. Its paver
+#                                  buckets route the files, and its external
+#                                  buckets are the files left in place
 #   TARGET_PROJECT, TARGET_POOLER  a Supabase project ref and its pooler host:port;
 #                                  TARGET_DB_PASSWORD and TARGET_SECRET_KEY
 #                                  come from the environment
@@ -49,8 +51,11 @@
 #                                  TARGET_DB_URL given in the target
 #
 # and may set MIGRATE_CONFIRM (ask before writing, unless MIGRATE_YES=1) and
-# LOAD_FIXUP_SQL (run on the target after db, with :base its URL). Paths are
-# from the repo root, where this runs.
+# LOAD_FIXUP_SQL (run on the target after db, with :base its URL).
+# REPAVE_COUNTRY_BUCKETS, REPAVE_KEEP_PREFIXES and
+# REPAVE_KEEP_PREFIXES_ENVIRONMENT (the environment whose external buckets are
+# kept, staging's being production's) say what the environment file would. Paths
+# are from the repo root, where this runs.
 
 set -euo pipefail
 
@@ -97,6 +102,40 @@ while IFS=$'\t' read -r name value; do
 	[ -n "${!name+set}" ] || printf -v "$name" '%s' "$value"
 	export "${name?}"
 done < <(jq -r --arg t "$TARGET" '.defaults + .[$t] | to_entries[] | "\(.key)\t\(.value | tostring)"' "$MIGRATE_TARGETS")
+
+# An environment file is a deployment input, not part of the committed tree, so
+# what it decides about the buckets is read here rather than by the flake.
+if [ -n "${TARGET_ENVIRONMENT:-}" ]; then
+	target_file=$REPO/$TARGET_ENVIRONMENT
+	[ -f "$target_file" ] ||
+		die "$TARGET: no $TARGET_ENVIRONMENT (bash deploy/env-file.sh $TARGET renders it)"
+	if [ -z "${REPAVE_COUNTRY_BUCKETS:-}" ]; then
+		REPAVE_COUNTRY_BUCKETS=$(jq -r '[.workers.paver_buckets[]
+			| select(.geography)
+			| "\(.geography)=\(.bucket)"] | join(",")' "$target_file") ||
+			die "$TARGET: could not read $TARGET_ENVIRONMENT's paver buckets"
+	fi
+	if [ -z "${REPAVE_KEEP_PREFIXES:-}" ]; then
+		kept=${REPAVE_KEEP_PREFIXES_ENVIRONMENT:-}
+		if [ -n "$kept" ]; then
+			kept_file=$REPO/environments/$kept.json
+			[ -f "$kept_file" ] ||
+				die "$TARGET: no environments/$kept.json, whose external buckets are kept"
+		else
+			kept_file=$target_file
+		fi
+		REPAVE_KEEP_PREFIXES=$(jq -r '[(.workers.external_buckets // [])[]
+			| . as $b
+			| ($b.provider | sub("^s3\\."; "")) as $rest
+			| ["https://\($b.bucket).\($b.provider)/", "https://\($b.provider)/\($b.bucket)/"]
+			  + (if ($b | has("region")) and $rest != $b.provider then
+				["https://\($b.bucket).s3.\($b.region).\($rest)/", "https://s3.\($b.region).\($rest)/\($b.bucket)/"]
+			    else [] end)]
+			| add // [] | join(",")' "$kept_file") ||
+			die "$TARGET: could not read $(basename "$kept_file")'s external buckets"
+	fi
+	export REPAVE_COUNTRY_BUCKETS REPAVE_KEEP_PREFIXES
+fi
 
 if [ -n "${TARGET_ENVIRONMENT:-}" ] && [ -z "${TARGET_PROJECT:-}" ]; then
 	project=$(supabase-project show "$REPO/$TARGET_ENVIRONMENT") ||

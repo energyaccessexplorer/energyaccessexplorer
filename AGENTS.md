@@ -167,7 +167,9 @@ request with its argv, cwd, injected flags and exit code.
 
 `nix run .#deploy -- <env> <app>…` is the only way anything is deployed;
 `all` covers every app. `environments/<env>.json` is the single source for each
-environment's settings and hosts. `nix run .#provision -- --check staging`
+environment's settings and hosts, rendered from its `.example.json` template
+by `deploy/env-file.sh` and gitignored. `nix run .#provision -- --check
+staging`
 reports drift from them and exits 3 when there is any. Building the workers
 image happens on a remote builder (`EAE_BUILD_HOST=maca@bitmunge.com`) because
 this Mac is not the platform it runs on. Details in `deploy/README.md`.

@@ -36,9 +36,10 @@ Machine that already runs the tree's tag is left alone.
 ## Inputs
 
 - `environments/<environment>.json` at the repository root: every setting,
-  committed, shared with `migrate-infra`. The Supabase project is named by
-  `supabase.organization`, `supabase.name` and `supabase.region`; its ref,
-  URL, keys and pooler are looked up at run time, never pinned. Where a
+  rendered from `environments/<environment>.example.json` by
+  `deploy/env-file.sh`, shared with `migrate-infra`. The Supabase project is
+  named by `supabase.organization`, `supabase.name` and `supabase.region`; its
+  ref, URL, keys and pooler are looked up at run time, never pinned. Where a
   frontend or workers setting needs the project URL it writes
   `{supabase_url}`.
 - `CLOUDFLARE_API_TOKEN`, for Cloudflare deploys: Account · Workers Scripts ·
@@ -63,6 +64,71 @@ Machine that already runs the tree's tag is left alone.
   checks the keys sign for the bucket and stages the entry, credentials
   included, as paver's `PAVER_EXTERNAL_BUCKETS` Fly secret. It never creates
   or deletes an external bucket, and no teardown touches one.
+
+### Configuration
+
+An environment file holds deployment settings, not secrets, and differs per
+GitHub account, so the repository carries only the templates: the workflows
+render `environments/staging.json` and `environments/production.json` from
+repository variables with `deploy/env-file.sh <environment>` before deploying,
+and a rendered file is gitignored. Every `${NAME}` in a template is the
+environment variable `NAME`; a substitution is never rescanned, so a value may
+hold `$` and `{supabase_url}`, which the deploy expands. A boolean,
+number or array is written bare in the template and the variable holds its
+JSON, so `EAE_CLOUDFLARE_WORKERS_DEV=true` renders a boolean.
+
+| Variable | JSON path | Example |
+|---|---|---|
+| `EAE_CLOUDFLARE_ACCOUNT_ID` | `cloudflare.account_id` | `0123456789abcdef0123456789abcdef` |
+| `EAE_CLOUDFLARE_NAME` | `cloudflare.name` | `eae-staging` |
+| `EAE_CLOUDFLARE_WORKERS_SUBDOMAIN` | `cloudflare.workers_subdomain` | `example` |
+| `EAE_CLOUDFLARE_WORKERS_DEV` | `cloudflare.workers_dev` | `true` |
+| `EAE_CLOUDFLARE_ROUTES` | `cloudflare.routes` | `[{"pattern":"www.example.org","custom_domain":true}]` |
+| `EAE_ORIGIN` | `origin` | `https://eae-staging.example.workers.dev` |
+| `EAE_SUPABASE_ORGANIZATION` | `supabase.organization` | `abcdefghijklmnopqrst` |
+| `EAE_SUPABASE_NAME` | `supabase.name` | `eae-staging` |
+| `EAE_SUPABASE_REGION` | `supabase.region` | `eu-west-1` |
+| `EAE_SUPABASE_API_MAX_ROWS` | `supabase.api.max_rows` | `10000` |
+| `EAE_SUPABASE_API_SCHEMAS` | `supabase.api.schemas` | `["public","graphql_public"]` |
+| `EAE_SUPABASE_STORAGE_FILE_SIZE_LIMIT` | `supabase.storage.file_size_limit` | `1610612736` |
+| `EAE_SUPABASE_BUCKETS` | `supabase.buckets` | `[{"name":"paver-outputs","public":true}]` |
+| `EAE_AUTH_SITE_URL` | `auth.site_url` | `https://test.example.org` |
+| `EAE_AUTH_REDIRECT_URLS` | `auth.redirect_urls` | `["https://test.example.org/**"]` |
+| `EAE_LOGIN_WORLD` | `login.world` | `https://world.example.org` |
+| `EAE_TOOL_ENV` | `tool.env` | `test` |
+| `EAE_TOOL_DEPLOYMENT` | `tool.deployment` | `public,test` |
+| `EAE_TOOL_DOMAIN` | `tool.domain` | `example.org` |
+| `EAE_TOOL_TITLE` | `tool.title` | `Energy Access Explorer` |
+| `EAE_TOOL_WORLD` | `tool.world` | `{supabase_url}/rest/v1` |
+| `EAE_TOOL_MAPBOX_TOKEN` | `tool.mapbox_token` | `pk.…` |
+| `EAE_TOOL_MAPBOX_THEME` | `tool.mapbox_theme` | `mapbox/basic-v9` |
+| `EAE_ADMIN_UPLOAD` | `admin.upload` | `s3` |
+| `EAE_ADMIN_UPLOAD_BUCKET` | `admin.upload_bucket` | `paver-outputs` |
+| `EAE_ADMIN_UPLOAD_PREFIX` | `admin.upload_prefix` | `EnergyAccess/uploads` |
+| `EAE_ADMIN_PAVER_ENDPOINT` | `admin.paver_endpoint` | `https://eae-staging-workers.fly.dev/paver` |
+| `EAE_ADMIN_DEPARTER_ENDPOINT` | `admin.departer_endpoint` | `https://eae-staging-workers.fly.dev/departer` |
+| `EAE_WORKERS_FLY_ORG` | `workers.fly.org` | `example-org` |
+| `EAE_WORKERS_FLY_APP` | `workers.fly.app` | `eae-staging-workers` |
+| `EAE_WORKERS_FLY_REGION` | `workers.fly.region` | `lhr` |
+| `EAE_WORKERS_FLY_VM_SIZE` | `workers.fly.vm_size` | `performance-2x` |
+| `EAE_WORKERS_FLY_MEMORY` | `workers.fly.memory` | `4gb` |
+| `EAE_WORKERS_IDLE` | `workers.idle` | `10m` |
+| `EAE_WORKERS_ORIGINS` | `workers.origins` | `["test.example.org"]` |
+| `EAE_WORKERS_PAVER_BUCKETS` | `workers.paver_buckets` | `[{"name":"world","bucket":"paver-outputs","directory":""}]` |
+| `EAE_WORKERS_EXTERNAL_BUCKETS` | `workers.external_buckets` | `[{"name":"india","provider":"s3.amazonaws.com","bucket":"example-storage","region":"ap-south-1","directory":"paver-outputs"}]` |
+| `EAE_WORKERS_DEPARTER_BUCKET` | `workers.departer_bucket` | `departer-builds` |
+| `EAE_WORKERS_STORAGE_URL` | `workers.storage_url` | `{supabase_url}/storage/v1/object/public/paver-outputs/EnergyAccess/` |
+
+```sh
+bash deploy/env-file.sh staging            # render environments/staging.json
+bash deploy/env-file.sh --check staging    # diff it against the template, exit 3 on drift
+```
+
+A fork copies a template to its own `environments/<environment>.example.json`,
+sets these variables in each GitHub environment its workflows run in, and
+renders with the same command. `staging`, `production` and `feature-branch`
+each need their own values; a feature-branch deploy renders staging's file and
+derives the ticket's names from it.
 
 ## Country buckets
 
@@ -149,13 +215,14 @@ or changing live state.
 
 ## Adding an environment
 
-Copy `environments/staging.json` to `environments/<environment>.json` and set:
-its own `cloudflare.name`, `origin`, `supabase.name` and `supabase.region`,
-endpoints and, for a custom domain, `cloudflare.routes` (for example
-`[{"pattern": "www.example.org", "custom_domain": true}]`) with
-`workers_dev: false`. Set `SUPABASE_DB_PASSWORD` for the first deploy, which
-creates the project. `nix flake check` validates every environment file and
-rejects pinned project URLs.
+Copy `environments/staging.example.json` to
+`environments/<environment>.example.json` and set its variables (see
+Configuration above): its own `cloudflare.name`, `origin`, `supabase.name` and
+`supabase.region`, endpoints and, for a custom domain, `EAE_CLOUDFLARE_ROUTES`
+(for example `[{"pattern": "www.example.org", "custom_domain": true}]`) with
+`EAE_CLOUDFLARE_WORKERS_DEV=false`. Set `SUPABASE_DB_PASSWORD` for the first
+deploy, which creates the project. `nix flake check` renders every template
+and validates it and any rendered file present, rejecting pinned project URLs.
 
 ## Main and feature-branch CI
 
@@ -202,9 +269,9 @@ workflow accepts one ticket. Deletion covers only the ticket's Fly app and
 Cloudflare Workers; shared Supabase data and objects remain.
 
 GitHub environments named `staging`, `production` and `feature-branch` hold
-the corresponding credentials. Feature-branch and cleanup jobs need no
-Supabase database password or SMTP secret; cleanup needs only Cloudflare and
-Fly tokens. The `production` environment should require reviewer approval.
+the corresponding credentials and environment variables. Feature-branch and
+cleanup jobs need no Supabase database password or SMTP secret; cleanup needs
+only Cloudflare and Fly tokens. The `production` environment should require reviewer approval.
 `WEBSITE_CHECKOUT_TOKEN` is an optional read-only token for the private website
 submodule; the workflows fall back to `GITHUB_TOKEN` when it is public. Restrict
 the staging and production environments to `main`; the feature-branch
