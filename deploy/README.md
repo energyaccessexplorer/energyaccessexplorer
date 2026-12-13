@@ -159,9 +159,12 @@ rejects pinned project URLs.
 
 ## Main and feature-branch CI
 
-A push to `main` deploys staging. Once that succeeds, the same commit waits
-for the `production` GitHub environment's approval and deploys production.
-The two environments have independent, non-cancelling concurrency locks.
+A push to `main` deploys staging. Production deploys when someone runs the
+`Deploy production` workflow from `main`, which is the approval step: the
+`production` environment also only accepts deployments from `main` through its
+branch policy, and its required-reviewer rule would apply on a plan that
+supports it. Staging and production have independent, non-cancelling
+concurrency locks.
 
 A push to any other branch whose head commit contains `[Tests EAE-520]`
 deploys `eae-520`. Every distinct ticket tag in the message gets its own
