@@ -1,10 +1,6 @@
-# Common presentation assets for the website, the tool and admin, built here and
-# deployed with the tool. The tree is portable: every CSS reference is relative,
-# so `assets/` behaves the same under any base path.
-#
-# Each consumer copies `assets/` into its own dist root (website/assets,
-# tool/dist, admin/dist) or reads the store path; the website, being a separate
-# repository, references the deployed tool's copy over HTTP.
+# Presentation assets shared by the website, the tool and admin, deployed as
+# their own Worker at /common/. The tree is portable: every CSS reference is
+# relative, so `assets/` behaves the same under any base path.
 { pkgs }:
 
 let
@@ -41,7 +37,7 @@ let
   packaged = assets ++ provenance;
 
   manifest = {
-    name = "eae-web-assets";
+    name = "eae-common";
     files = map
       (path: {
         inherit path;
@@ -50,14 +46,14 @@ let
       (builtins.sort builtins.lessThan packaged);
   };
 
-  manifestJson = pkgs.writeText "eae-web-assets-manifest.json" (builtins.toJSON manifest + "\n");
+  manifestJson = pkgs.writeText "eae-common-manifest.json" (builtins.toJSON manifest + "\n");
 
   installFile = path: ''
     install -D -m 644 ${lib.escapeShellArg "${src}/${path}"} "$out"/${lib.escapeShellArg path}
   '';
 
-  web-assets = pkgs.stdenvNoCC.mkDerivation {
-    name = "eae-web-assets";
+  common = pkgs.stdenvNoCC.mkDerivation {
+    name = "eae-common";
 
     dontUnpack = true;
     dontConfigure = true;
@@ -75,10 +71,10 @@ let
   };
 in
 {
-  packages.web-assets = web-assets;
+  packages.common = common;
 
-  checks.web-assets = pkgs.stdenvNoCC.mkDerivation {
-    name = "eae-web-assets-check";
+  checks.common = pkgs.stdenvNoCC.mkDerivation {
+    name = "eae-common-check";
 
     dontUnpack = true;
     dontConfigure = true;
@@ -100,26 +96,26 @@ in
 
       # The manifest describes the packaged tree exactly: every file but itself,
       # no extras, and every sha256 still matches.
-      ${pkgs.jq}/bin/jq -r '.files[].path' ${web-assets}/manifest.json | sort > manifest-paths
-      ( cd ${web-assets} && find . -type f ! -name manifest.json | sed 's|^\./||' | sort ) > tree-paths
+      ${pkgs.jq}/bin/jq -r '.files[].path' ${common}/manifest.json | sort > manifest-paths
+      ( cd ${common} && find . -type f ! -name manifest.json | sed 's|^\./||' | sort ) > tree-paths
       diff -u tree-paths manifest-paths
 
-      ${pkgs.jq}/bin/jq -r '.files[] | "\(.sha256)  \(.path)"' ${web-assets}/manifest.json > manifest-sha256
-      ( cd ${web-assets} && ${pkgs.coreutils}/bin/sha256sum -c --quiet "$OLDPWD/manifest-sha256" )
+      ${pkgs.jq}/bin/jq -r '.files[] | "\(.sha256)  \(.path)"' ${common}/manifest.json > manifest-sha256
+      ( cd ${common} && ${pkgs.coreutils}/bin/sha256sum -c --quiet "$OLDPWD/manifest-sha256" )
 
       # No source asset is left behind unpackaged.
       ( cd $srcTree && find assets -type f | sort ) > source-assets
-      ${pkgs.jq}/bin/jq -r '.files[].path | select(startswith("assets/"))' ${web-assets}/manifest.json | sort > packaged-assets
+      ${pkgs.jq}/bin/jq -r '.files[].path | select(startswith("assets/"))' ${common}/manifest.json | sort > packaged-assets
       diff -u source-assets packaged-assets
 
       # JS parses as a module (the lib/*.js files are ES modules).
-      ( cd ${web-assets} && find assets -name '*.js' | sort ) | while read -r js; do
-        install -m 644 ${web-assets}/"$js" parse-check.mjs
+      ( cd ${common} && find assets -name '*.js' | sort ) | while read -r js; do
+        install -m 644 ${common}/"$js" parse-check.mjs
         ${pkgs.nodejs}/bin/node --check parse-check.mjs
       done
 
       # Assets must resolve wherever the tree is deployed.
-      if grep -nE 'url\((/|https?:)' ${web-assets}/assets/stylesheets/*.css ${web-assets}/assets/lib/*.css; then
+      if grep -nE 'url\((/|https?:)' ${common}/assets/stylesheets/*.css ${common}/assets/lib/*.css; then
         echo "absolute asset URL in CSS" >&2
         exit 1
       fi

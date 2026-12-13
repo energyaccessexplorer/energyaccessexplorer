@@ -15,9 +15,10 @@ nixpkgs.
 
 | Worker | Serves |
 |---|---|
-| `<name>` | router: `/tool/*` and `/admin/*` to their Workers, the rest to the website |
+| `<name>` | router: `/common/*`, `/tool/*` and `/admin/*` to their Workers, the rest to the website |
+| `<name>-common` | the common web assets, at `/common/` |
 | `<name>-website` | the website, at `/` |
-| `<name>-tool` | the tool at `/tool/`, the common web assets at `/tool/common/` |
+| `<name>-tool` | the tool, at `/tool/` |
 | `<name>-admin` | admin, at `/admin/` |
 
 `<name>` is `cloudflare.name` in the environment file. Only the router is
@@ -110,7 +111,7 @@ tree would deploy. It also compares the workers.dev subdomain, the router's
 workers.dev switch and custom domains, the Machine's region, size and memory,
 and whether external bucket keys sign. A change to the build logic alone does
 not change a hash.
-A real deploy ends with smoke checks: `/tool/common/manifest.json`
+A real deploy ends with smoke checks: `/common/manifest.json`
 must equal the build's, `/`, `/tool/s/` and `/admin/` must answer 200, and both
 workers must report the commits being deployed.
 

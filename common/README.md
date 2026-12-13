@@ -1,13 +1,10 @@
 # EAE common web assets
 
 One tree of presentation assets shared by the website, the tool and admin.
-There is no version and no release artifact: the monorepo builds this tree and
-deploys it with the tool, and consumers read the deployed copy.
-
-The website lives in its own repository, so it will reference these files at the
-tool's deployed base URL rather than vendoring them; staging and production
-differ, so that base URL has to be configurable. Nothing here wires that up yet
-— no CI, no consumer changes, no deployment.
+There is no version and no release artifact: `nix run .#deploy -- <env> common`
+deploys this tree as its own Worker, and the router serves it at `/common/` on
+every environment's origin. Consumers reference `/common/assets/…`; being one
+origin, the path is the same on staging, production and `eae.localhost`.
 
 ## What is here
 
@@ -28,32 +25,27 @@ Those stay in the subprojects that own them.
 
 ## The tree
 
-`nix build .#web-assets` produces `assets/`, `UPSTREAMS.tsv`, `licenses/` and a
+`nix build .#common` produces `assets/`, `UPSTREAMS.tsv`, `licenses/` and a
 generated `manifest.json` that maps every file but itself to its sha256. The
 manifest carries no version, no timestamp and no store path, so a consumer can
 detect a changed file by hash alone.
 
 Assets are base-path independent: every CSS reference is relative
 (`../lib/fonts/…`, `../images/…`), so the same `assets/` works under `/` for the
-website, `/tool/` or `/admin/`, and under whatever prefix the tool serves it
-from.
+website, `/tool/` or `/admin/`, and under `/common/`.
 
 ## Local use
 
-`nix develop` exports `EAE_WEB_SRC=$PWD/shared/web`, which points at the working
-copy. A build that wants the assets can copy or read from there:
-
-```sh
-cp -R "$EAE_WEB_SRC/assets/." website/assets/    # or tool/dist, admin/dist
-nix build .#web-assets                            # same tree, read-only in the store
-```
+The dev server serves the working copy at `/common/`, so an edit shows on
+reload. `nix develop` also exports `EAE_COMMON_SRC=$PWD/common`, and
+`nix build .#common` gives the deployed tree, `manifest.json` included.
 
 Consumers still own their own `lib/` additions (for example tool-only
 dependencies) and their page CSS; only the files listed above come from here.
 
 ## Checks
 
-`checks.web-assets` verifies the manifest against the packaged tree (paths, no
+`checks.common` verifies the manifest against the packaged tree (paths, no
 extras, every hash), that no file under `assets/` is left unpackaged, parses
 every JS file with `node --check`, and rejects absolute CSS asset URLs.
 

@@ -1270,7 +1270,7 @@ $EXTRA_FIELDS"
           '' + builtins.readFile ./nix/supabase/migrate-infra.sh;
         };
 
-        web = import ./shared/web/nix/default.nix { inherit pkgs; };
+        common = import ./common/nix/default.nix { inherit pkgs; };
 
         workers = import ./workers/nix/default.nix {
           inherit pkgs;
@@ -1283,7 +1283,7 @@ $EXTRA_FIELDS"
 
         deploy = import ./deploy/nix/default.nix {
           inherit pkgs mail-templates mail-templates-cli supabase-project;
-          web-assets = web.packages.web-assets;
+          common = common.packages.common;
         };
 
         # pass comes from the caller's PATH: it is their store and keyring.
@@ -1344,9 +1344,9 @@ $EXTRA_FIELDS"
           # PATH: the devShell pulls the whole toolchain (and its LibreOffice
           # download), which a restart of one service should not need.
           inherit supabase-storage supabase-platform run-supabase migrate-infra migrate-targets provision run-paver run-worktree supabase-params supabase-project mail-templates mail-templates-cli;
-        } // web.packages // deploy.packages // workers.packages;
+        } // common.packages // deploy.packages // workers.packages;
 
-        checks = web.checks // deploy.checks // {
+        checks = common.checks // deploy.checks // {
           paver = workers.packages.paver-tests;
         };
 
@@ -1419,7 +1419,7 @@ $EXTRA_FIELDS"
             export PGDATA=$PWD/data/postgres
             export PGHOST=/tmp/eae-postgres
             export PGDATABASE=eae
-            export EAE_WEB_SRC=$PWD/shared/web
+            export EAE_COMMON_SRC=$PWD/common
             
             # Ensure pgjwt extension is available
             export LD_LIBRARY_PATH="${postgresql}/lib:$LD_LIBRARY_PATH"

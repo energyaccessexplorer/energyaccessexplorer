@@ -1,4 +1,4 @@
-{ pkgs, web-assets, mail-templates, mail-templates-cli, supabase-project }:
+{ pkgs, common, mail-templates, mail-templates-cli, supabase-project }:
 
 let
   # wrangler and its dependencies (workerd, esbuild, ...) come from the pinned
@@ -45,7 +45,7 @@ let
       diffutils
     ];
     text = ''
-      WEB_ASSETS=${web-assets}
+      COMMON=${common}
       MAIL_TEMPLATES=${mail-templates}
       API_DOCS_JQ=${../api-docs.jq}
     '' + builtins.readFile ../deploy.sh;

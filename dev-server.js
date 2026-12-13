@@ -664,6 +664,14 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (url.startsWith('/common/') || url === '/common') {
+    const urlPath = url.replace(/^\/common\/?/, '');
+    const filePath = safeJoin(path.join(__dirname, 'common'), urlPath);
+    if (!filePath) { res.writeHead(404); res.end('Not Found'); return; }
+    serveStatic(filePath, res, url, fullUrl, req.headers.host);
+    return;
+  }
+
   if (url.startsWith('/tool/') || url === '/tool') {
     const urlPath = url.replace(/^\/tool\/?/, '');
     const filePath = safeJoin(path.join(__dirname, 'tool/dist'), urlPath);
@@ -715,6 +723,7 @@ server.listen(DEV_SOCKET || PORT, () => {
     : `Development server running on http://localhost:${PORT}`);
   console.log('Routes:');
   console.log('  / -> website/dist/');
+  console.log('  /common/ -> common/ (working copy)');
   console.log('  /tool/ -> tool/dist/');
   console.log('  /admin/ -> admin/dist/');
   console.log('  /api/, /rest/v1/ -> PostgREST :54333 (eae_supabase)');

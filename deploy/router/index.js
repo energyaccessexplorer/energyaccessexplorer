@@ -4,6 +4,10 @@ export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
 
+    if (pathname === "/common" || pathname.startsWith("/common/")) {
+      return env.COMMON.fetch(request);
+    }
+
     if (pathname === "/tool" || pathname.startsWith("/tool/")) {
       return env.TOOL.fetch(request);
     }
