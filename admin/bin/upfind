@@ -3,6 +3,6 @@
 DIR=$PWD
 
 while [ $DIR != / ]; do
-    find "$DIR" -maxdepth 1 "$@" 2>&1
+    find "$DIR" -maxdepth 1 "$@" 2>/dev/null
     DIR=`readlink -f $DIR/..`
 done

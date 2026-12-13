@@ -17,6 +17,6 @@ let
 in
 {
   inherit db;
-  packages = { inherit supabase-project; };
+  packages = { inherit supabase-project db; };
   shell = [ db supabase-project ];
 }

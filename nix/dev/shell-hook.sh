@@ -24,12 +24,12 @@ fi
 
 if [ ! -d "tool/node_modules" ]; then
   echo "Installing tool dependencies..."
-  cd tool && npm install && cd .. 2>&1 | sed 's/.*/\x1b[36m&\x1b[0m/'
+  (cd tool && npm install) 2>&1 | sed 's/.*/\x1b[36m&\x1b[0m/'
 fi
 
 if [ ! -d "admin/node_modules" ]; then
   echo "Installing admin dependencies..."
-  cd admin && npm install && cd .. 2>&1 | sed 's/.*/\x1b[36m&\x1b[0m/'
+  (cd admin && npm install) 2>&1 | sed 's/.*/\x1b[36m&\x1b[0m/'
 fi
 
 echo "Development environment loaded"

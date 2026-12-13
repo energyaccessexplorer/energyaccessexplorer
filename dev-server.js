@@ -54,7 +54,7 @@ if (!SUPABASE_ANON_KEY) {
 }
 
 // What deploy writes into the login pages' config.js as `world`.
-const LOGIN_WORLD = process.env.LOGIN_WORLD || 'https://world.energyaccessexplorer.org';
+const LOGIN_WORLD = process.env.LOGIN_WORLD || '/api';
 
 // The router's 301s for the account pages' former website paths.
 const MOVED = {
@@ -73,6 +73,7 @@ const DEPARTER_BUILDS = path.join(__dirname, 'data/departer-builds');
 const MIRRORS = [
   { origin: 'https://wri-public-data.s3.amazonaws.com', bucket: 'wri-public-data' },
   { origin: 'https://energyaccess-storage.s3.amazonaws.com', bucket: 'energyaccess-storage' },
+  { origin: 'https://geotiff-test.s3.amazonaws.com', bucket: 'geotiff-test' },
 ].map(m => ({ ...m, publicPrefix: `/storage/v1/object/public/${m.bucket}/` }));
 
 // Keys are paths: encode the segments, not the slashes.
@@ -165,15 +166,17 @@ function mirrorKeyFor(url) {
   return null;
 }
 
-// Storage answers a missing public object with 400, not 404.
+// A one-byte GET also catches imported metadata whose local file is absent;
+// HEAD checks only the database row. Missing public objects answer 400/500.
 function storageObjectExists(bucket, key) {
   return new Promise((resolve, reject) => {
     const req = http.request({
-      host: '127.0.0.1', port: 54332, method: 'HEAD',
+      host: '127.0.0.1', port: 54332, method: 'GET',
       path: storagePath('public/' + bucket, key),
+      headers: { 'range': 'bytes=0-0' },
     }, r => {
       r.resume();
-      resolve(r.statusCode === 200);
+      resolve(r.statusCode === 200 || r.statusCode === 206);
     });
     req.on('error', reject);
     req.end();
@@ -573,6 +576,8 @@ function serveStatic(filePath, res, url, fullUrl, host) {
       [SHARED_ORIGIN + '/api', origin + '/api'],
       [SHARED_ORIGIN + '/storage/v1/', origin + '/storage/v1/'],
     ];
+    if (url.startsWith('/tool/'))
+      swaps.push(['https://world.energyaccessexplorer.org', origin + '/api']);
     let text = content.toString();
     let changed = false;
     for (const [from, to] of swaps) {

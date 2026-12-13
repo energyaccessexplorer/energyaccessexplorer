@@ -1,4 +1,4 @@
-import { set_password, verify, error_message } from './supabase.js';
+import { set_password, verify, error_message, store } from './supabase.js';
 
 // Emailed links land here with a token_hash. A GoTrue /verify redirect
 // (older emails) lands with the session itself, or with error_description.
@@ -22,7 +22,13 @@ export function session() {
 	const token_hash = hash.get('token_hash');
 	const error = hash.get('error_description');
 
-	if (access_token) return Promise.resolve({ "token": access_token });
+	if (access_token) {
+		store({
+			access_token,
+			"refresh_token": hash.get('refresh_token'),
+		});
+		return Promise.resolve({ "token": access_token });
+	}
 	if (error) return Promise.resolve({ error });
 	if (!token_hash) return Promise.resolve({});
 
@@ -40,6 +46,7 @@ export function session() {
 			history.replaceState(null, '', location.pathname + location.search);
 			section.remove();
 
+			if (r.ok) store(r.body);
 			resolve(r.ok ? { "token": r.body.access_token } : { "error": error_message(r) });
 		};
 	});

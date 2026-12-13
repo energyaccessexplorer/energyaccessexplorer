@@ -16,7 +16,7 @@ let
     export PGDATABASE=eae_supabase
 
     echo "Connecting to database: eae_supabase"
-    exec ${postgresql}/bin/psql --host="$PGHOST" -d eae_supabase
+    exec ${postgresql}/bin/psql --host="$PGHOST"
   '';
 
   supabase-storage = pkgs.callPackage ./storage.nix { };
