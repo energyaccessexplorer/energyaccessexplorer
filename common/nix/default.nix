@@ -22,6 +22,7 @@ let
     "assets/lib/fonts/lato-light.woff2"
     "assets/lib/fonts/lato.woff2"
     "assets/lib/modal.js"
+    "assets/lib/selectlist.js"
     "assets/stylesheets/env.css"
     "assets/stylesheets/nav.css"
     "assets/stylesheets/style.css"
