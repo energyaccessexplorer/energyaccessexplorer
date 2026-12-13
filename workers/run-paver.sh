@@ -1,3 +1,4 @@
+#!/bin/bash
 # run-paver — paver on $PAVER_SOCKET for the environment the Machine runs in.
 #
 #   SUPABASE_URL           the project; its JWKS checks tokens, its Storage
@@ -11,6 +12,7 @@
 #   PAVER_ORIGINS          comma-separated host patterns allowed to open the
 #                          progress WebSocket
 
+set -euo pipefail
 : "${SUPABASE_URL:?}" "${SUPABASE_SECRET_KEY:?}" "${PAVER_BUCKETS:?}" "${PAVER_ORIGINS:?}"
 : "${PAVER_SOCKET:=/tmp/paver.sock}" "${PAVER_DIR:=/tmp/paver}"
 

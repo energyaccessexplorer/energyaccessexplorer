@@ -1,5 +1,7 @@
+#!/bin/bash
 # eae-workers-start — the image's entrypoint: paver and departer behind
 # eae-workers on :8080, until it has been idle for $WORKERS_IDLE.
+set -euo pipefail
 
 export HOME=/tmp/home
 mkdir -p "$HOME"

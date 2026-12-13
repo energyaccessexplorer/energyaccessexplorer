@@ -26,12 +26,13 @@ public; the app Workers are reached through its service bindings.
 
 The Fly app in `workers.fly.app` serves `/paver/*` and `/departer/*`. Its
 Machine starts on demand and exits after `workers.idle` without requests or
-jobs. Its image is `packages.x86_64-linux.workers-image`, built here by Nix,
-pushed to `registry.fly.io/<app>:<tag>` and deployed with `flyctl deploy
---image`; from a Mac that needs an x86_64-linux builder, either one in
-`nix.conf` or `EAE_BUILD_HOST=<user>@<host>`, which builds over the calling
-shell's ssh so an agent can unlock the key. Only changed store paths upload. A
-Machine that already runs the tree's tag is left alone.
+jobs. Its image is `workers/Dockerfile`, an Alpine image built and pushed to
+`registry.fly.io/<app>:<tag>` by Fly's own remote builders
+(`flyctl deploy --build-only --push --remote-only`) and deployed with `flyctl
+deploy --image`. The build context is the committed tree of `paver`,
+`departer`, `offroad` and `workers`, so nothing local is ever deployed, and
+the builder keeps its layers between builds. A Machine that already runs the
+tree's tag is left alone.
 
 ## Inputs
 

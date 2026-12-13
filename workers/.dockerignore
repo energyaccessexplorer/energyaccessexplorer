@@ -1,0 +1,7 @@
+# The build context is the repository tree (deploy/deploy.sh exports the
+# committed one): only the four services the image is built from go in.
+*
+!paver
+!departer
+!offroad
+!workers

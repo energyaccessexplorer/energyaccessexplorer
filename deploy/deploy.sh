@@ -28,10 +28,8 @@ usage: eae-deploy [--dry-run | --check] [--force] <environment> <app>...
   --force    build and deploy the Workers and the workers image even when what
              runs already carries this tree's tag.
 
-  The workers image is x86_64-linux. A Mac builds it through the builders in
-  nix.conf, or, with EAE_BUILD_HOST=<user>@<host>, over this shell's own ssh to
-  a Linux machine, which is what lets an ssh agent unlock the key. The image is
-  streamed from there and never copied back.
+  The workers image is built and pushed by Fly's remote builders from
+  workers/Dockerfile and the committed tree, so nothing is built here.
 
   SUPABASE_ACCESS_TOKEN looks the Supabase project up by name; a dry run
   without it builds against a placeholder project.
@@ -198,7 +196,6 @@ SUPABASE_POOLER=""
 SUPABASE_SECRET_KEY=""
 PROJECT_MISSING=0
 WORKERS_CTX=""
-WORKERS_DRV=""
 DEPLOYED=()
 
 export CLOUDFLARE_ACCOUNT_ID="$CF_ACCOUNT"
@@ -267,11 +264,8 @@ inputs_tag() {
   case $app in
     router) source="$(git hash-object deploy/router/index.js)
 $(declare -f do_router deploy)" ;;
-    workers)
-      [ -n "$WORKERS_DRV" ] || die "workers: the image is not evaluated yet"
-      source="${WORKERS_DRV}
-$(declare -f do_workers)"
-      ;;
+    workers) source="$(workers_source)
+$(declare -f do_workers push_workers_image workers_source)" ;;
     common) source="${COMMON}
 $(declare -f do_common assets_config prefixed_root deploy)" ;;
     *)
@@ -944,57 +938,32 @@ workers_context() {
   WORKERS_CTX=$ctx
 }
 
-WORKERS_IMAGE_ATTR="packages.x86_64-linux.workers-image"
-
-# Sets WORKERS_DRV, once: the derivation of the image the context builds. It
-# changes exactly when the image would, and takes seconds.
-workers_drv() {
-  [ -z "$WORKERS_DRV" ] || return 0
+# The trees the image is built from and the revision each service reports;
+# the workers tag changes whenever any of them does.
+workers_source() {
+  local name tree revision
   workers_context
-  WORKERS_DRV=$(nix --extra-experimental-features 'nix-command flakes' eval --raw \
-    "path:${WORKERS_CTX}#${WORKERS_IMAGE_ATTR}.drvPath") ||
-    die "workers: could not evaluate the image"
+  for name in paver departer offroad workers; do
+    tree=$(git rev-parse "HEAD:${name}")
+    revision=$(cat "${WORKERS_CTX}/.revisions/${name}" 2>/dev/null || true)
+    printf '%s %s %s\n' "$name" "$tree" "$revision"
+  done
 }
 
-# skopeo's auth file for Fly's registry, which takes the API token as the
-# password of any user.
-fly_registry_auth() {
-  jq -n '{auths: {"registry.fly.io": {auth: ("x:" + $ENV.FLY_API_TOKEN | @base64)}}}' 2>/dev/null
-}
-
-# Builds the image and pushes it as registry.fly.io/<app>:<tag>. The registry
-# already holds every layer of an earlier push, so only changed store paths
-# upload; skopeo's blob cache, kept in cache/skopeo, is what lets it know them.
-#
-# The image is x86_64-linux. A Mac builds it through the builders in nix.conf —
-# the daemon's ssh, so no agent is in reach and the key must be unlocked. With
-# EAE_BUILD_HOST the build goes to that machine over this shell's ssh instead,
-# which an agent can answer for, and the image streams back through the pipe
-# rather than landing in the local store.
+# Builds the image on Fly's remote builder and pushes it as
+# registry.fly.io/<app>:<tag>. The builder keeps its layers between builds, so
+# only what changed is built and uploaded again.
 push_workers_image() {
-  local image=$1 stream store=()
-  if [ -n "${EAE_BUILD_HOST:-}" ]; then
-    # Only the build goes out: a flake input cannot be fetched into a remote
-    # store, so evaluation stays in this machine's own.
-    store=(--eval-store "${NIX_REMOTE:-daemon}" --store "ssh-ng://${EAE_BUILD_HOST}")
-    note "workers: building ${WORKERS_IMAGE_ATTR} on ${EAE_BUILD_HOST}"
-  else
-    note "workers: building ${WORKERS_IMAGE_ATTR}"
-  fi
-  stream=$(nix --extra-experimental-features 'nix-command flakes' build "${store[@]}" --no-link \
-    --print-out-paths "path:${WORKERS_CTX}#${WORKERS_IMAGE_ATTR}") ||
-    die "workers: could not build the image"
-  note "workers: pushing ${image}"
-  mkdir -p "$PWD/cache/skopeo"
-  if [ -n "${EAE_BUILD_HOST:-}" ]; then
-    # shellcheck disable=SC2029 # the store path is one we resolved
-    ssh "$EAE_BUILD_HOST" "$stream"
-  else
-    "$stream"
-  fi |
-    XDG_DATA_HOME="$PWD/cache/skopeo" skopeo --insecure-policy copy \
-      --dest-authfile <(fly_registry_auth) docker-archive:/dev/stdin "docker://${image}" ||
-    die "workers: could not push ${image}"
+  local app=$1 tag=$2
+  note "workers: building registry.fly.io/${app}:${tag} on Fly's remote builder"
+  (cd "$WORKERS_CTX" &&
+    flyctl deploy --build-only --push --remote-only \
+      --app "$app" --config fly.json \
+      --dockerfile workers/Dockerfile --ignorefile workers/.dockerignore \
+      --image-label "$tag" \
+      --build-arg "PAVER_COMMIT_SHA=$(cat .revisions/paver)" \
+      --build-arg "DEPARTER_COMMIT_SHA=$(cat .revisions/departer)") ||
+    die "workers: could not build and push registry.fly.io/${app}:${tag}"
 }
 
 # What differs between app $1's Machines and tag $2, one line each: nothing
@@ -1111,7 +1080,6 @@ check_workers() {
   project || return 0
   app=$(require .workers.fly.app)
   org=$(require .workers.fly.org)
-  workers_drv >/dev/null
   want=$(inputs_tag workers)
 
   if ! fly_app_exists "$app" "$org"; then
@@ -1145,7 +1113,7 @@ do_workers() {
   region=$(require .workers.fly.region)
   WORKERS_ORIGIN="https://${app}.fly.dev"
 
-  workers_drv
+  workers_context
   want=$(inputs_tag workers)
   config="$WORKERS_CTX/fly.json"
   jq -n \
@@ -1224,7 +1192,7 @@ do_workers() {
 
   if [ -n "$differences" ]; then
     note "workers: ${app}: ${differences//$'\n'/; }"
-    push_workers_image "registry.fly.io/${app}:${want}"
+    push_workers_image "$app" "$want"
     note "workers: deploying registry.fly.io/${app}:${want}"
     flyctl deploy --config "$config" --app "$app" --image "registry.fly.io/${app}:${want}" \
       --ha=false --yes --wait-timeout 10m || die "workers: Fly deploy failed for ${app}"

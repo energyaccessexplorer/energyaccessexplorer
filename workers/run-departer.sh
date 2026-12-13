@@ -1,3 +1,4 @@
+#!/bin/bash
 # run-departer — departer on $DEPARTER_SOCKET for the environment the Machine
 # runs in. offroad builds in place and clones the apps into its workspace, so
 # it runs from a writable copy.
@@ -9,6 +10,7 @@
 #   DEPARTER_BUCKET      public bucket for the zips
 #   OFFROAD_STORAGE_URL  the public base the datasets' files are named under
 
+set -euo pipefail
 : "${SUPABASE_URL:?}" "${SUPABASE_ANON_KEY:?}" "${SUPABASE_SECRET_KEY:?}"
 : "${DEPARTER_BUCKET:?}" "${OFFROAD_STORAGE_URL:?}"
 : "${DEPARTER_SOCKET:=/tmp/departer.sock}" "${DEPARTER_DIR:=/tmp/departer}"

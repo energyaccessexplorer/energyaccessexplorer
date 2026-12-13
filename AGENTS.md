@@ -170,9 +170,9 @@ request with its argv, cwd, injected flags and exit code.
 environment's settings and hosts, rendered from its `.example.json` template
 by `deploy/env-file.sh` and gitignored. `nix run .#provision -- --check
 staging`
-reports drift from them and exits 3 when there is any. Building the workers
-image happens on a remote builder (`EAE_BUILD_HOST=maca@bitmunge.com`) because
-this Mac is not the platform it runs on. Details in `deploy/README.md`.
+reports drift from them and exits 3 when there is any. The workers image is
+built and pushed by Fly's remote builders from `workers/Dockerfile`, so no
+cross-compiling happens here. Details in `deploy/README.md`.
 
 ## Gotchas
 

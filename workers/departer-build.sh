@@ -1,7 +1,9 @@
+#!/bin/bash
 # departer-build <builds dir> <build id> <os> — departer's build script: the
 # offroad export for the geographies in <builds dir>/<build id>, uploaded to
 # $DEPARTER_BUCKET. The last line printed is the download link departer
 # reports.
+set -euo pipefail
 
 builds=$1 id=$2 os=$3
 zip="energyaccessexplorer-$id.zip"
