@@ -1,0 +1,71 @@
+name: Garbage-collect feature branches
+
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eae-feature-branch-gc
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    environment: feature-branch
+    outputs:
+      tickets: ${{ steps.plan.outputs.tickets }}
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v31
+      - name: Read the Cloudflare account
+        run: echo "CLOUDFLARE_ACCOUNT_ID=$(jq -er '.cloudflare.account_id' environments/staging.json)" >> "$GITHUB_ENV"
+      - id: plan
+        run: |
+          echo 'tickets<<JSON' >> "$GITHUB_OUTPUT"
+          nix run .#feature-branch-gc >> "$GITHUB_OUTPUT"
+          echo JSON >> "$GITHUB_OUTPUT"
+
+  cleanup:
+    needs: plan
+    if: needs.plan.outputs.tickets != '[]'
+    runs-on: ubuntu-latest
+    environment: feature-branch
+    strategy:
+      fail-fast: false
+      matrix:
+        ticket: ${{ fromJSON(needs.plan.outputs.tickets) }}
+    concurrency:
+      group: eae-feature-branch-${{ matrix.ticket }}
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      TICKET: ${{ matrix.ticket }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v31
+      - name: Read the Cloudflare account
+        run: echo "CLOUDFLARE_ACCOUNT_ID=$(jq -er '.cloudflare.account_id' environments/staging.json)" >> "$GITHUB_ENV"
+      - id: recheck
+        run: |
+          result=$(nix run .#feature-branch-gc -- "$TICKET")
+          if [ "$result" = "[\"$TICKET\"]" ]; then
+            echo 'delete=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'delete=false' >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.recheck.outputs.delete == 'true'
+        run: nix run .#deploy -- down "$TICKET" --yes="$TICKET"

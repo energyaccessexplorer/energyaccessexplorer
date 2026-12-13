@@ -123,8 +123,7 @@ rm -f /tmp/eae-dev-<name>.sock /tmp/paver-server-<name>.sock
 - **Paver needs its binary built once per worktree** — `paver/paver` is
   gitignored and `worktree-setup` never builds it. Check (`ls paver/paver`) and
   build only if missing: `nix develop ../.. --command make -C paver build`,
-  from the worktree root. Ignore a trailing `envsubst: command not found` —
-  that's the unrelated `paver.service` templating step.
+  from the worktree root.
 
 ## Open it in a browser, not with curl
 

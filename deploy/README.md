@@ -87,6 +87,7 @@ nix run .#deploy -- staging supabase          # only the Supabase project
 nix run .#deploy -- staging auth              # only Auth email templates
 nix run .#deploy -- staging tool              # one app
 nix run .#deploy -- staging workers           # paver and departer on Fly
+nix run .#deploy -- eae-520 all               # one feature-branch deployment
 ```
 
 `setup` makes sure the account has the environment's workers.dev subdomain.
@@ -129,18 +130,22 @@ pass-sandbox-exec --justify 'Deploy EAE staging to Cloudflare' \
 ```sh
 nix run .#deploy -- down staging --dry-run
 nix run .#deploy -- down staging --yes=staging
+nix run .#deploy -- --dry-run down eae-520
+nix run .#deploy -- down eae-520 --yes=eae-520
 ```
 
-`down` is restricted to staging; production has no teardown command. It
-requires the environment name after `--yes=` and deletes only staging's
-Cloudflare custom domains and regular routes, its four Workers,
-its Fly app, and its Supabase project, in that order. Missing resources count
-as already removed, so a partial teardown can be rerun. It needs all three
-Cloudflare, Fly and Supabase tokens before changing anything. External buckets
-and their contents are never touched, and the account's shared workers.dev
-subdomain is not removed. Deleting the Supabase project deletes its database
-and Storage. `--dry-run` lists what would be removed without reading or
-changing live state.
+`down` is restricted to staging and `eae-<number>`; production has no
+teardown command. It requires the environment name after `--yes=`. For
+staging it deletes the custom domains and regular routes, its six Workers,
+its Fly app and its Supabase project, in that order, and needs Cloudflare,
+Fly and Supabase tokens. For a feature branch it deletes only the ticket's
+six Workers and Fly app and needs only Cloudflare and Fly tokens; staging's
+shared Supabase project, database and Storage remain. Missing resources count
+as already removed, so a partial teardown can be rerun. External buckets and
+their contents are never touched, and the account's shared workers.dev
+subdomain is not removed. Deleting staging's Supabase project deletes its
+database and Storage. `--dry-run` lists what would be removed without reading
+or changing live state.
 
 ## Adding an environment
 
@@ -151,6 +156,50 @@ endpoints and, for a custom domain, `cloudflare.routes` (for example
 `workers_dev: false`. Set `SUPABASE_DB_PASSWORD` for the first deploy, which
 creates the project. `nix flake check` validates every environment file and
 rejects pinned project URLs.
+
+## Main and feature-branch CI
+
+A push to `main` deploys staging. Once that succeeds, the same commit waits
+for the `production` GitHub environment's approval and deploys production.
+The two environments have independent, non-cancelling concurrency locks.
+
+A push to any other branch whose head commit contains `[Tests EAE-520]`
+deploys `eae-520`. Every distinct ticket tag in the message gets its own
+deployment. CI checks out exactly the pushed commit, including the website
+submodule; it does not merge `main` first. A ticket has its own origin and
+compute endpoints:
+
+```text
+https://eae-520.energyaccessexplorer.workers.dev
+https://eae-520-workers.fly.dev/paver
+https://eae-520-workers.fly.dev/departer
+```
+
+The Cloudflare router and its five app Workers, plus one Fly app with one
+Machine, are named after the ticket. Nothing deploys to or restarts staging's
+resources. Feature branches share staging's Supabase database, Auth and
+Storage, so `setup`, `supabase` and `auth` are refused for ticket environments.
+Their Machines exit after five idle minutes and start again on the next
+request.
+
+Closing a same-repository PR, merged or not, deletes every ticket deployment
+named by its commit messages. Fork PRs are ignored by cleanup. Ticket tags in
+commits pushed directly to `main` also trigger cleanup. A daily workflow then
+catches anything those events missed: it deletes deployments seven days after
+their last deploy, keeps at most the ten most recently deployed unexpired
+tickets, and removes Cloudflare Workers whose Fly app is already absent. The
+cleanup jobs take the same per-ticket lock as deployment. The manual cleanup
+workflow accepts one ticket. Deletion covers only the ticket's Fly app and
+Cloudflare Workers; shared Supabase data and objects remain.
+
+GitHub environments named `staging`, `production` and `feature-branch` hold
+the corresponding credentials. Feature-branch and cleanup jobs need no
+Supabase database password or SMTP secret; cleanup needs only Cloudflare and
+Fly tokens. The `production` environment should require reviewer approval.
+`WEBSITE_CHECKOUT_TOKEN` is an optional read-only token for the private website
+submodule; the workflows fall back to `GITHUB_TOKEN` when it is public. Restrict
+the staging and production environments to `main`; the feature-branch
+environment must accept ticket branches.
 
 The project helper is also available directly:
 

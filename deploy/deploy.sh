@@ -15,9 +15,10 @@ usage: eae-deploy [--dry-run | --check] [--force] <environment> <app>...
 
   apps: setup supabase auth workers common login website tool admin router
         — always run in that order, or `all`.
-  down: delete the environment's Cloudflare Workers and their routes, Fly
-        app and Supabase project. External buckets and the account's
-        workers.dev subdomain are left alone; missing resources are fine.
+  down: delete staging's Cloudflare Workers and their routes, Fly app and
+        Supabase project. For eae-<number>, delete only that feature branch's
+        Workers and Fly app; staging's Supabase project is shared and stays.
+        External buckets and the account's workers.dev subdomain are left alone.
 
   --dry-run  build and stage everything, print the generated wrangler configs
              and run `wrangler deploy --dry-run`; no token, no upload, no
@@ -85,11 +86,19 @@ done
 
 [ "$((DRY_RUN + CHECK))" -le 1 ] || usage
 ENV_NAME="${ARGV[0]:-}"
+FEATURE_BRANCH=0
+FEATURE_BRANCH_UPDATED=""
+if [[ "$ENV_NAME" =~ ^eae-[0-9]+$ ]]; then
+  FEATURE_BRANCH=1
+  FEATURE_BRANCH_UPDATED=$(date +%s)
+fi
+
 APPS=()
 if [ "$DOWN" -eq 1 ]; then
   [ "${#ARGV[@]}" -eq 1 ] && [ "$CHECK" -eq 0 ] || usage
   [ -n "$ENV_NAME" ] || usage
-  [ "$ENV_NAME" = staging ] || die "down is only available for staging"
+  [ "$ENV_NAME" = staging ] || [ "$FEATURE_BRANCH" -eq 1 ] ||
+    die "down is only available for staging or eae-<number>"
   [ "$DRY_RUN" -eq 1 ] || [ "$YES" = "$ENV_NAME" ] ||
     die "down ${ENV_NAME} needs --yes=${ENV_NAME}"
 else
@@ -101,8 +110,14 @@ else
       all | setup | supabase | auth | workers | common | login | website | tool | admin | router) ;;
       *) die "unknown app '$want' (setup, supabase, auth, workers, common, login, website, tool, admin, router or all)" ;;
     esac
+    if [ "$FEATURE_BRANCH" -eq 1 ]; then
+      case "$want" in
+        setup | supabase | auth) die "feature branches share staging's Supabase project; '$want' is not a feature-branch app" ;;
+      esac
+    fi
   done
   for app in setup supabase auth workers common login website tool admin router; do
+    [ "$FEATURE_BRANCH" -eq 0 ] || case "$app" in setup | supabase | auth) continue ;; esac
     for want in "${REQUESTED[@]}"; do
       case "$want" in
         all | "$app")
@@ -114,10 +129,38 @@ else
   done
 fi
 
-ENV_SOURCE="$PWD/environments/${ENV_NAME}.json"
+if [ "$FEATURE_BRANCH" -eq 1 ]; then
+  ENV_SOURCE="$PWD/environments/staging.json"
+else
+  ENV_SOURCE="$PWD/environments/${ENV_NAME}.json"
+fi
 [ -f "$ENV_SOURCE" ] || die "no ${ENV_SOURCE} — run eae-deploy from the repository root"
+
+# wrangler, npm and go all want a writable HOME under the sandbox. The real
+# path, because a path: flake input may not go through a symlink and macOS's
+# /tmp is one.
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/eae-deploy.XXXXXX")
+WORK=$(cd "$WORK" && pwd -P)
+
+# A feature branch changes resource names and compute endpoints, never the project.
+if [ "$FEATURE_BRANCH" -eq 1 ]; then
+  ENV_FILE="$WORK/environment.json"
+  jq --arg name "$ENV_NAME" \
+    --arg origin "https://${ENV_NAME}.$(jq -r .cloudflare.workers_subdomain "$ENV_SOURCE").workers.dev" \
+    --arg app "${ENV_NAME}-workers" \
+    --arg host "${ENV_NAME}.$(jq -r .cloudflare.workers_subdomain "$ENV_SOURCE").workers.dev" \
+    '.cloudflare.name = $name | .cloudflare.workers_dev = true | .cloudflare.routes = []
+     | .origin = $origin
+     | .auth.site_url = $origin | .auth.redirect_urls = [$origin + "/**"]
+     | .admin.paver_endpoint = ("https://" + $app + ".fly.dev/paver")
+     | .admin.departer_endpoint = ("https://" + $app + ".fly.dev/departer")
+     | .workers.fly.app = $app | .workers.idle = "5m"
+     | .workers.origins = [$host]' \
+    "$ENV_SOURCE" >"$ENV_FILE"
+else
+  ENV_FILE=$ENV_SOURCE
+fi
 # The environment file with {supabase_url} expanded, once project has run.
-ENV_FILE=$ENV_SOURCE
 
 # jq -e fails on a missing key; null and "" are refused too.
 require() {
@@ -160,11 +203,6 @@ DEPLOYED=()
 export CLOUDFLARE_ACCOUNT_ID="$CF_ACCOUNT"
 export WRANGLER_SEND_METRICS=false
 
-# wrangler, npm and go all want a writable HOME under the sandbox. The real
-# path, because a path: flake input may not go through a symlink and macOS's
-# /tmp is one.
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/eae-deploy.XXXXXX")
-WORK=$(cd "$WORK" && pwd -P)
 cleanup() {
   SUPABASE_SECRET_KEY=""
   rm -rf "$WORK"
@@ -193,6 +231,8 @@ extract() {
   mkdir -p "$WORK/src/$app"
   # website is a submodule, with commits of its own.
   if [ "$(git ls-tree HEAD "$app" | cut -d' ' -f2)" = commit ]; then
+    [ "$(cd "$app" && pwd -P)" = "$(git -C "$app" rev-parse --show-toplevel 2>/dev/null)" ] ||
+      die "$app: submodule is not initialized (use actions/checkout with submodules: recursive)"
     sha=$(git -C "$app" rev-parse --short HEAD)
     git -C "$app" archive HEAD | tar -x -C "$WORK/src/$app"
   else
@@ -260,16 +300,16 @@ deploy() {
   if [ "$DRY_RUN" -eq 1 ]; then
     printf '\n%s.wrangler.json\n' "$app"
     jq . "$config"
-    wrangler deploy --config "$config" --dry-run
+    wrangler deploy --config "$config" --dry-run || die "${app}: dry run failed"
   else
     note "deploying ${app} (${WORK}/${app}.wrangler.json)"
-    wrangler deploy --config "$config" --tag "$(inputs_tag "$app")"
+    wrangler deploy --config "$config" --tag "$(inputs_tag "$app")" || die "${app}: deploy failed"
     DEPLOYED+=("$app")
   fi
 }
 
 # Cloudflare API reads; only `result` is printed, errors print their codes.
-cloudflare() {
+cloudflare_response() {
   local path=$1 body
   body=$(curl -sS -H @<(bearer "$CLOUDFLARE_API_TOKEN") "${API}${path}") || return 1
   if [ "$(jq -r .success <<<"$body")" != true ]; then
@@ -277,7 +317,24 @@ cloudflare() {
       <<<"$body" >&2
     return 1
   fi
-  jq -c .result <<<"$body"
+  printf '%s' "$body"
+}
+
+cloudflare() {
+  cloudflare_response "$1" | jq -c .result
+}
+
+cloudflare_scripts() {
+  local page=1 pages=1 body result scripts='[]'
+  while [ "$page" -le "$pages" ]; do
+    body=$(cloudflare_response "/accounts/${CF_ACCOUNT}/workers/scripts?page=${page}&per_page=100") || return 1
+    result=$(jq -c .result <<<"$body")
+    scripts=$(jq -c --argjson result "$result" '. + $result' <<<"$scripts")
+    pages=$(jq -r '.result_info.total_pages // 1' <<<"$body")
+    case $pages in '' | *[!0-9]*) return 1 ;; esac
+    page=$((page + 1))
+  done
+  printf '%s' "$scripts"
 }
 
 cloudflare_mutation() {
@@ -299,7 +356,7 @@ cloudflare_mutation() {
 # missing.
 worker_tag() {
   local name=$1 scripts version
-  scripts=$(cloudflare "/accounts/${CF_ACCOUNT}/workers/scripts") || die "could not list Workers"
+  scripts=$(cloudflare_scripts) || die "could not list Workers"
   jq -e --arg n "$name" 'any(.[]; .id == $n)' <<<"$scripts" >/dev/null || return 0
   version=$(cloudflare "/accounts/${CF_ACCOUNT}/workers/scripts/${name}/deployments" |
     jq -r '.deployments | max_by(.created_on) | .versions | max_by(.percentage) | .version_id') ||
@@ -488,11 +545,11 @@ do_website() {
     >"$src/.env"
   # The makefile requires WEBSITE_DEST at parse time, for its rsync target.
   (
-    cd "$src"
+    cd "$src" || exit
     SUPABASE_URL="$SUPABASE_URL" \
       SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
       bmake WEBSITE_DEST= build
-  )
+  ) || die "website: build failed"
   mkdir -p "$STAGE/website"
   cp -R "$src/dist/." "$STAGE/website/"
   staged website
@@ -516,7 +573,7 @@ do_tool() {
     printf 'MAPBOX_THEME = "%s"\n' "$(require .tool.mapbox_theme)"
     printf 'DEPLOYMENT = "%s"\n' "$(require .tool.deployment)"
   } >"$src/.env"
-  (cd "$src" && bmake deps reconfig build "env=${env_name}")
+  (cd "$src" && bmake deps reconfig build "env=${env_name}") || die "tool: build failed"
   mkdir -p "$STAGE/tool"
   cp -R "$src/dist/." "$STAGE/tool/"
   chmod -R u+w "$STAGE/tool"
@@ -547,11 +604,11 @@ do_admin() {
   # Explicit makefile paths: upfind walks parent directories, which a sandbox
   # build directory cannot do.
   (
-    cd "$src"
+    cd "$src" || exit
     SUPABASE_URL="$SUPABASE_URL" \
       SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
       bmake env=deploy DEFAULTMK=./default.mk ENVMK=./deploy.mk build
-  )
+  ) || die "admin: build failed"
   mkdir -p "$STAGE/admin"
   cp -R "$src/dist/." "$STAGE/admin/"
   staged admin
@@ -665,10 +722,10 @@ project() {
     fi
   fi
 
-  ENV_FILE="$WORK/environment.json"
   jq --arg url "$SUPABASE_URL" \
     'walk(if type == "string" then gsub("\\{supabase_url\\}"; $url) else . end)' \
-    "$ENV_SOURCE" >"$ENV_FILE"
+    "$ENV_FILE" >"$WORK/environment.expanded.json"
+  ENV_FILE="$WORK/environment.expanded.json"
 }
 
 # Sends the fields of $3 that differ from what $2 reports back to $2.
@@ -947,7 +1004,8 @@ workers_differences() {
   size=$(require .workers.fly.vm_size)
   memory=$(require .workers.fly.memory)
   machines=$(flyctl machines list --app "$app" --json) || die "workers: could not list the Machines of ${app}"
-  jq -r --arg region "$region" --arg size "$size" --arg memory "$memory" --arg want "$want" '
+  jq -r --arg region "$region" --arg size "$size" --arg memory "$memory" --arg want "$want" \
+    --arg updated "$FEATURE_BRANCH_UPDATED" --argjson feature_branch "$FEATURE_BRANCH" --argjson check "$CHECK" '
     def mb: ascii_downcase | capture("^(?<n>[0-9]+)(?<u>gb|mb)$")
       | (.n | tonumber) * (if .u == "gb" then 1024 else 1 end);
     ($size | capture("^(?<kind>shared|performance)(-cpu)?-(?<cpus>[0-9]+)x$")) as $vm
@@ -958,8 +1016,17 @@ workers_differences() {
         (select(.config.guest.cpu_kind != $vm.kind or .config.guest.cpus != ($vm.cpus | tonumber))
           | "size \(.config.guest.cpu_kind) \(.config.guest.cpus)x, not \($size)"),
         (select(.config.guest.memory_mb != ($memory | mb)) | "memory \(.config.guest.memory_mb)MB, not \($memory)"),
-        (select(.config.env.EAE_INPUTS != $want) | "runs \(.config.env.EAE_INPUTS // "untagged"), this tree builds \($want)")
+        (select(.config.env.EAE_INPUTS != $want) | "runs \(.config.env.EAE_INPUTS // "untagged"), this tree builds \($want)"),
+        (select($feature_branch == 1 and $check == 0 and .config.env.EAE_FEATURE_BRANCH_UPDATED != $updated)
+          | "recording this feature-branch deployment")
       ] | .[] end' <<<"$machines" || die "workers: could not read the Machines of ${app}"
+}
+
+fly_app_exists() {
+  local app=$1 org=$2 apps
+  apps=$(flyctl apps list --org "$org" --json) || die "workers: could not list Fly apps in ${org}"
+  jq -e 'type == "array"' <<<"$apps" >/dev/null || die "workers: invalid Fly app list for ${org}"
+  jq -e --arg a "$app" 'any(.[]; .Name == $a)' <<<"$apps" >/dev/null
 }
 
 # Names and digests of app $1's secrets; a digest changes with its value.
@@ -1046,7 +1113,7 @@ check_workers() {
   workers_drv >/dev/null
   want=$(inputs_tag workers)
 
-  if ! flyctl apps list --org "$org" --json | jq -e --arg a "$app" 'any(.Name == $a)' >/dev/null; then
+  if ! fly_app_exists "$app" "$org"; then
     drift "workers: Fly app ${app} is missing" || true
     return 0
   fi
@@ -1086,6 +1153,7 @@ do_workers() {
     --arg url "$SUPABASE_URL" --arg anon "$SUPABASE_ANON_KEY" \
     --arg idle "$(require .workers.idle)" \
     --arg inputs "$want" \
+    --arg ticket "$ENV_NAME" --arg updated "$FEATURE_BRANCH_UPDATED" --argjson feature_branch "$FEATURE_BRANCH" \
     --argjson env "$(jq -c .workers "$ENV_FILE")" \
     '{app: $app, primary_region: $region,
       env: {
@@ -1095,7 +1163,7 @@ do_workers() {
         PAVER_ORIGINS: ($env.origins | join(",")),
         DEPARTER_BUCKET: $env.departer_bucket,
         OFFROAD_STORAGE_URL: $env.storage_url
-      },
+      } + (if $feature_branch == 1 then {EAE_FEATURE_BRANCH: $ticket, EAE_FEATURE_BRANCH_UPDATED: $updated} else {} end),
       http_service: {
         internal_port: 8080, force_https: true,
         auto_stop_machines: "off", auto_start_machines: true, min_machines_running: 0,
@@ -1116,8 +1184,8 @@ do_workers() {
   [ -n "${FLY_API_TOKEN:-}" ] || die "workers: FLY_API_TOKEN is not set"
   [ -n "${SUPABASE_ACCESS_TOKEN:-}" ] || die "workers: SUPABASE_ACCESS_TOKEN is not set"
 
-  if ! flyctl apps list --org "$org" --json | jq -e --arg a "$app" 'any(.Name == $a)' >/dev/null; then
-    flyctl apps create "$app" --org "$org" >/dev/null
+  if ! fly_app_exists "$app" "$org"; then
+    flyctl apps create "$app" --org "$org" >/dev/null || die "workers: could not create Fly app ${app}"
     note "workers: created the Fly app ${app}"
   fi
   if [ "$FORCE" -eq 1 ]; then
@@ -1158,7 +1226,7 @@ do_workers() {
     push_workers_image "registry.fly.io/${app}:${want}"
     note "workers: deploying registry.fly.io/${app}:${want}"
     flyctl deploy --config "$config" --app "$app" --image "registry.fly.io/${app}:${want}" \
-      --ha=false --yes --wait-timeout 10m
+      --ha=false --yes --wait-timeout 10m || die "workers: Fly deploy failed for ${app}"
     DEPLOYED+=(workers)
   elif [ "$before" != "$after" ]; then
     note "workers: ${app} already runs ${want}; restarting it with its changed secrets"
@@ -1179,7 +1247,7 @@ down_external_buckets() {
 down_cloudflare() {
   local names scripts domains zones routes name id hostname zone pattern
   names=$(jq -nc --arg n "$CF_NAME" '[$n] + ["common", "login", "website", "tool", "admin" | $n + "-" + .]')
-  scripts=$(cloudflare "/accounts/${CF_ACCOUNT}/workers/scripts") || die "down: could not list Workers"
+  scripts=$(cloudflare_scripts) || die "down: could not list Workers"
   domains=$(cloudflare "/accounts/${CF_ACCOUNT}/workers/domains") || die "down: could not list custom domains"
 
   # Detach only hostnames owned by this environment's Workers.
@@ -1223,7 +1291,7 @@ down_fly() {
   local app org
   app=$(require .workers.fly.app)
   org=$(require .workers.fly.org)
-  if flyctl apps list --org "$org" --json | jq -e --arg a "$app" 'any(.Name == $a)' >/dev/null; then
+  if fly_app_exists "$app" "$org"; then
     flyctl apps destroy "$app" --yes >/dev/null || die "down: could not delete Fly app ${app}"
     note "down: deleted Fly app ${app}"
   else
@@ -1250,19 +1318,30 @@ do_down() {
   if [ "$DRY_RUN" -eq 1 ]; then
     note "down: would detach routes and delete Cloudflare Workers ${CF_NAME} and ${CF_NAME}-{common,login,website,tool,admin}"
     note "down: would delete Fly app $(require .workers.fly.app)"
-    note "down: would delete Supabase project $(require .supabase.name)"
+    if [ "$FEATURE_BRANCH" -eq 1 ]; then
+      note "down: staging's shared Supabase project and Storage are left unchanged"
+    else
+      note "down: would delete Supabase project $(require .supabase.name)"
+    fi
     note "down: the account's workers.dev subdomain is left unchanged"
     down_external_buckets
     return
   fi
 
   local var
-  for var in CLOUDFLARE_API_TOKEN FLY_API_TOKEN SUPABASE_ACCESS_TOKEN; do
+  for var in CLOUDFLARE_API_TOKEN FLY_API_TOKEN; do
     [ -n "${!var:-}" ] || die "down: ${var} is not set"
   done
+  if [ "$FEATURE_BRANCH" -eq 0 ]; then
+    [ -n "${SUPABASE_ACCESS_TOKEN:-}" ] || die "down: SUPABASE_ACCESS_TOKEN is not set"
+  fi
   down_cloudflare
   down_fly
-  down_supabase
+  if [ "$FEATURE_BRANCH" -eq 1 ]; then
+    note "down: staging's shared Supabase project and Storage were left unchanged"
+  else
+    down_supabase
+  fi
   note "down: the account's workers.dev subdomain was left unchanged"
   down_external_buckets
 }
@@ -1353,14 +1432,17 @@ if [ "$DOWN" -eq 1 ]; then
   exit 0
 fi
 
-# A step that fails stops the run; --check reports through drift and its exit
-# status instead.
+# A step that fails stops the run. --check reports every difference instead.
 for app in "${APPS[@]}"; do
-  case "$CHECK:$app" in
-    1:workers) check_workers ;;
-    1:common | 1:login | 1:website | 1:tool | 1:admin | 1:router) check_cloudflare "$app" ;;
-    *) unchanged "$app" || "do_${app}" ;;
-  esac || [ "$CHECK" -eq 1 ] || die "${app} failed"
+  if [ "$CHECK" -eq 1 ]; then
+    case "$app" in
+      workers) check_workers ;;
+      common | login | website | tool | admin | router) check_cloudflare "$app" ;;
+      *) unchanged "$app" || "do_${app}" ;;
+    esac || true
+  elif ! unchanged "$app"; then
+    "do_${app}"
+  fi
 done
 
 if [ "$CHECK" -eq 1 ]; then

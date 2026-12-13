@@ -51,6 +51,12 @@ let
     '' + builtins.readFile ../deploy.sh;
   };
 
+  feature-branch-gc = pkgs.writeShellApplication {
+    name = "eae-feature-branch-gc";
+    runtimeInputs = with pkgs; [ flyctl jq curl coreutils ];
+    text = builtins.readFile ../feature-branch-gc.sh;
+  };
+
   requiredEnvironmentKeys = [
     "cloudflare.account_id"
     "cloudflare.name"
@@ -88,10 +94,10 @@ let
   ];
 in
 {
-  packages = { inherit wrangler eae-deploy; };
+  packages = { inherit wrangler eae-deploy feature-branch-gc; };
 
   checks.deploy-router = pkgs.runCommand "deploy-router-check" {
-    nativeBuildInputs = [ pkgs.nodejs pkgs.jq pkgs.coreutils pkgs.findutils ];
+    nativeBuildInputs = [ pkgs.nodejs pkgs.jq pkgs.coreutils pkgs.findutils pkgs.gnugrep ];
   } ''
     # The router is an ES module, which node only parses as such by extension.
     cp ${../router}/index.js router.mjs
@@ -148,6 +154,22 @@ in
         exit 1
       }
     done
+
+    mkdir -p environments
+    cp ${../../environments/staging.json} environments/staging.json
+    ${eae-deploy}/bin/eae-deploy --dry-run down eae-520 > feature-branch-down.log
+    grep -F 'would delete Fly app eae-520-workers' feature-branch-down.log
+    grep -F "staging's shared Supabase project and Storage are left unchanged" feature-branch-down.log
+    ! grep -F 'would delete Supabase project' feature-branch-down.log
+
+    if ${eae-deploy}/bin/eae-deploy --dry-run down production > /dev/null 2>&1; then
+      echo 'production teardown was accepted' >&2
+      exit 1
+    fi
+    if ${eae-deploy}/bin/eae-deploy --dry-run eae-520 supabase > /dev/null 2>&1; then
+      echo 'feature-branch Supabase mutation was accepted' >&2
+      exit 1
+    fi
 
     touch $out
   '';

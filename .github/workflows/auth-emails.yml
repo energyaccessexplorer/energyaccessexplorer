@@ -9,15 +9,6 @@ on:
       - 'nix/supabase/mail-templates.go'
       - 'nix/supabase/mail-templates.sh'
       - 'nix/supabase/mail-templates/**'
-  push:
-    branches: [staging, production]
-    paths:
-      - '.github/workflows/auth-emails.yml'
-      - 'environments/*.json'
-      - 'flake.nix'
-      - 'nix/supabase/mail-templates.go'
-      - 'nix/supabase/mail-templates.sh'
-      - 'nix/supabase/mail-templates/**'
 
 permissions:
   contents: read
@@ -35,6 +26,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: cachix/install-nix-action@v31
 
@@ -54,7 +47,3 @@ jobs:
           set -e
           # diff(1) uses 1 for differences, which are expected before a merge.
           [ "$status" -eq 0 ] || [ "$status" -eq 1 ]
-
-      - name: Deploy to the pushed environment
-        if: github.event_name == 'push'
-        run: nix run .#deploy -- "${GITHUB_REF_NAME}" auth

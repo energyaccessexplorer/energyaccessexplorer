@@ -5,7 +5,6 @@
 let
   # Paver links GDAL through cgo (github.com/energyaccessexplorer/gdal
   # pkg-configs it) and its tests shell out to the GDAL CLIs.
-  # staging-orchestrator/ is a second main package, built on its own.
   paver = pkgs.buildGoModule {
     pname = "paver";
     version = rev "paver";
