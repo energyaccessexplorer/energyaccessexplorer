@@ -1,8 +1,8 @@
 # EAE-519 — Points and line layers are still appearing after filtered areas are
 # applied to another data layer.
 #
-# Reproduced from the ticket's own evidence (jira-attachments/EAE-519/
-# image-20261007-192622.png): Uganda, with Distribution Lines and Education
+# Reproduced from the ticket's own evidence (image-20261007-192622.png):
+# Uganda, with Distribution Lines and Education
 # facilities active alongside Global Horizontal Irradiation (narrowed to
 # 2000-2800 kWh/m²) and Population Count, and "Only show areas that meet all
 # data layer criteria" ticked. The raster layers are clipped to the filtered

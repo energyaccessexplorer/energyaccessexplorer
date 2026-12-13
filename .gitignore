@@ -1,5 +1,4 @@
 data
-pgrest-conf
 dumps
 .DS_Store
 node_modules
@@ -14,7 +13,6 @@ ea-private.jwk
 worktrees/
 /.worktree
 /WORKTREE.md
-/jira-attachments
 __pycache__
 .backfill-translations-cache.json
 .nix-cache

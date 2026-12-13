@@ -85,6 +85,10 @@ TARGET=$1 STEP=$2
 case $STEP in db | params | repave | originals | check | all | rollback | cutover) ;; *) usage ;; esac
 jq -e --arg t "$TARGET" 'has($t) and $t != "defaults"' "$MIGRATE_TARGETS" >/dev/null || usage
 
+if [ "$TARGET" = local ] && { [ "$STEP" = db ] || [ "$STEP" = all ]; }; then
+	die "local has no legacy source database; use staging or production for $STEP"
+fi
+
 export REPO=$PWD
 [ -f "$REPO/database/scripts/dedupe-users.sql" ] || die "run from the EAE repo root"
 export MIGRATE_TARGET=$TARGET
