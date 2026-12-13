@@ -4,11 +4,9 @@ set -euo pipefail
 : "${CLOUDFLARE_API_TOKEN:?CLOUDFLARE_API_TOKEN is required}"
 : "${FLY_API_TOKEN:?FLY_API_TOKEN is required}"
 
-repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-cd "$repo_root"
-
 # Feature branches live beside staging, so its environment file names the
-# account, the Fly org and the preview policy. Never production.
+# account, the Fly org and the preview policy. Never production. The path is
+# the caller's: under nix run this script lives in the store.
 environment_file=${EAE_FEATURE_BRANCH_SOURCE:-environments/staging.json}
 [ -f "$environment_file" ] || { echo "no $environment_file" >&2; exit 1; }
 

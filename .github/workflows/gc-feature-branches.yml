@@ -71,9 +71,11 @@ jobs:
         run: bash deploy/env-file.sh staging
       - id: plan
         run: |
-          echo 'tickets<<JSON' >> "$GITHUB_OUTPUT"
-          nix run .#feature-branch-gc >> "$GITHUB_OUTPUT"
-          echo JSON >> "$GITHUB_OUTPUT"
+          {
+            echo 'tickets<<JSON'
+            nix run .#feature-branch-gc
+            echo JSON
+          } >> "$GITHUB_OUTPUT"
 
   cleanup:
     needs: plan

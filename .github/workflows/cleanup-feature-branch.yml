@@ -52,6 +52,11 @@ jobs:
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.event.after }}
         run: |
+          # An empty repository's first push has nothing before it to compare.
+          if [[ "$BEFORE" =~ ^0+$ ]]; then
+            echo 'tickets=[]' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           gh api "repos/${REPOSITORY}/compare/${BEFORE}...${AFTER}" \
             --jq '.commits[].commit.message' > "${RUNNER_TEMP}/main-commit-messages"
           python3 - <<'PY'
