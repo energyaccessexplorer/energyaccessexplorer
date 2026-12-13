@@ -1,17 +1,9 @@
 # Pre-GitHub audit: public browser keys (Supabase anon/publishable, Mapbox,
 # Transifex Live) and SSH destinations, matched by exact commit fingerprint.
-0383f361cdd5959c16672f8b846a622607f4f67b:views/transifex.mustache:generic-api-key:5
-1bcc798113e252ddd93da9152b6a50320be97d45:.github/workflows/staging-test-deploy.yml:generic-api-key:45
 248684b7071e052d1ab832f4bad0073f7797311b:templates/transifex.mustache:generic-api-key:4
-2ca93ca4d3b0ab2b9bde555e7691c06ac2b84d3b:.github/workflows/staging-test-deploy.yml:generic-api-key:45
 32a7e0d066d41c1cebb826e133eba3fbb3c3ef49:shared/web/assets/javascripts/locale-picker.js:generic-api-key:69
-517ac9c00b44108d046e16d3bdc21058d5583fd1:src/mini.js:generic-api-key:220
-5a672172476f5d004530043ce50a929d43f469bf:tool.mk:generic-api-key:4
 954c6c466f1b12a41a7c189057ed7c4cc388c775:assets/javascripts/locale-picker.js:generic-api-key:25
-96aa576d73eb6fef319b8409dd449efb34fa1d06:views/transifex.tmpl:generic-api-key:5
 9995f40ece5bb74d8254db342269db04c6d77f6f:dev-server.js:generic-api-key:31
-b0f1631c40f229df8d3256eab662d13d8d51f24e:makefile:generic-api-key:27
-b249abe35e40948a86b9c999495a84589af54b33:env.mk:generic-api-key:16
 b472d22928d186850e1f6e5d8ebd0a1b812aeed9:assets/javascripts/locale-picker.js:generic-api-key:25
 b63c51219edcfeb3418cda31caaa85746ed0dea7:makefile:generic-api-key:15
 b63c51219edcfeb3418cda31caaa85746ed0dea7:templates/supabase.mustache:generic-api-key:1
@@ -22,3 +14,11 @@ ed474c6f1fa16545d5ce1a0f8a5bab0294f10353:assets/javascripts/locale-picker.js:gen
 f7ef1118eb4386b43d770b334c2613d7213c78d2:templates/supabase.mustache:generic-api-key:1
 c021d81dffa98d339092c7890d57824a4e6e75b8:environments/production.json:generic-api-key:54
 1d1b068c3fa866d6f7a641f9af2d7f7dc25a6391:environments/staging.json:jwt:15
+25a1ca1c8db718b4a51192c8bf996674ec9ee427:tool/views/transifex.tmpl:generic-api-key:5
+612557b500a7a86348a102848437d18167e55f23:admin/env.mk:generic-api-key:16
+b5455111b93f36541390dc4463ec76dee75cb53d:admin/src/mini.js:generic-api-key:220
+c21476a9b3936f7f471f235747a24db6bf0fc93a:offroad/tool.mk:generic-api-key:4
+e012e67c8db180e993a941a43da87538f3d0fc11:paver/.github/workflows/staging-test-deploy.yml:generic-api-key:45
+efda423a1807a680398118a32a056493a90e5f1f:tool/makefile:generic-api-key:27
+f38865046b86fafa9ec31f3af775cd0b327fbf2f:tool/views/transifex.mustache:generic-api-key:5
+f643dad8e4651498dc225de8094555c9e36a72b9:paver/.github/workflows/staging-test-deploy.yml:generic-api-key:45
