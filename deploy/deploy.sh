@@ -1,5 +1,5 @@
-# Deploys Auth emails, paver/departer, and the common assets, website, tool and
-# admin behind the Cloudflare router. Every input comes from environments/<environment>.json;
+# Deploys Auth emails, paver/departer, and the common assets, login pages,
+# website, tool and admin behind the Cloudflare router. Every input comes from environments/<environment>.json;
 # tokens come from the environment. See deploy/README.md.
 #
 # Nix prepends COMMON and MAIL_TEMPLATES: the built common assets and Auth emails.
@@ -13,8 +13,8 @@ usage() {
 usage: eae-deploy [--dry-run | --check] [--force] <environment> <app>...
        eae-deploy [--dry-run] down <environment> --yes=<environment>
 
-  apps: setup supabase auth workers common website tool admin router — always run
-        in that order, or `all`.
+  apps: setup supabase auth workers common login website tool admin router
+        — always run in that order, or `all`.
   down: delete the environment's Cloudflare Workers and their routes, Fly
         app and Supabase project. External buckets and the account's
         workers.dev subdomain are left alone; missing resources are fine.
@@ -24,7 +24,7 @@ usage: eae-deploy [--dry-run | --check] [--force] <environment> <app>...
              setup, no smoke checks.
   --check    read only: report what differs from the environment file and
              this tree; exit 3 when anything does. Starts nothing.
-  --force    build and deploy common, website, tool, admin and workers even when what
+  --force    build and deploy the Workers and the workers image even when what
              runs already carries this tree's tag.
 
   The workers image is x86_64-linux. A Mac builds it through the builders in
@@ -98,11 +98,11 @@ else
   REQUESTED=("${ARGV[@]:1}")
   for want in "${REQUESTED[@]}"; do
     case "$want" in
-      all | setup | supabase | auth | workers | common | website | tool | admin | router) ;;
-      *) die "unknown app '$want' (setup, supabase, auth, workers, common, website, tool, admin, router or all)" ;;
+      all | setup | supabase | auth | workers | common | login | website | tool | admin | router) ;;
+      *) die "unknown app '$want' (setup, supabase, auth, workers, common, login, website, tool, admin, router or all)" ;;
     esac
   done
-  for app in setup supabase auth workers common website tool admin router; do
+  for app in setup supabase auth workers common login website tool admin router; do
     for want in "${REQUESTED[@]}"; do
       case "$want" in
         all | "$app")
@@ -134,8 +134,9 @@ require() {
 
 if [ "$DRY_RUN" -eq 0 ] && [ "$CHECK" -eq 0 ]; then
   for app in "${APPS[@]}"; do
-    if [ "$app" = setup ] || [ "$app" = common ] || [ "$app" = website ] ||
-      [ "$app" = tool ] || [ "$app" = admin ] || [ "$app" = router ]; then
+    if [ "$app" = setup ] || [ "$app" = common ] || [ "$app" = login ] ||
+      [ "$app" = website ] || [ "$app" = tool ] || [ "$app" = admin ] ||
+      [ "$app" = router ]; then
       [ -n "${CLOUDFLARE_API_TOKEN:-}" ] ||
         die "CLOUDFLARE_API_TOKEN is not set (see deploy/README.md)"
       break
@@ -240,6 +241,7 @@ $(declare -f "do_${app}" extract assets_config prefixed_root deploy)"
   esac
   case $app in
     common) settings='{}' ;;
+    login) settings='{login}' ;;
     website) settings='{website, origin}' ;;
     tool) settings='{tool}' ;;
     admin) settings='{admin, origin}' ;;
@@ -371,7 +373,7 @@ deployed() {
 unchanged() {
   local app=$1 name want have
   [ "$FORCE" -eq 0 ] && [ "$DRY_RUN" -eq 0 ] && [ "$CHECK" -eq 0 ] || return 1
-  case $app in common | website | tool | admin) ;; *) return 1 ;; esac
+  case $app in common | login | website | tool | admin) ;; *) return 1 ;; esac
   project
   name="${CF_NAME}-${app}"
   want=$(inputs_tag "$app")
@@ -463,18 +465,32 @@ do_common() {
   assets_config common "$(prefixed_root common)"
   deploy common
 }
+do_login() {
+  local world
+  project
+  world=$(require .login.world)
+  extract login
+  mkdir -p "$STAGE/login"
+  cp -R "$WORK/src/login/." "$STAGE/login/"
+  rm -rf "$STAGE/login/nix" "$STAGE/login/README.md"
+  jq -rn --arg url "$SUPABASE_URL" --arg key "$SUPABASE_ANON_KEY" --arg world "$world" \
+    '"window.SUPABASE = \({$url, $key, $world} | tojson);\nwindow.BASE = \"/login\";"' \
+    >"$STAGE/login/config.js"
+  staged login
+  assets_config login "$(prefixed_root login)"
+  deploy login
+}
 do_website() {
   local src="$WORK/src/website"
   project
   extract website
-  printf '# SUPABASE_URL, SUPABASE_ANON_KEY and WEBSITE_WORLD come from the environment.\n' \
+  printf '# SUPABASE_URL and SUPABASE_ANON_KEY come from the environment.\n' \
     >"$src/.env"
   # The makefile requires WEBSITE_DEST at parse time, for its rsync target.
   (
     cd "$src"
     SUPABASE_URL="$SUPABASE_URL" \
       SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
-      WEBSITE_WORLD="$(require .website.world)" \
       bmake WEBSITE_DEST= build
   )
   mkdir -p "$STAGE/website"
@@ -524,7 +540,7 @@ do_admin() {
     printf 'UPLOAD_PREFIX = "%s"\n' "$(require .admin.upload_prefix)"
     printf 'DT_UPLOAD = "%s"\n' "$(require .admin.upload)"
     printf 'DT_PRODUCTION = "%s/tool"\n' "$ORIGIN"
-    printf 'EMAIL_RESET = "%s/password-reset/"\n' "$ORIGIN"
+    printf 'EMAIL_RESET = "%s/login/password-reset/"\n' "$ORIGIN"
     printf 'PAVER_ENDPOINT = "%s"\n' "$(require .admin.paver_endpoint)"
     printf 'DEPARTER_ENDPOINT = "%s"\n' "$(require .admin.departer_endpoint)"
   } >"$src/deploy.mk"
@@ -1162,7 +1178,7 @@ down_external_buckets() {
 
 down_cloudflare() {
   local names scripts domains zones routes name id hostname zone pattern
-  names=$(jq -nc --arg n "$CF_NAME" '[$n, ($n + "-common"), ($n + "-website"), ($n + "-tool"), ($n + "-admin")]')
+  names=$(jq -nc --arg n "$CF_NAME" '[$n] + ["common", "login", "website", "tool", "admin" | $n + "-" + .]')
   scripts=$(cloudflare "/accounts/${CF_ACCOUNT}/workers/scripts") || die "down: could not list Workers"
   domains=$(cloudflare "/accounts/${CF_ACCOUNT}/workers/domains") || die "down: could not list custom domains"
 
@@ -1192,7 +1208,7 @@ down_cloudflare() {
   fi
 
   # Router first, so its service bindings are gone before the app Workers.
-  for name in "$CF_NAME" "${CF_NAME}-common" "${CF_NAME}-website" "${CF_NAME}-tool" "${CF_NAME}-admin"; do
+  for name in $(jq -r '.[]' <<<"$names"); do
     if jq -e --arg n "$name" 'any(.[]; .id == $n)' <<<"$scripts" >/dev/null; then
       cloudflare_mutation DELETE "/accounts/${CF_ACCOUNT}/workers/scripts/${name}" >/dev/null ||
         die "down: could not delete Worker ${name}"
@@ -1232,7 +1248,7 @@ down_supabase() {
 
 do_down() {
   if [ "$DRY_RUN" -eq 1 ]; then
-    note "down: would detach routes and delete Cloudflare Workers ${CF_NAME}, ${CF_NAME}-common, ${CF_NAME}-website, ${CF_NAME}-tool and ${CF_NAME}-admin"
+    note "down: would detach routes and delete Cloudflare Workers ${CF_NAME} and ${CF_NAME}-{common,login,website,tool,admin}"
     note "down: would delete Fly app $(require .workers.fly.app)"
     note "down: would delete Supabase project $(require .supabase.name)"
     note "down: the account's workers.dev subdomain is left unchanged"
@@ -1264,6 +1280,7 @@ do_router() {
      + (if ($routes | length) > 0 then {routes: $routes} else {} end)
      + {services: [
           {binding: "COMMON", service: ($name + "-common")},
+          {binding: "LOGIN", service: ($name + "-login")},
           {binding: "WEBSITE", service: ($name + "-website")},
           {binding: "TOOL", service: ($name + "-tool")},
           {binding: "ADMIN", service: ($name + "-admin")}
@@ -1316,7 +1333,7 @@ smoke() {
   fi
 
   if deployed router; then
-    for path in "/" "/tool/s/" "/admin/"; do
+    for path in "/" "/login/" "/tool/s/" "/admin/"; do
       code=$(curl -sS -o /dev/null -w '%{http_code}' "${ORIGIN}${path}?verify=$(date +%s)" || true)
       if [ "$code" = 200 ]; then
         note "smoke: ${ORIGIN}${path} 200"
@@ -1341,7 +1358,7 @@ fi
 for app in "${APPS[@]}"; do
   case "$CHECK:$app" in
     1:workers) check_workers ;;
-    1:common | 1:website | 1:tool | 1:admin | 1:router) check_cloudflare "$app" ;;
+    1:common | 1:login | 1:website | 1:tool | 1:admin | 1:router) check_cloudflare "$app" ;;
     *) unchanged "$app" || "do_${app}" ;;
   esac || [ "$CHECK" -eq 1 ] || die "${app} failed"
 done

@@ -64,7 +64,7 @@ let
     "supabase.storage.file_size_limit"
     "supabase.buckets"
     "auth.site_url"
-    "website.world"
+    "login.world"
     "tool.env"
     "tool.deployment"
     "tool.domain"

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+
+<html>
+  <head>
+    <meta charset="utf-8">
+
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <link rel="icon" href="/common/assets/images/EAE Logo_Emblem.svg">
+
+    <link href="/common/assets/stylesheets/style.css" rel="stylesheet">
+    <link href="/common/assets/stylesheets/nav.css" rel="stylesheet">
+    <link href="/login/stylesheets/login.css" rel="stylesheet">
+    <link href="/login/stylesheets/password-form.css" rel="stylesheet">
+
+    <title>Log in · Energy Access Explorer</title>
+
+    <script src="/login/config.js"></script>
+  </head>
+
+  <body>
+    <nav>
+      <a id="energy-access-link" href="/">
+        <img src="/common/assets/images/EAE Logo_Horizontal White.svg">
+      </a>
+    </nav>
+
+    <main>
+<style>
+  p:last-child {
+    padding: 0 0 4em;
+  }
+</style>
+
+<script type="module">
+  import flash from "/common/assets/lib/flash.js";
+  import login_setup from "/login/javascripts/login.js";
+
+  const flashy = new flash();
+
+  function account() {
+    const p = document.createElement('p');
+    p.id = 'reg';
+
+    const a = document.createElement('a');
+    p.innerText = "Don't have an account? Create one ";
+    a.innerText = "here";
+    a.href = "/login/signup/?select=account";
+
+    p.append(a);
+
+    return p;
+  };
+
+  function password() {
+    const p = document.createElement('p');
+
+    const a = document.createElement('a');
+    a.innerText = "Forgot password?";
+    a.href = "/login/password-reset/";
+
+    p.append(a);
+
+    return p;
+  };
+
+  document.addEventListener('DOMContentLoaded', function() {
+    document.querySelector('body > main').append(
+      login_setup({
+        "submit_text": "Login",
+        "success": _ => window.location = "/tool/s/",
+        "error": m => flashy.push(m)
+      }),
+      account(),
+      password(),
+    );
+  });
+</script>
+    </main>
+
+    <script src="/common/assets/javascripts/locale-picker.js"></script>
+  </body>
+</html>

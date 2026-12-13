@@ -29,13 +29,13 @@ function render() {
 
 		const logout = document.createElement('a');
 		logout.innerText = "Log Out";
-		logout.href = window.BASE + '/login';
+		logout.href = window.BASE + '/login/';
 		logout.dataset.t = 'nav.logout';
 
 		d.append(dashboard, logout);
 		m.append(d);
 	} else {
-		m.href = window.BASE + '/login';
+		m.href = window.BASE + '/login/';
 		m.innerText = 'Login';
 		m.dataset.t = 'nav.login';
 	}

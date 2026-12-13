@@ -152,7 +152,7 @@ func sample(locale any, set bool) map[string]any {
 		"NewEmail":        "new@example.org",
 		"Token":           "12345678",
 		"TokenHash":       "0123abcd",
-		"RedirectTo":      "https://test.energyaccessexplorer.org/password-reset/",
+		"RedirectTo":      "https://test.energyaccessexplorer.org/login/password-reset/",
 		"Data":            data,
 	}
 }

@@ -53,6 +53,17 @@ if (!SUPABASE_ANON_KEY) {
   console.warn('[SUPABASE] data/supabase/keys.env missing — anon key left as built');
 }
 
+// What deploy writes into the login pages' config.js as `world`.
+const LOGIN_WORLD = process.env.LOGIN_WORLD || 'https://world.energyaccessexplorer.org';
+
+// The router's 301s for the account pages' former website paths.
+const MOVED = {
+  '/login': '/login/',
+  '/subscribe': '/login/signup/',
+  '/password-reset': '/login/password-reset/',
+  '/email-confirmation': '/login/email-confirmation/',
+};
+
 const PAVER_SOCKET = process.env.PAVER_SOCKET || '/tmp/paver-server.sock';
 const DEPARTER_SOCKET = '/tmp/departer-server.sock';
 const DEPARTER_BUILDS = path.join(__dirname, 'data/departer-builds');
@@ -664,6 +675,28 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  const moved = MOVED[url.replace(/\/$/, '')];
+  if (moved && url !== moved) {
+    const queryString = fullUrl.includes('?') ? fullUrl.substring(fullUrl.indexOf('?')) : '';
+    res.writeHead(301, { 'Location': moved + queryString });
+    res.end();
+    return;
+  }
+
+  if (url === '/login/config.js') {
+    const config = { url: `http://${req.headers.host || 'eae.localhost'}`, key: SUPABASE_ANON_KEY, world: LOGIN_WORLD };
+    res.writeHead(200, { 'Content-Type': 'application/javascript', 'Cache-Control': 'no-cache' });
+    res.end(`window.SUPABASE = ${JSON.stringify(config)};\nwindow.BASE = "/login";\n`);
+    return;
+  }
+
+  if (url.startsWith('/login/')) {
+    const filePath = safeJoin(path.join(__dirname, 'login'), url.replace(/^\/login\//, ''));
+    if (!filePath) { res.writeHead(404); res.end('Not Found'); return; }
+    serveStatic(filePath, res, url, fullUrl, req.headers.host);
+    return;
+  }
+
   if (url.startsWith('/common/') || url === '/common') {
     const urlPath = url.replace(/^\/common\/?/, '');
     const filePath = safeJoin(path.join(__dirname, 'common'), urlPath);
@@ -724,6 +757,7 @@ server.listen(DEV_SOCKET || PORT, () => {
   console.log('Routes:');
   console.log('  / -> website/dist/');
   console.log('  /common/ -> common/ (working copy)');
+  console.log('  /login/ -> login/ (working copy, config.js generated)');
   console.log('  /tool/ -> tool/dist/');
   console.log('  /admin/ -> admin/dist/');
   console.log('  /api/, /rest/v1/ -> PostgREST :54333 (eae_supabase)');

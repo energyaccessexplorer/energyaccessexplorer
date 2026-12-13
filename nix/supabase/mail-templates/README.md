@@ -14,7 +14,7 @@ Links carry a `token_hash` to the page that asked for the email
 spends its one-time token on the first request, and mail scanners such as
 Outlook's Safe Links request it on delivery, before the user ever clicks. The
 page spends the token with `POST /auth/v1/verify` only when the user presses
-its Continue button (`website/assets/javascripts/password-form.js`).
+its Continue button (`login/javascripts/password-form.js`).
 
 `.github/workflows/auth-emails.yml` renders and diffs pull requests. Pushes to
 `staging` deploy to staging; pushes to `production` deploy through the

@@ -23,4 +23,4 @@ UPLOAD_PREFIX = "EnergyAccess/uploads"
 UPLOAD_BUCKETS = {}
 
 # Password recovery stays in the deployment that asked for it.
-EMAIL_RESET ?= "https://www.energyaccessexplorer.org/password-reset/"
+EMAIL_RESET ?= "https://www.energyaccessexplorer.org/login/password-reset/"

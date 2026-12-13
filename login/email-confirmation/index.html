@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+
+<html>
+  <head>
+    <meta charset="utf-8">
+
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <link rel="icon" href="/common/assets/images/EAE Logo_Emblem.svg">
+
+    <link href="/common/assets/stylesheets/style.css" rel="stylesheet">
+    <link href="/common/assets/stylesheets/nav.css" rel="stylesheet">
+    <link href="/login/stylesheets/login.css" rel="stylesheet">
+    <link href="/login/stylesheets/password-form.css" rel="stylesheet">
+
+    <title>Confirm your email · Energy Access Explorer</title>
+
+    <script src="/login/config.js"></script>
+  </head>
+
+  <body>
+    <nav>
+      <a id="energy-access-link" href="/">
+        <img src="/common/assets/images/EAE Logo_Horizontal White.svg">
+      </a>
+    </nav>
+
+    <main>
+<style>
+  html {
+    box-sizing: border-box;
+  }
+
+  *, *:before, *:after {
+    box-sizing: inherit;
+  }
+
+  main {
+    text-align: center;
+  }
+
+  main > p {
+    margin: auto;
+    padding: 4em;
+    display: none;
+  }
+
+  #verify-link,
+  #reset-password {
+    display: none;
+  }
+
+  form {
+    padding-top: 0;
+  }
+</style>
+
+<p>Email confirmed. Lets set your password.</p>
+
+<section id="verify-link">
+  <form>
+    <p>Continue to confirm your email</p>
+
+    <button type="submit">Continue</button>
+  </form>
+</section>
+
+<section id="reset-password">
+  <blockquote>
+    Remember: Never reuse passwords with other platforms. Always use a password manager.
+  </blockquote>
+
+  <form>
+    <p>Set your new password</p>
+
+    <input type="password"
+           name="password"
+           autocomplete="off"
+           placeholder="password"
+           required />
+    <br>
+    <input type="password"
+           name="password_confirmation"
+           autocomplete="off"
+           placeholder="confirm password"
+           required />
+
+    <button type="submit">Submit</button>
+  </form>
+
+  <p class="status" style="display: none;">Password has been successfully reset</p>
+  <p class="error" style="display: none;">Something went wrong :(</p>
+</section>
+
+<script type="module">
+  import { type, session, reset_password_form } from "/login/javascripts/password-form.js";
+
+  const p = document.querySelector('main > p');
+
+  const { token, error } = await session();
+
+  if (token && type === 'signup')
+    reset_password_form(token);
+
+  else
+    p.innerText = `${error || "This confirmation link is no longer valid"}. Try logging in.`;
+
+  p.style.display = 'block';
+</script>
+    </main>
+
+    <script src="/common/assets/javascripts/locale-picker.js"></script>
+  </body>
+</html>

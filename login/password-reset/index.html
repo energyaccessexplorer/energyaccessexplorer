@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+
+<html>
+  <head>
+    <meta charset="utf-8">
+
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <link rel="icon" href="/common/assets/images/EAE Logo_Emblem.svg">
+
+    <link href="/common/assets/stylesheets/style.css" rel="stylesheet">
+    <link href="/common/assets/stylesheets/nav.css" rel="stylesheet">
+    <link href="/login/stylesheets/login.css" rel="stylesheet">
+    <link href="/login/stylesheets/password-form.css" rel="stylesheet">
+
+    <title>Reset your password · Energy Access Explorer</title>
+
+    <script src="/login/config.js"></script>
+  </head>
+
+  <body>
+    <nav>
+      <a id="energy-access-link" href="/">
+        <img src="/common/assets/images/EAE Logo_Horizontal White.svg">
+      </a>
+    </nav>
+
+    <main>
+<style>
+  section {
+    display: none;
+  }
+
+  form p {
+    margin-bottom: 2em;
+  }
+</style>
+
+<section id="verify-link">
+  <form>
+    <p>Continue to set a new password</p>
+
+    <button type="submit">Continue</button>
+  </form>
+</section>
+
+<section id="reset-password-request">
+  <form>
+    <p id="message">Enter your email to reset your password</p>
+
+    <input type="email"
+           name="email"
+           autocomplete="off"
+           placeholder="email"
+           required />
+
+    <button type="submit">Submit</button>
+  </form>
+
+  <p class="status" style="display: none;">We've sent you an email with a link to reset your password</p>
+  <p class="error"  style="display: none;">Something went wrong :(</p>
+</section>
+
+<section id="reset-password">
+  <blockquote>
+    Remember: Never reuse passwords with other platforms. Always use a password manager.
+  </blockquote>
+
+  <form>
+    <p>Set your new password</p>
+
+    <input type="password"
+           name="password"
+           autocomplete="off"
+           placeholder="password"
+           required />
+    <br>
+    <input type="password"
+           name="password_confirmation"
+           autocomplete="off"
+           placeholder="confirm password"
+           required />
+
+    <button type="submit">Submit</button>
+  </form>
+
+  <p class="status" style="display: none;">Password has been successfully reset</p>
+  <p class="error" style="display: none;">Something went wrong :(</p>
+</section>
+
+<script src="/login/javascripts/password-reset.js" type="module"></script>
+    </main>
+
+    <script src="/common/assets/javascripts/locale-picker.js"></script>
+  </body>
+</html>

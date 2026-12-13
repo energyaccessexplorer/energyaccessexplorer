@@ -1271,6 +1271,7 @@ $EXTRA_FIELDS"
         };
 
         common = import ./common/nix/default.nix { inherit pkgs; };
+        login = import ./login/nix/default.nix { inherit pkgs; common = common.packages.common; };
 
         workers = import ./workers/nix/default.nix {
           inherit pkgs;
@@ -1346,7 +1347,7 @@ $EXTRA_FIELDS"
           inherit supabase-storage supabase-platform run-supabase migrate-infra migrate-targets provision run-paver run-worktree supabase-params supabase-project mail-templates mail-templates-cli;
         } // common.packages // deploy.packages // workers.packages;
 
-        checks = common.checks // deploy.checks // {
+        checks = common.checks // login.checks // deploy.checks // {
           paver = workers.packages.paver-tests;
         };
 

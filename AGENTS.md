@@ -179,7 +179,9 @@ request with its argv, cwd, injected flags and exit code.
   dev-server: you own it" above).
 - Website changes (`website/`) are **not** watched/rebuilt automatically —
   only `tool/src`, `tool/stylesheets`, `tool/views`, and `admin/src` are.
-  Rebuild website manually (`bmake` in `website/`) after edits.
+  Rebuild website manually (`bmake` in `website/`) after edits. `common/` and
+  `login/` have no build: the dev-server serves their working copies at
+  `/common/` and `/login/`.
 - If a build breaks and the watcher stops picking up changes, fix it and
   then **restart your dev-server** (see "Worktree dev-server: you own it"
   above) — the watcher won't recover on its own, and in a worktree restarting
