@@ -565,7 +565,7 @@ function serveStatic(filePath, res, url, fullUrl, host) {
     let text = content.toString();
     let changed = false;
     for (const [from, to] of swaps) {
-      if (!to || from === to || !text.includes(from)) continue;
+      if (!from || !to || from === to || !text.includes(from)) continue;
       text = text.replaceAll(from, to);
       changed = true;
     }
