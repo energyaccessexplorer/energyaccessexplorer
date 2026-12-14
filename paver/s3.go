@@ -499,6 +499,9 @@ func s3presigned(conf s3config, method string, key string) (url string, err erro
 		err = errors.New("Parameter 'method' is incorrect")
 		return
 	}
+	if err != nil {
+		return "", err
+	}
 
-	return request.URL, err
+	return request.URL, nil
 }

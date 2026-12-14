@@ -159,6 +159,24 @@ func TestS3EndpointShapes(t *testing.T) {
 	}
 }
 
+// The buckets run-paver configures on Fly: Storage and a service key, no S3
+// endpoint or credentials to sign with.
+func TestS3PresignedFailsWithoutS3Credentials(t *testing.T) {
+	conf := s3config{
+		Name:       "world",
+		Provider:   supabase_provider,
+		Bucket:     "paver-outputs",
+		Directory:  "EnergyAccess",
+		Storage:    "https://example.supabase.co/storage/v1",
+		ServiceKey: "service-key",
+	}
+
+	url, err := s3presigned(conf, "PUT", "abc")
+	if err == nil {
+		t.Fatalf("signed %q without S3 credentials", url)
+	}
+}
+
 func TestS3PresignedSupabaseUsesPathStyle(t *testing.T) {
 	conf := supabase_bucket(httptest.NewServer(http.NotFoundHandler()))
 
