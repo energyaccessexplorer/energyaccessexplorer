@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
 	DATASET_SELECT,
+	KIT_MAX_ATTEMPTS,
 	auth_headers,
 	binary_name,
 	endpoint_basename,
@@ -425,6 +426,139 @@ function export_args(fetcher, root, manifest = {
 		fetcher,
 	};
 }
+
+function with_kit_handler(handler) {
+	const base = fake_fetcher();
+	const calls = [];
+	const fetcher = async (url, init = {}) => {
+		if (typeof url === "string" && url.startsWith(`${KIT}/`)) {
+			calls.push({ url, "headers": init.headers || {}, "signal": init.signal });
+			return handler(url, init, calls.length);
+		}
+		return base.fetcher(url, init);
+	};
+	return { fetcher, calls, "root": base.root };
+}
+
+test("kit asset fetches retry 5xx and 429 with a cache-busting URL", async () => {
+	const failures = new Map([
+		["/runme-linux", 500],
+		["/build/tool/a/symbols.js", 429],
+	]);
+	const { fetcher, calls, root } = with_kit_handler((url) => {
+		const path = new URL(url).pathname.replace(/^\/admin\/kit\/[^/]+/, "");
+		const status = failures.get(path);
+		if (status) {
+			failures.delete(path);
+			return new Response("", { status });
+		}
+		return new Response("known", { status: 200 });
+	});
+
+	const entries = {};
+	for await (const e of export_entries(export_args(fetcher, root, {
+		"binaries": { "linux": "runme-linux" },
+		"files":    [{ "path": "build/tool/a/symbols.js" }],
+	}))) {
+		entries[e.name] = await read_entry(e);
+	}
+
+	assert.equal(decoder.decode(entries.runme), "known");
+	assert.equal(decoder.decode(entries["build/tool/a/symbols.js"]), "known");
+	assert.equal(calls.length, 4);
+
+	for (const path of ["runme-linux", "build/tool/a/symbols.js"]) {
+		const asset_calls = calls.filter(c => new URL(c.url).pathname.endsWith(`/${path}`));
+		assert.equal(asset_calls.length, 2);
+		assert.equal(asset_calls[0].url, `${KIT}/${path}`);
+		assert.equal(new URL(asset_calls[0].url).search, "");
+		const retry_url = new URL(asset_calls[1].url);
+		assert.equal(retry_url.pathname, `/admin/kit/tag123/${path}`);
+		assert.ok([...retry_url.searchParams].length > 0);
+		assert.notEqual(asset_calls[1].url, asset_calls[0].url);
+	}
+});
+
+test("persistent kit asset 500s fail after the exact retry budget", async () => {
+	const { fetcher, calls, root } = with_kit_handler(() =>
+		new Response("kit down", { "status": 500, "statusText": "Internal Server Error" }));
+
+	await assert.rejects(drain(export_args(fetcher, root)),
+		new RegExp(`500.*after ${KIT_MAX_ATTEMPTS} attempts`));
+	assert.equal(calls.length, KIT_MAX_ATTEMPTS);
+	assert.equal(calls[0].url, `${KIT}/runme-linux`);
+	assert.equal(new Set(calls.map(c => c.url)).size, calls.length);
+});
+
+test("kit asset 404 is not retried", async () => {
+	const { fetcher, calls, root } = with_kit_handler(() =>
+		new Response("missing", { "status": 404, "statusText": "Not Found" }));
+
+	await assert.rejects(drain(export_args(fetcher, root)), /404/);
+	assert.equal(calls.length, 1);
+});
+
+test("kit asset retry backoff honours AbortSignal", async () => {
+	const controller = new AbortController();
+	let calls = 0;
+	const { fetcher, root } = with_kit_handler(() => {
+		calls++;
+		setTimeout(() => controller.abort(), 10);
+		return new Response("", { status: 500 });
+	});
+
+	const args = { ...export_args(fetcher, root), "signal": controller.signal };
+	await assert.rejects(drain(args), e => e?.name === "AbortError");
+	assert.equal(calls, 1);
+});
+
+test("kit asset responses still stream lazily", async () => {
+	const chunks = ["first", "second", "third"];
+	let pulls = 0;
+	const encoder = new TextEncoder();
+	const stream = new ReadableStream({
+		"pull": (controller) => {
+			if (pulls < chunks.length) controller.enqueue(encoder.encode(chunks[pulls]));
+			else controller.close();
+			pulls++;
+		},
+	}, { "highWaterMark": 0 });
+	const { fetcher, root } = with_kit_handler(url => {
+		if (new URL(url).pathname.endsWith("/build/stream.js"))
+			return { "ok": true, "headers": new Headers(), "body": stream };
+		return new Response("RUNME", { status: 200 });
+	});
+
+	const it = export_entries(export_args(fetcher, root, {
+		"binaries": { "linux": "runme-linux" },
+		"files":    [{ "path": "build/stream.js" }],
+	}))[Symbol.asyncIterator]();
+
+	const runme = await it.next();
+	assert.equal(runme.value.name, "runme");
+	assert.equal(decoder.decode(await read_entry(runme.value)), "RUNME");
+
+	const file = await it.next();
+	assert.equal(file.value.name, "build/stream.js");
+	assert.ok(pulls <= 1, `body was buffered ahead: ${pulls} pulls before consuming`);
+
+	const reader = file.value.input.getReader();
+	const got = [];
+	for (;;) {
+		const { value, done } = await reader.read();
+		if (done) break;
+		got.push(decoder.decode(value));
+		if (got.length === 1)
+			assert.ok(pulls < chunks.length, "body was drained ahead of the consumer");
+	}
+	assert.deepEqual(got, chunks);
+
+	for (;;) {
+		const rest = await it.next();
+		if (rest.done) break;
+		await read_entry(rest.value);
+	}
+});
 
 test("export_entries rejects unsafe remote-derived names before fetching them", async () => {
 	let { fetcher, root } = fake_fetcher({

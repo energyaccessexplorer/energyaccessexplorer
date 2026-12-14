@@ -12,6 +12,9 @@ export const KIT_BINARIES = {
 	"darwin":  "runme-darwin",
 };
 
+export const KIT_MAX_ATTEMPTS = 4;
+export const KIT_RETRY_BASE_DELAY_MS = 100;
+
 export function binary_name(os) {
 	return os === "windows" ? "runme.exe" : "runme";
 }
@@ -130,7 +133,7 @@ export function counted_stream(body, onBytes) {
 	});
 }
 
-async function http_error(res, url) {
+async function http_error(res, url, attempts = 1) {
 	let detail = "";
 	try {
 		const text = await res.text();
@@ -147,8 +150,44 @@ async function http_error(res, url) {
 	const hint = res.status === 401 || res.status === 403 ?
 		" (your session may have expired, or the data is restricted)" :
 		res.status === 404 ? " (not found)" : "";
+	const tries = attempts > 1 ? ` (after ${attempts} attempts)` : "";
 
-	return new Error(`${res.status} ${res.statusText}${hint}: ${url}${detail ? ` — ${detail}` : ""}`);
+	return new Error(`${res.status} ${res.statusText}${hint}: ${url}${tries}${detail ? ` — ${detail}` : ""}`);
+}
+
+function kit_retryable(status) {
+	return status === 429 || (status >= 500 && status <= 599);
+}
+
+let kit_cache_bust_seq = 0;
+
+function cache_busted_url(url, attempt) {
+	const hash_at = url.indexOf("#");
+	const hash = hash_at === -1 ? "" : url.slice(hash_at);
+	const base = hash_at === -1 ? url : url.slice(0, hash_at);
+	const sep = base.includes("?") ? "&" : "?";
+	const bust = `${Date.now().toString(36)}-${attempt}-${++kit_cache_bust_seq}`;
+	return `${base}${sep}_kit_retry=${bust}${hash}`;
+}
+
+function abort_reason(signal) {
+	return signal?.reason !== undefined ? signal.reason :
+		new DOMException("The operation was aborted.", "AbortError");
+}
+
+function delay(ms, signal) {
+	if (signal?.aborted) return Promise.reject(abort_reason(signal));
+	return new Promise((resolve, reject) => {
+		const on_abort = () => {
+			clearTimeout(timer);
+			reject(abort_reason(signal));
+		};
+		const timer = setTimeout(() => {
+			signal?.removeEventListener("abort", on_abort);
+			resolve();
+		}, ms);
+		signal?.addEventListener("abort", on_abort, { "once": true });
+	});
 }
 
 // Yields zip entries in the shape client-zip takes, fetching each file only
@@ -200,22 +239,36 @@ export async function* export_entries({
 
 	const file_headers = object => object ? { "Accept": "application/vnd.pgrst.object+json" } : {};
 
-	const get = async (url, { headers = {}, object = false, auth = false } = {}) => {
+	const get = async (url, { headers = {}, object = false, auth = false, retry = false } = {}) => {
 		const h = {
 			...(auth ? auth_headers({ token, apikey }) : {}),
 			...file_headers(object),
 			...headers,
 		};
-		const res = await fetcher(url, { "headers": h, signal });
-		if (!res.ok) throw await http_error(res, url);
-		return res;
+		const attempts = retry ? KIT_MAX_ATTEMPTS : 1;
+		for (let attempt = 1; ; attempt++) {
+			if (signal?.aborted) throw abort_reason(signal);
+			const request_url = attempt === 1 ? url : cache_busted_url(url, attempt);
+			const res = await fetcher(request_url, { "headers": h, signal });
+			if (res.ok) return res;
+			if (retry && kit_retryable(res.status) && attempt < attempts) {
+				try {
+					await res.body?.cancel?.();
+				} catch (_) {
+					// The body is not cancellable; the retry still moves on.
+				}
+				await delay(KIT_RETRY_BASE_DELAY_MS * (2 ** (attempt - 1)), signal);
+				continue;
+			}
+			throw await http_error(res, request_url, attempt);
+		}
 	};
 
 	const get_json = async (url, opts = {}) => (await get(url, opts)).json();
 
-	const yield_file = async function* (url, name, { auth = false, headers = {} } = {}) {
+	const yield_file = async function* (url, name, { auth = false, headers = {}, retry = false } = {}) {
 		if (seen.has(name)) return;
-		const res = await get(url, { auth, headers });
+		const res = await get(url, { auth, headers, retry });
 		if (typeof res.body?.getReader !== "function") {
 			const bytes = new Uint8Array(await res.arrayBuffer());
 			if (!claim(name, bytes.byteLength)) return;
@@ -275,11 +328,11 @@ export async function* export_entries({
 
 	report("runme");
 
-	for await (const e of yield_file(join_url(kit_base, bin), binary_name(os)))
+	for await (const e of yield_file(join_url(kit_base, bin), binary_name(os), { "retry": true }))
 		yield e;
 
 	for (const f of manifest_files) {
-		for await (const e of yield_file(join_url(kit_base, f.path), f.path))
+		for await (const e of yield_file(join_url(kit_base, f.path), f.path, { "retry": true }))
 			yield e;
 	}
 
