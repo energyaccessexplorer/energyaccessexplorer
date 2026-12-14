@@ -39,9 +39,7 @@
   "admin": {
     "upload": "${EAE_ADMIN_UPLOAD}",
     "upload_bucket": "${EAE_ADMIN_UPLOAD_BUCKET}",
-    "upload_prefix": "${EAE_ADMIN_UPLOAD_PREFIX}",
-    "paver_endpoint": "${EAE_ADMIN_PAVER_ENDPOINT}",
-    "departer_endpoint": "${EAE_ADMIN_DEPARTER_ENDPOINT}"
+    "upload_prefix": "${EAE_ADMIN_UPLOAD_PREFIX}"
   },
   "workers": {
     "fly": {

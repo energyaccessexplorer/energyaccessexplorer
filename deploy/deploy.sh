@@ -167,8 +167,6 @@ if [ "$FEATURE_BRANCH" -eq 1 ]; then
     '.cloudflare.name = $name | .cloudflare.workers_dev = true | .cloudflare.routes = []
      | .origin = $origin
      | .auth.site_url = $origin | .auth.redirect_urls = [$origin + "/**"]
-     | .admin.paver_endpoint = ("https://" + $app + ".fly.dev/paver")
-     | .admin.departer_endpoint = ("https://" + $app + ".fly.dev/departer")
      | .workers.fly.app = $app | .workers.idle = $idle
      | .workers.origins = [$host]' \
     "$ENV_SOURCE" >"$ENV_FILE"
@@ -300,7 +298,7 @@ $(declare -f "do_${app}" extract assets_config prefixed_root deploy)"
     website) settings='{website, origin}' ;;
     tool) settings='{tool}' ;;
     admin) settings='{admin, origin}' ;;
-    router) settings='{cloudflare, origin}' ;;
+    router) settings='{cloudflare, origin, workers: {fly: {app: .workers.fly.app}}}' ;;
     workers) settings='{workers}' ;;
   esac
   # Neither static tree is built against the project.
@@ -649,8 +647,6 @@ do_admin() {
     printf 'DT_UPLOAD = "%s"\n' "$(require .admin.upload)"
     printf 'DT_PRODUCTION = "%s/tool"\n' "$ORIGIN"
     printf 'EMAIL_RESET = "%s/login/password-reset/"\n' "$ORIGIN"
-    printf 'PAVER_ENDPOINT = "%s"\n' "$(require .admin.paver_endpoint)"
-    printf 'DEPARTER_ENDPOINT = "%s"\n' "$(require .admin.departer_endpoint)"
   } >"$src/deploy.mk"
   deps_restore admin "$src/dist/lib"
   # Explicit makefile paths: upfind walks parent directories, which a sandbox
@@ -1494,10 +1490,12 @@ do_router() {
     --arg account "$CF_ACCOUNT" \
     --arg main "$PWD/deploy/router/index.js" \
     --arg compat "$COMPAT_DATE" \
+    --arg workers_origin "https://$(require .workers.fly.app).fly.dev" \
     --argjson workers_dev "$(jq -c '.cloudflare.workers_dev' "$ENV_FILE")" \
     --argjson routes "$(jq -c '.cloudflare.routes // []' "$ENV_FILE")" \
     '{name: $name, account_id: $account, main: $main, compatibility_date: $compat,
-      workers_dev: $workers_dev, preview_urls: false}
+      workers_dev: $workers_dev, preview_urls: false,
+      vars: {WORKERS_ORIGIN: $workers_origin}}
      + (if ($routes | length) > 0 then {routes: $routes} else {} end)
      + {services: [
           {binding: "COMMON", service: ($name + "-common")},

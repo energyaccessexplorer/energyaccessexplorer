@@ -129,8 +129,6 @@ let
     "admin.upload"
     "admin.upload_bucket"
     "admin.upload_prefix"
-    "admin.paver_endpoint"
-    "admin.departer_endpoint"
     "workers.fly.org"
     "workers.fly.app"
     "workers.fly.region"
@@ -171,8 +169,6 @@ let
     EAE_ADMIN_UPLOAD = "dummy";
     EAE_ADMIN_UPLOAD_BUCKET = "dummy";
     EAE_ADMIN_UPLOAD_PREFIX = "dummy";
-    EAE_ADMIN_PAVER_ENDPOINT = "https://dummy.example/paver";
-    EAE_ADMIN_DEPARTER_ENDPOINT = "https://dummy.example/departer";
     EAE_WORKERS_FLY_ORG = "dummy";
     EAE_WORKERS_FLY_APP = "dummy-workers";
     EAE_WORKERS_FLY_REGION = "dummy";
@@ -207,6 +203,8 @@ in
     # The router is an ES module, which node only parses as such by extension.
     cp ${../router}/index.js router.mjs
     node --check router.mjs
+    cp ${../router}/router.test.mjs router.test.mjs
+    node router.test.mjs
 
     validate() {
       environment=$1

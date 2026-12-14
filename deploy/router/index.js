@@ -10,7 +10,21 @@ const MOVED = {
   "/email-confirmation": "/login/email-confirmation/",
 };
 
+// paver and departer run on Fly, a different origin, and nothing there answers
+// CORS. The router is the site's only origin, so it carries them.
+const PROXIED = ["/paver", "/departer"];
+
 const owns = (pathname, prefix) => pathname === prefix || pathname.startsWith(prefix + "/");
+
+// Streaming both ways, so an upload or a zip download is never buffered; the
+// Origin header stays as the browser sent it, which is what paver checks a
+// WebSocket's origin against.
+const proxy = (request, origin) => {
+  const url = new URL(request.url);
+  const forwarded = new Request(origin + url.pathname + url.search, request);
+  forwarded.headers.delete("host");
+  return fetch(forwarded);
+};
 
 export default {
   async fetch(request, env) {
@@ -20,6 +34,10 @@ export default {
     const moved = MOVED[pathname.replace(/\/$/, "")];
     if (moved && pathname !== moved) {
       return Response.redirect(new URL(moved + url.search, url), 301);
+    }
+
+    if (PROXIED.some((prefix) => owns(pathname, prefix))) {
+      return proxy(request, env.WORKERS_ORIGIN);
     }
 
     if (owns(pathname, "/common")) return env.COMMON.fetch(request);

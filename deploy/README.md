@@ -15,7 +15,7 @@ nixpkgs.
 
 | Worker | Serves |
 |---|---|
-| `<name>` | router: `/common/*`, `/tool/*` and `/admin/*` to their Workers, the rest to the website |
+| `<name>` | router: `/paver/*` and `/departer/*` to the Fly app, `/common/*`, `/tool/*` and `/admin/*` to their Workers, the rest to the website |
 | `<name>-common` | the common web assets, at `/common/` |
 | `<name>-website` | the website, at `/` |
 | `<name>-tool` | the tool, at `/tool/` |
@@ -33,6 +33,13 @@ deploy --image`. The build context is the committed tree of `paver`,
 `departer`, `offroad` and `workers`, so nothing local is ever deployed, and
 the builder keeps its layers between builds. A Machine that already runs the
 tree's tag is left alone.
+
+The Fly app is a different origin, and neither it nor the app Workers answer
+CORS. The router therefore proxies `/paver/*` and `/departer/*` to
+`https://<workers.fly.app>.fly.dev`, so the browser only ever talks to the
+site's own origin and admin's endpoints default to `/paver` and `/departer`
+there. The proxy streams both ways and forwards WebSocket upgrades, so uploads,
+zip downloads and paver's progress socket are unaffected.
 
 ## Inputs
 
@@ -106,8 +113,6 @@ JSON, so `EAE_CLOUDFLARE_WORKERS_DEV=true` renders a boolean.
 | `EAE_ADMIN_UPLOAD` | `admin.upload` | `s3` |
 | `EAE_ADMIN_UPLOAD_BUCKET` | `admin.upload_bucket` | `paver-outputs` |
 | `EAE_ADMIN_UPLOAD_PREFIX` | `admin.upload_prefix` | `EnergyAccess/uploads` |
-| `EAE_ADMIN_PAVER_ENDPOINT` | `admin.paver_endpoint` | `https://eae-staging-workers.fly.dev/paver` |
-| `EAE_ADMIN_DEPARTER_ENDPOINT` | `admin.departer_endpoint` | `https://eae-staging-workers.fly.dev/departer` |
 | `EAE_WORKERS_FLY_ORG` | `workers.fly.org` | `example-org` |
 | `EAE_WORKERS_FLY_APP` | `workers.fly.app` | `eae-staging-workers` |
 | `EAE_WORKERS_FLY_REGION` | `workers.fly.region` | `lhr` |
@@ -310,14 +315,15 @@ deploys `eae-520`. Every distinct ticket tag in the message gets its own
 deployment, planned the same way: a ticket's first deploy has no live tags to
 match, so it deploys everything, and later pushes skip what already carries
 their tree's tag. CI checks out exactly the pushed commit, including the
-website submodule; it does not merge `main` first. A ticket has its own origin
-and compute endpoints:
+website submodule; it does not merge `main` first. A ticket has its own origin,
+and admin reaches paver and departer on it:
 
 ```text
 https://eae-520.energyaccessexplorer.workers.dev
-https://eae-520-workers.fly.dev/paver
-https://eae-520-workers.fly.dev/departer
 ```
+
+The router proxies `/paver/` and `/departer/` to the ticket's own Fly app,
+`https://eae-520-workers.fly.dev`.
 
 The Cloudflare router and its five app Workers, plus one Fly app with one
 Machine, are named after the ticket. Nothing deploys to or restarts staging's
