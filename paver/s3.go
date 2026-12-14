@@ -421,21 +421,12 @@ func s3has(s3 s3config, key string, size int64) bool {
 // policy allows.
 const upload_prefix = "EnergyAccess/uploads"
 
-// upload_buckets are the buckets admin uploads into, named as paver knows them
-// (bucket_for_geography in admin/src/paver.js): a country with a bucket of its
-// own, and the one every other geography goes to.
-var upload_buckets = []string{"world", "india"}
-
-// upload_bucket says paver signs uploads for the bucket admin names platform;
-// the scratch and test buckets in the same list are not its.
+// upload_bucket says paver signs uploads for the bucket admin names platform:
+// every bucket the environment configures except the scratch ones, which only
+// paver fills (repave's target, the tests').
 func upload_bucket(platform string) bool {
-	for _, name := range upload_buckets {
-		if name == platform {
-			return true
-		}
-	}
-
-	return false
+	conf, err := s3config_get(platform)
+	return err == nil && !conf.scratch()
 }
 
 // upload_path says directory and filename name a file under the upload prefix:

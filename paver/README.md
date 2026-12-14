@@ -39,7 +39,8 @@ providers are:
 
 `"scratch": true` marks a bucket whose contents are disposable: `repave` fills
 it without `-apply`, and accepts jobs whose source raster lives anywhere
-instead of only in the target bucket.
+instead of only in the target bucket. Every other bucket in the list is one
+admin uploads into, and the only ones `/s3-presigned` signs for.
 
 A bucket for the local Supabase stack takes the S3 credentials `run-supabase`
 writes to `data/supabase/keys.env` (pasted in place of the `$…` names below):

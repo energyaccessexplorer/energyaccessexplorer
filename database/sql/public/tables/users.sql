@@ -41,6 +41,11 @@ create trigger upgrade_check_update
   when (((new.role IS DISTINCT FROM old.role) AND (new.role > rls.current_user_role())))
   execute function private.upgrade_fail();
 
+create trigger role_sync
+  after insert or delete or update of role on public.users
+  for each row
+  execute function private.sync_user_role();
+
 create policy "manager_other" on "public"."users"
   for select
   to PUBLIC

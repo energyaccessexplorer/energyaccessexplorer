@@ -21,6 +21,10 @@ import bind from '../lib/bind.js';
 
 import modal from '../lib/modal.js';
 
+import {
+	bucket_for_root,
+} from './buckets.js';
+
 import * as datasets_module from './datasets.js';
 
 const FLASH = dt.FLASH;
@@ -132,20 +136,14 @@ async function payload_fill($, payload, datasets_func) {
 	return true;
 };
 
-export async function bucket_for_geography(geography_id) {
+export async function root_geography_id(geography_id) {
 	const tree = await API.get('geographies_tree_up', { "id": `eq.${geography_id}` }, { "one": true });
 
-	let root = {};
-	if (maybe(tree, 'path', 0))
-		root = await API.get('geographies', { "id": `eq.${tree['path'][0]}`, "select": ["name"] }, { "one": true });
+	return maybe(tree, 'path', 0) || geography_id;
+};
 
-	switch (root['name']) {
-	case 'India':
-		return "india";
-
-	default:
-		return "world";
-	}
+export async function bucket_for_geography(geography_id) {
+	return bucket_for_root(await root_geography_id(geography_id), dt.config);
 };
 
 export async function routine(obj, { edit_modal, pre }) {

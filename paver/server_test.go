@@ -229,6 +229,31 @@ func TestS3PresignedRefusesOtherBuckets(t *testing.T) {
 	}
 }
 
+// The buckets that take uploads are the environment's own list, whatever it
+// names them, less the scratch ones paver fills itself.
+func TestUploadBucketsFollowTheConfiguration(t *testing.T) {
+	before := buckets
+	buckets = filepath.Join(t.TempDir(), "missing.json")
+	t.Setenv(buckets_env, `[
+		{"name": "world", "provider": "s3.amazonaws.com", "bucket": "w", "key": "k", "secret": "s"},
+		{"name": "india", "provider": "s3.amazonaws.com", "bucket": "i", "key": "k", "secret": "s"},
+		{"name": "somewhere-else", "provider": "s3.amazonaws.com", "bucket": "n", "key": "k", "secret": "s"},
+		{"name": "local", "provider": "supabase", "bucket": "geotiff-test", "service_key": "s", "scratch": true}
+	]`)
+	t.Cleanup(func() { buckets = before })
+
+	for _, name := range []string{"world", "india", "somewhere-else"} {
+		if !upload_bucket(name) {
+			t.Errorf("%s takes no uploads", name)
+		}
+	}
+	for _, name := range []string{"local", "docs"} {
+		if upload_bucket(name) {
+			t.Errorf("%s takes uploads", name)
+		}
+	}
+}
+
 func TestS3PresignedOnlySignsPuts(t *testing.T) {
 	presign_buckets_setup(t)
 	key := auth_test_key(t)

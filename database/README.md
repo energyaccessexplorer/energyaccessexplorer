@@ -64,6 +64,17 @@ it names.
 `DB_URL` selects the target database (the local `eae_supabase` by default).
 `migration down` and `reset` only touch local databases.
 
+## Tests
+
+	$ scripts/role-sync-test.sh
+
+Builds a throwaway database on the local cluster, drops it on exit, and checks
+the trigger that carries `public.users.role` into Auth's
+`raw_app_meta_data.role`: signup, promotion, null and deleted users, the role
+hierarchy, and that an updated user in a session gets the new role while the
+token they already hold keeps the old one. The Auth part starts its own GoTrue
+on `AUTH_PORT` (54351) against the same throwaway database.
+
 ## Deploying
 
 	$ DB_URL='postgresql://postgres.<ref>:<password>@<pooler-host>:5432/postgres' db schema drift

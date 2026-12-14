@@ -65,5 +65,5 @@ in
 {
   inherit postgresql run-postgres localDb;
   packages = { inherit supabase-storage supabase-platform run-supabase; };
-  shell = [ run-postgres database supabase-platform run-supabase ];
+  shell = [ run-postgres database supabase-platform run-supabase pkgs.gotrue-supabase ];
 }

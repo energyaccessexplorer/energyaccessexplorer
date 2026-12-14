@@ -22,5 +22,11 @@ UPLOAD_PREFIX = "EnergyAccess/uploads"
 # their own; a platform missing here is outside Supabase, signed by paver.
 UPLOAD_BUCKETS = {}
 
+# The paver bucket every geography without one of its own goes to, and the
+# root geography ids whose files go to a bucket of their own: the environment's
+# workers.paver_buckets and workers.external_buckets, as deploy.sh reads them.
+UPLOAD_BUCKET_DEFAULT = "world"
+UPLOAD_BUCKET_GEOGRAPHIES = {}
+
 # Password recovery stays in the deployment that asked for it.
 EMAIL_RESET ?= "/login/password-reset/"

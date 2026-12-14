@@ -774,6 +774,8 @@ do_admin() {
     printf 'SUPABASE_ANON_KEY = "%s"\n' "$SUPABASE_ANON_KEY"
     printf 'UPLOAD_BUCKET = "%s"\n' "$(require .admin.upload_bucket)"
     printf 'UPLOAD_BUCKETS = %s\n' "$(jq -c '[.workers.paver_buckets[] | {(.name): .bucket}] | add // {}' "$ENV_FILE")"
+    printf 'UPLOAD_BUCKET_DEFAULT = "%s"\n' "$(jq -r '[.workers.paver_buckets[] | select(has("geography") | not) | .name] | first // "world"' "$ENV_FILE")"
+    printf 'UPLOAD_BUCKET_GEOGRAPHIES = %s\n' "$(jq -c '[.workers.paver_buckets[], (.workers.external_buckets // [])[] | select(.geography) | {(.geography): .name}] | add // {}' "$ENV_FILE")"
     printf 'UPLOAD_PREFIX = "%s"\n' "$(require .admin.upload_prefix)"
     printf 'DT_UPLOAD = "%s"\n' "$(require .admin.upload)"
     printf 'DT_PRODUCTION = "%s/tool"\n' "$ORIGIN"

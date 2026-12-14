@@ -140,14 +140,22 @@ derives the ticket's names from it.
 
 Admin sends a country's uploads and paver routines to its own paver bucket
 (`india` for India's geographies). Each entry in `workers.paver_buckets` names
-a Supabase bucket in the project, and its `geography` sends that country's
-files there when repaving; admin uploads into it directly, as it does for the
-default bucket. An entry in `workers.external_buckets` is a bucket outside
-Supabase instead, which paver signs uploads for. `migrate-infra` leaves the
-files in it where they are and never writes to it. Production keeps India in AWS
-S3 `energyaccess-storage` in `ap-south-1`, for Indian jurisdiction, with its
-keys in pass as `eae/s3/india-key` and `eae/s3/india-secret`; staging points
-`india` at `paver-outputs`, the bucket world uses.
+a Supabase bucket in the project, and its `geography` — the id of the country's
+root geography — sends that country's files there when repaving; admin uploads
+into it directly, as it does for the default bucket. An entry in
+`workers.external_buckets` is a bucket outside Supabase instead, which paver
+signs uploads for. `migrate-infra` leaves the files in it where they are and
+never writes to it. Production keeps India in AWS S3 `energyaccess-storage` in
+`ap-south-1`, for Indian jurisdiction, with its keys in pass as
+`eae/s3/india-key` and `eae/s3/india-secret`; staging points `india` at
+`paver-outputs`, the bucket world uses.
+
+The routing is the environment file's alone: nothing names India in the apps.
+`deploy.sh` bakes it into admin as `upload_bucket_geographies` (geography id to
+bucket name) and `upload_bucket_default` (the bucket every geography without
+one of its own goes to), and paver signs uploads for every bucket its
+`PAVER_BUCKETS_JSON` holds except the `scratch` ones it fills itself — so a
+country added to the file needs no change in either app.
 
 ## Running it
 

@@ -197,6 +197,15 @@ in
 {
   inherit packages;
 
+  checks.deploy-admin-buckets = pkgs.runCommand "deploy-admin-buckets-check" {
+    nativeBuildInputs = [ pkgs.nodejs ];
+  } ''
+    cp ${../../admin/src/buckets.js} buckets.js
+    cp ${../../admin/src/buckets.test.mjs} buckets.test.mjs
+    node buckets.test.mjs
+    touch $out
+  '';
+
   checks.deploy-router = pkgs.runCommand "deploy-router-check" {
     nativeBuildInputs = [ pkgs.nodejs pkgs.jq pkgs.coreutils pkgs.findutils pkgs.gnugrep pkgs.diffutils ];
   } ''
@@ -246,6 +255,15 @@ in
       jq -e '[.workers.paver_buckets[].name, (.workers.external_buckets // [])[].name]
         | length == (unique | length)' "$environment" > /dev/null || {
         echo "$(basename "$environment"): paver bucket names repeat" >&2
+        exit 1
+      }
+      jq -e '[.workers.paver_buckets[], (.workers.external_buckets // [])[] | select(.geography) | .geography]
+        | length == (unique | length)' "$environment" > /dev/null || {
+        echo "$(basename "$environment"): two paver buckets claim the same geography" >&2
+        exit 1
+      }
+      jq -e '[.workers.paver_buckets[] | select(has("geography") | not)] | length == 1' "$environment" > /dev/null || {
+        echo "$(basename "$environment"): one paver bucket takes the geographies without one of their own" >&2
         exit 1
       }
 

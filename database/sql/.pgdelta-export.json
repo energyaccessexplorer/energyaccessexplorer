@@ -19,6 +19,7 @@
     "private/functions/flagged.sql",
     "private/functions/handle_new_user.sql",
     "private/functions/handle_user_update.sql",
+    "private/functions/sync_user_role.sql",
     "private/functions/upgrade_fail.sql",
     "private/functions/user_credentials.sql",
     "private/schema.sql",
