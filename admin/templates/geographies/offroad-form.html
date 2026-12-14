@@ -1,4 +1,4 @@
-Select geographies for the build:
+Select geographies for the export:
 <br><br>
 
 <form>
@@ -11,8 +11,6 @@ Select geographies for the build:
     <option value="windows">Windows</option>
     <option value="darwin">MacOS</option>
     <option value="linux">Linux</option>
-    <option value="freebsd">FreeBSD</option>
-    <option value="openbsd">OpenBSD</option>
   </select>
   <br><br>
 
@@ -20,23 +18,15 @@ Select geographies for the build:
 
   <br><br>
 
-  <button type="submit">Submit</button>
+  <button type="submit">Build offline export</button>
+  <button type="button" id="offroad-cancel" style="display: none;">Cancel</button>
 </form>
 
-<div id="offroad-recents" style="display: none;">
+<div id="offroad-progress" style="display: none;">
   <br>
-  <strong>Recent builds</strong>
-  <div id="offroad-recents-list" style="margin-top: 0.4em;"></div>
+  <progress id="offroad-progress-bar" max="100" value="0" style="width: 100%;"></progress>
+  <p id="offroad-progress-text"></p>
 </div>
 
-<div id="offroad-info" style="display: none;">
-  <p>
-    You can watch a log of the process here: <a href="#" id="log">here</a>. The
-    build will be deleted one day after it's created.
-  </p>
-  <p id="offroad-progress" style="display: none;"></p>
-  <p id="offroad-error" style="display: none;"></p>
-  <p id="offroad-download" style="display: none;">
-    <a href="#" id="download" download>Download your build</a>
-  </p>
-</div>
+<p id="offroad-done" style="display: none;"></p>
+<p id="offroad-error" style="display: none;"></p>

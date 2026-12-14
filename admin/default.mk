@@ -10,13 +10,15 @@ DT_PROJECT = "eae"
 # location.origin), so worktrees keep talking to their own origin. production.mk
 # sets the real cross-host endpoints.
 PAVER_ENDPOINT = ""
-DEPARTER_ENDPOINT = ""
+OFFLINE_KIT = ""
+DT_WORLD = "https://world.energyaccessexplorer.org"
 STATUS_ENDPOINT = "http://eae.localhost/status"
 
 # Uploads go to Supabase Storage: the object is written under UPLOAD_PREFIX in
 # UPLOAD_BUCKET, and duck-tape.js builds its public URL from the two.
 UPLOAD_BUCKET = "wri-public-data"
 UPLOAD_PREFIX = "EnergyAccess/uploads"
+OFFROAD_STORAGE = ""
 
 # Paver bucket names (admin's upload_platform) mapped to a Supabase bucket of
 # their own; a platform missing here is outside Supabase, signed by paver.

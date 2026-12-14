@@ -1,0 +1,50 @@
+--- a/routes.tsv
++++ b/routes.tsv
+@@ -2,12 +2,9 @@
+ /about
+ /attribution
+ /sample-analysis
+-/get-involved
+ /architecture
+ /privacy-policy
+-/subscribe
+ /user-stories
+ /partners
+-/login
+ /email-confirmation
+ /password-reset
+--- a/templates/nav.mustache
++++ b/templates/nav.mustache
+@@ -25,11 +25,6 @@
+       About
+     </a>
+ 
+-    <a href="{{> base}}/get-involved"
+-       class="toggleable">
+-      Get Involved
+-    </a>
+-
+     <a href="{{> base}}/user-stories"
+        class="toggleable">
+       User Stories
+@@ -43,4 +38,3 @@
+ </nav>
+ 
+ <script src="/common/assets/javascripts/nav.js"></script>
+-<script src="/common/assets/javascripts/locale-picker.js"></script>
+--- a/templates/index.mustache
++++ b/templates/index.mustache
+@@ -21,13 +21,4 @@
+   </div>
+ </section>
+ 
+-<section id="video">
+-  <h2>Tutorial Videos</h2>
+-
+-  <div class="thumbnails">
+-    <iframe width="525" height="290" src="https://www.youtube-nocookie.com/embed/Giht5Mmboa8" frameborder="0" allow="encrypted-media" allowfullscreen=""></iframe>
+-    <iframe width="525" height="290" src="https://www.youtube-nocookie.com/embed/j5eKuooycw8" frameborder="0" allow="encrypted-media" allowfullscreen=""></iframe>
+-  </div>
+-</section>
+-
+ {{> blog-publications}}

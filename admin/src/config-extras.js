@@ -10,7 +10,10 @@ Object.assign(config, {
 	"email_reset":         config.email_reset || "https://www.energyaccessexplorer.org/login/password-reset/",
 
 	"paver_endpoint":      config.paver_endpoint || `${location.origin}/paver`,
-	"departer_endpoint":   config.departer_endpoint || `${location.origin}/departer`,
+	"world":               config.world || "https://world.energyaccessexplorer.org",
+	"offline_kit":         config.offline_kit || "",
+	"offroad_storage":     config.offroad_storage ||
+		`${config.supabase_url}/storage/v1/object/public/${config.upload_bucket}/${config.upload_prefix.replace(/[^/]*$/, '')}`,
 	"api":                 config.api || `${location.origin}/api`,
 	"pre_view":            async _ => {
 		try {

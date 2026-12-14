@@ -4,9 +4,10 @@
 Each step brings its piece in line with the environment file, creating what is
 missing, so rerunning it on a complete environment changes nothing. It
 converges the Supabase project, renders and pushes Auth emails, builds and
-deploys paver and departer as one on-demand Fly.io Machine, and builds the
-website, tool and admin from their committed trees for Cloudflare
-Workers Static Assets. A laptop and CI run the same command with the same
+deploys paver as one on-demand Fly.io Machine, and builds the website, tool
+and admin from their committed trees for Cloudflare Workers Static Assets (the
+admin build also compiles the offline export kit from `offroad`, `common`,
+`website` and `tool`). A laptop and CI run the same command with the same
 pinned toolchain: bmake, Go, Node and TypeScript from the flake's nixpkgs,
 Wrangler from `package-lock.json`, and flyctl and the Supabase CLI from
 nixpkgs.
@@ -15,7 +16,7 @@ nixpkgs.
 
 | Worker | Serves |
 |---|---|
-| `<name>` | router: `/paver/*` and `/departer/*` to the Fly app, `/common/*`, `/tool/*` and `/admin/*` to their Workers, the rest to the website |
+| `<name>` | router: `/paver/*` to the Fly app, `/common/*`, `/tool/*` and `/admin/*` to their Workers, the rest to the website |
 | `<name>-common` | the common web assets, at `/common/` |
 | `<name>-website` | the website, at `/` |
 | `<name>-tool` | the tool, at `/tool/` |
@@ -24,22 +25,31 @@ nixpkgs.
 `<name>` is `cloudflare.name` in the environment file. Only the router is
 public; the app Workers are reached through its service bindings.
 
-The Fly app in `workers.fly.app` serves `/paver/*` and `/departer/*`. Its
-Machine starts on demand and exits after `workers.idle` without requests or
-jobs. Its image is `workers/Dockerfile`, an Alpine image built and pushed to
+The Fly app in `workers.fly.app` serves `/paver/*`. Its Machine starts on
+demand and exits after `workers.idle` without requests or jobs. Its image is
+`workers/Dockerfile`, an Alpine image built and pushed to
 `registry.fly.io/<app>:<tag>` by Fly's own remote builders
 (`flyctl deploy --build-only --push --remote-only`) and deployed with `flyctl
-deploy --image`. The build context is the committed tree of `paver`,
-`departer`, `offroad` and `workers`, so nothing local is ever deployed, and
-the builder keeps its layers between builds. A Machine that already runs the
-tree's tag is left alone.
+deploy --image`. The build context is the committed tree of `paver` and
+`workers`, so nothing local is ever deployed, and the builder keeps its layers
+between builds. A Machine that already runs the tree's tag is left alone.
 
 The Fly app is a different origin, and neither it nor the app Workers answer
-CORS. The router therefore proxies `/paver/*` and `/departer/*` to
+CORS. The router therefore proxies `/paver/*` to
 `https://<workers.fly.app>.fly.dev`, so the browser only ever talks to the
-site's own origin and admin's endpoints default to `/paver` and `/departer`
-there. The proxy streams both ways and forwards WebSocket upgrades, so uploads,
-zip downloads and paver's progress socket are unaffected.
+site's own origin and admin's endpoint defaults to `/paver` there. The proxy
+streams both ways and forwards WebSocket upgrades, so uploads and paver's
+progress socket are unaffected.
+
+Admin builds the offline export kit (runme for Linux, Windows and macOS plus
+the offline website and tool) once per deploy and serves it under
+`/admin/kit/<admin tag>/`. The export page streams an uncompressed zip in the
+browser: the kit and the selected geographies' data are fetched with the
+user's own token and written straight to disk. `departer` and its server-side
+build toolchain are gone; the `departer-builds` bucket stays in
+`supabase.buckets` only so links to old exports keep working, and the
+`EAE_WORKERS_DEPARTER_BUCKET` GitHub variable is no longer used and can be
+deleted.
 
 ## Inputs
 
@@ -122,7 +132,6 @@ JSON, so `EAE_CLOUDFLARE_WORKERS_DEV=true` renders a boolean.
 | `EAE_WORKERS_ORIGINS` | `workers.origins` | `["test.example.org"]` |
 | `EAE_WORKERS_PAVER_BUCKETS` | `workers.paver_buckets` | `[{"name":"world","bucket":"paver-outputs","directory":""}]` |
 | `EAE_WORKERS_EXTERNAL_BUCKETS` | `workers.external_buckets` | `[{"name":"india","provider":"s3.amazonaws.com","bucket":"example-storage","region":"ap-south-1","directory":"paver-outputs"}]` |
-| `EAE_WORKERS_DEPARTER_BUCKET` | `workers.departer_bucket` | `departer-builds` |
 | `EAE_WORKERS_STORAGE_URL` | `workers.storage_url` | `{supabase_url}/storage/v1/object/public/paver-outputs/EnergyAccess/` |
 
 ```sh
@@ -170,7 +179,7 @@ nix run .#deploy -- staging all               # Supabase, Auth, workers and Clou
 nix run .#deploy -- staging supabase          # only the Supabase project
 nix run .#deploy -- staging auth              # only Auth email templates
 nix run .#deploy -- staging tool              # one app
-nix run .#deploy -- staging workers           # paver and departer on Fly
+nix run .#deploy -- staging workers           # paver on Fly
 nix run .#deploy -- eae-520 all               # one feature-branch deployment
 nix run .#deploy-tool -- staging tool         # one app, its own tools only
 ```
@@ -353,15 +362,18 @@ A push to any other branch whose head commit contains `[Tests EAE-520]`
 deploys `eae-520`. Every distinct ticket tag in the message gets its own
 deployment, planned the same way: a ticket's first deploy has no live tags to
 match, so it deploys everything, and later pushes skip what already carries
-their tree's tag. CI checks out exactly the pushed commit, including the
-website submodule; it does not merge `main` first. A ticket has its own origin,
-and admin reaches paver and departer on it:
+their tree's tag. A ticket's apps deploy sequentially in one job with the
+router last, not as the parallel app matrix staging uses: matrix jobs sharing
+the ticket's concurrency lock would cancel one another, and one job holds that
+lock against cleanup and GC. CI checks out exactly the pushed commit, including
+the website submodule; it does not merge `main` first. A ticket has its own
+origin, and admin reaches paver on it:
 
 ```text
 https://eae-520.energyaccessexplorer.workers.dev
 ```
 
-The router proxies `/paver/` and `/departer/` to the ticket's own Fly app,
+The router proxies `/paver/` to the ticket's own Fly app,
 `https://eae-520-workers.fly.dev`.
 
 The Cloudflare router and its five app Workers, plus one Fly app with one

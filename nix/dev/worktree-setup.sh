@@ -47,9 +47,9 @@ cat > WORKTREE.md <<'EOF'
 
 Your test URL: **http://__NAME__.eae.localhost**
 
-Branch "__NAME__", here and in the website submodule. Postgres and
-Departer run shared from the main checkout; Paver runs its own dedicated instance for this worktree (its own
-socket, named after the worktree).
+Branch "__NAME__", here and in the website submodule. Postgres runs
+shared from the main checkout; Paver runs its own dedicated instance for
+this worktree (its own socket, named after the worktree).
 
 Use the `run-eae` skill (`.claude/skills/run-eae/SKILL.md`) for how to
 start the dev-server(s) and open this URL in a real browser (Claude:

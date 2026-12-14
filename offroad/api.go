@@ -14,12 +14,13 @@ type req = *http.Request
 
 var _ID string
 
-func wrp(h func(req) (string)) func(reswr, req) {
+func wrp(h func(req) string) func(reswr, req) {
 	_ID = ""
 
 	return func(w reswr, r req) {
 		w.Header().Set("Access-Control-Allow-Origin", "http://localhost:9876")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type,Authorization")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type,Authorization,apikey")
+		w.Header().Set("Access-Control-Allow-Methods", "GET,OPTIONS")
 		w.Header().Set("Content-Type", "application/json")
 
 		switch r.Method {
@@ -48,8 +49,10 @@ func send(f string, w reswr) string {
 
 	file, err := os.Open(path + "/data/" + f)
 	if err != nil {
-		http.Error(w, "Could not open file "+f, 404)
+		http.Error(w, "Could not open file "+f, http.StatusNotFound)
+		return ""
 	}
+	defer file.Close()
 
 	bytes, _ := ioutil.ReadAll(file)
 	w.Write(bytes)
@@ -59,7 +62,7 @@ func send(f string, w reswr) string {
 
 func geographies(r req) (s string) {
 	if eq("id", r) {
-		s = "geographies/"+_ID
+		s = "geographies/" + _ID
 	} else {
 		s = "geographies/all.json"
 	}
@@ -69,7 +72,7 @@ func geographies(r req) (s string) {
 
 func boundaries(r req) (s string) {
 	if eq("geography_id", r) {
-		s = "boundaries/"+_ID
+		s = "boundaries/" + _ID
 	}
 
 	return
@@ -77,11 +80,11 @@ func boundaries(r req) (s string) {
 
 func datasets(r req) (s string) {
 	if eq("id", r) {
-		s = "datasets/"+_ID
+		s = "datasets/" + _ID
 	}
 
 	if eq("geography_id", r) {
-		s = "datasets/"+_ID
+		s = "datasets/" + _ID
 	}
 
 	return
@@ -90,14 +93,14 @@ func datasets(r req) (s string) {
 func files(r req) (s string) {
 	url := r.URL.String()
 	ss := strings.Split(url, "/")
-	s = "files/"+ss[len(ss)-1]
+	s = "files/" + ss[len(ss)-1]
 
 	return
 }
 
 func flags(r req) (s string) {
 	if eq("name", r) {
-		s = "files/"+_ID+"-flag.svg"
+		s = "files/" + _ID + "-flag.svg"
 	}
 
 	return
@@ -111,6 +114,6 @@ func api() {
 	mux.HandleFunc("/files/", wrp(files))
 	mux.HandleFunc("/flags", wrp(flags))
 
-	fmt.Println("Running API on localhost"+apiport)
+	fmt.Println("Running API on localhost" + apiport)
 	http.ListenAndServe(apiport, mux)
 }

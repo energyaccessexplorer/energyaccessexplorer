@@ -65,8 +65,6 @@ const MOVED = {
 };
 
 const PAVER_SOCKET = process.env.PAVER_SOCKET || '/tmp/paver-server.sock';
-const DEPARTER_SOCKET = '/tmp/departer-server.sock';
-const DEPARTER_BUILDS = path.join(__dirname, 'data/departer-builds');
 
 // S3 buckets the apps address directly; served from the Storage bucket of the
 // same name, which is filled from S3 on first request.
@@ -88,7 +86,6 @@ const reloadClients = new Set();
 
 const supabaseProxy = createProxyServer({});
 const paverProxy = createProxyServer({ target: { socketPath: PAVER_SOCKET } });
-const departerProxy = createProxyServer({ target: { socketPath: DEPARTER_SOCKET } });
 
 // Sockets are checked per request so worktrees can come and go.
 const worktreeProxy = createProxyServer({});
@@ -111,7 +108,7 @@ function unqualifiedWorktreeHost(hostHeader) {
   return m ? m[1] : null;
 }
 
-for (const p of [supabaseProxy, paverProxy, departerProxy, worktreeProxy]) {
+for (const p of [supabaseProxy, paverProxy, worktreeProxy]) {
   p.on('error', (err, req, res) => {
     console.error(`[PROXY] ${err.code || err.message}`);
     if (res && res.writeHead && !res.headersSent) {
@@ -661,19 +658,6 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // Before the /departer proxy.
-  if (url.startsWith('/departer/builds')) {
-    const buildPath = url.replace(/^\/departer\/builds\/?/, '');
-    serveStatic(path.join(DEPARTER_BUILDS, buildPath), res, url, fullUrl, req.headers.host);
-    return;
-  }
-
-  if (url.startsWith('/departer/') || url === '/departer') {
-    req.url = fullUrl.replace('/departer', '') || '/';
-    departerProxy.web(req, res);
-    return;
-  }
-
   if (url.startsWith('/paver/') || url === '/paver') {
     req.url = fullUrl.replace('/paver', '') || '/';
     paverProxy.web(req, res);
@@ -769,8 +753,6 @@ server.listen(DEV_SOCKET || PORT, () => {
   console.log('  /auth/v1/ -> Auth :54331');
   console.log('  /storage/v1/ -> Storage :54332');
   console.log('  /paver/ -> Paver (unix socket, +ws /paver/socket)');
-  console.log('  /departer/ -> Departer (unix socket)');
-  console.log('  /departer/builds/ -> data/departer-builds/ (offline zips + logs)');
   console.log('  /__live_reload__ -> SSE endpoint');
   console.log('');
   for (const m of MIRRORS)

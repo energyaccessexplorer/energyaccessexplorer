@@ -21,11 +21,6 @@ let
     text = builtins.readFile ./paver-buckets-migrate.sh;
   };
 
-  run-departer = pkgs.writeShellApplication {
-    name = "run-departer";
-    runtimeInputs = [ pkgs.coreutils ];
-    text = builtins.readFile ./run-departer.sh;
-  };
 
   run = pkgs.writeShellApplication {
     name = "run";
@@ -34,7 +29,6 @@ let
       export RUN_POSTGRES=${local.run-postgres}/bin/run-postgres
       export RUN_PAVER=${run-paver}/bin/run-paver
       export RUN_DEV_SERVER=${run-dev-server}/bin/run-dev-server
-      export RUN_DEPARTER=${run-departer}/bin/run-departer
     '' + builtins.readFile ./run.sh;
   };
 
@@ -54,5 +48,5 @@ let
 in
 {
   packages = { inherit run-paver run-worktree paver-buckets-migrate; };
-  shell = [ run stop run-dev-server run-paver run-departer run-worktree paver-buckets-migrate ];
+  shell = [ run stop run-dev-server run-paver run-worktree paver-buckets-migrate ];
 }

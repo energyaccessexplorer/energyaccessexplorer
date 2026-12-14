@@ -1,4 +1,4 @@
-# Deploys Auth emails, paver/departer, and the common assets, login pages,
+# Deploys Auth emails, paver, and the common assets, login pages,
 # website, tool and admin behind the Cloudflare router. Every input comes from environments/<environment>.json;
 # tokens come from the environment. See deploy/README.md.
 #
@@ -12,6 +12,7 @@ MACHINES_API="https://api.machines.dev/v1"
 COMMON=${COMMON:-}
 MAIL_TEMPLATES=${MAIL_TEMPLATES:-}
 API_DOCS_JQ=${API_DOCS_JQ:-"$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/api-docs.jq"}
+OFFROAD_SH=${OFFROAD_SH:-"$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/offroad.sh"}
 EAE_DEPS_CACHE=${EAE_DEPS_CACHE:-}
 
 usage() {
@@ -328,6 +329,13 @@ $(declare -f do_workers push_workers_image workers_source)" ;;
     common) source="$(git ls-tree -r HEAD -- common/assets common/UPSTREAMS.tsv common/licenses common/nix/default.nix)
 $(git hash-object flake.lock)
 $(declare -f do_common assets_config prefixed_root deploy)" ;;
+    admin) source="$(git rev-parse HEAD:admin)
+$(git rev-parse HEAD:offroad)
+$(git ls-tree -r HEAD -- common/assets)
+$(git rev-parse HEAD:website)
+$(git rev-parse HEAD:tool)
+$(git hash-object flake.lock deploy/package-lock.json deploy/offroad.sh)
+$(declare -f do_admin build_offroad_kit extract assets_config prefixed_root deploy)" ;;
     *)
       source="$(git rev-parse "HEAD:$app")
 $(git hash-object flake.lock deploy/package-lock.json)
@@ -339,7 +347,7 @@ $(declare -f "do_${app}" extract assets_config prefixed_root deploy)"
     login) settings='{login}' ;;
     website) settings='{website, origin}' ;;
     tool) settings='{tool}' ;;
-    admin) settings='{admin, origin}' ;;
+    admin) settings='{admin, origin, login: {world: .login.world}, workers: {storage_url: .workers.storage_url}}' ;;
     router) settings='{cloudflare, origin, workers: {fly: {app: .workers.fly.app}}}' ;;
     workers) settings='{workers}' ;;
   esac
@@ -762,16 +770,32 @@ do_tool() {
   deploy tool
 }
 
+# The kit admin serves to its export page: built from this tree's offroad,
+# website and tool, under the admin tag so a browser caches by deployment.
+build_offroad_kit() {
+  local out=$1
+  "$OFFROAD_SH" "$WORK/src/offroad" "$WORK/src/common" "$WORK/src/website" "$WORK/src/tool" \
+    "$out" "$WORK/offline"
+}
+
 do_admin() {
-  local src="$WORK/src/admin"
+  local src="$WORK/src/admin" tag
   project
   extract admin
+  extract offroad
+  extract common
+  extract website
+  extract tool
+  tag=$(inputs_tag admin)
   {
     printf 'DT_BASE = "/admin"\n'
     printf 'DT_LOGO = "/admin/lib/images/eae-logo.svg"\n'
     printf 'DT_API = "%s/rest/v1"\n' "$SUPABASE_URL"
     printf 'SUPABASE_URL = "%s"\n' "$SUPABASE_URL"
     printf 'SUPABASE_ANON_KEY = "%s"\n' "$SUPABASE_ANON_KEY"
+    printf 'OFFLINE_KIT = "/admin/kit/%s"\n' "$tag"
+    printf 'OFFROAD_STORAGE = "%s"\n' "$(require .workers.storage_url)"
+    printf 'DT_WORLD = "%s"\n' "$(require .login.world)"
     printf 'UPLOAD_BUCKET = "%s"\n' "$(require .admin.upload_bucket)"
     printf 'UPLOAD_BUCKETS = %s\n' "$(jq -c '[.workers.paver_buckets[] | {(.name): .bucket}] | add // {}' "$ENV_FILE")"
     printf 'UPLOAD_BUCKET_DEFAULT = "%s"\n' "$(jq -r '[.workers.paver_buckets[] | select(has("geography") | not) | .name] | first // "world"' "$ENV_FILE")"
@@ -793,6 +817,7 @@ do_admin() {
   deps_keep admin "$src/dist/lib"
   mkdir -p "$STAGE/admin"
   cp -R "$src/dist/." "$STAGE/admin/"
+  build_offroad_kit "$STAGE/admin/kit/$tag"
   staged admin
   assets_config admin "$(prefixed_root admin)"
   deploy admin
@@ -1069,9 +1094,11 @@ supabase_settings() {
 # session mode (5432), which migrations need. The CLI records each seed's hash
 # and runs a seed again only when its content changes.
 db_push() {
+  # Supavisor's transaction pooler shares backends between clients, colliding
+  # pgx's prepared statements; its session pooler keeps one backend per client.
   PGPASSWORD="$SUPABASE_DB_PASSWORD" supabase db push --yes --include-seed \
     --workdir "$WORK/src/database" \
-    --db-url "postgresql://postgres.${SUPABASE_REF}@${SUPABASE_POOLER}/postgres" "$@" 2>&1
+    --db-url "postgresql://postgres.${SUPABASE_REF}@${SUPABASE_POOLER%:*}:5432/postgres" "$@" 2>&1
 }
 
 pending_seeds() {
@@ -1259,16 +1286,14 @@ do_auth() {
 workers_context() {
   [ -z "$WORKERS_CTX" ] || return 0
   local ctx="$WORK/workers-context" name sha
-  if [ -n "$(git status --porcelain --untracked-files=no -- paver departer offroad workers)" ]; then
-    printf 'eae-deploy: warning: uncommitted changes under paver, departer, offroad or workers are not deployed\n' >&2
+  if [ -n "$(git status --porcelain --untracked-files=no -- paver workers)" ]; then
+    printf 'eae-deploy: warning: uncommitted changes under paver or workers are not deployed\n' >&2
   fi
   mkdir -p "$ctx/.revisions"
   git archive HEAD | tar -x -C "$ctx"
-  for name in paver departer offroad; do
-    sha=$(git log -1 --format=%h HEAD -- "$name")
-    printf '%s' "$sha" >"$ctx/.revisions/$name"
-    printf 'eae-deploy: workers: %s is %s\n' "$name" "$sha" >&2
-  done
+  sha=$(git log -1 --format=%h HEAD -- paver)
+  printf '%s' "$sha" >"$ctx/.revisions/paver"
+  printf 'eae-deploy: workers: paver is %s\n' "$sha" >&2
   WORKERS_CTX=$ctx
 }
 
@@ -1277,7 +1302,7 @@ workers_context() {
 workers_source() {
   local name tree revision
   workers_context
-  for name in paver departer offroad workers; do
+  for name in paver workers; do
     tree=$(git rev-parse "HEAD:${name}")
     revision=$(cat "${WORKERS_CTX}/.revisions/${name}" 2>/dev/null || true)
     printf '%s %s %s\n' "$name" "$tree" "$revision"
@@ -1295,8 +1320,7 @@ push_workers_image() {
       --app "$app" --config fly.json \
       --dockerfile workers/Dockerfile --ignorefile workers/.dockerignore \
       --image-label "$tag" \
-      --build-arg "PAVER_COMMIT_SHA=$(cat .revisions/paver)" \
-      --build-arg "DEPARTER_COMMIT_SHA=$(cat .revisions/departer)") ||
+      --build-arg "PAVER_COMMIT_SHA=$(cat .revisions/paver)") ||
     die "workers: could not build and push registry.fly.io/${app}:${tag}"
 }
 
@@ -1497,9 +1521,7 @@ do_workers() {
         EAE_INPUTS: $inputs,
         SUPABASE_URL: $url, SUPABASE_ANON_KEY: $anon, WORKERS_IDLE: $idle,
         PAVER_BUCKETS: ($env.paver_buckets | tojson),
-        PAVER_ORIGINS: ($env.origins | join(",")),
-        DEPARTER_BUCKET: $env.departer_bucket,
-        OFFROAD_STORAGE_URL: $env.storage_url
+        PAVER_ORIGINS: ($env.origins | join(","))
       } + (if $feature_branch == 1 then {EAE_FEATURE_BRANCH: $ticket, EAE_FEATURE_BRANCH_UPDATED: $updated} else {} end),
       http_service: {
         internal_port: 8080, force_https: true,
@@ -1698,24 +1720,23 @@ smoke() {
   local path code failed=0 tries=0 name want got manifest
 
   if deployed workers; then
-    for name in paver departer; do
-      want=$(cat "$WORK/workers-context/.revisions/$name")
-      tries=0
-      note "smoke: waiting for ${WORKERS_ORIGIN}/${name} to run ${want} (up to 10 minutes)"
-      until got=$(curl -fsS -m 30 "${WORKERS_ORIGIN}/${name}/commit" 2>/dev/null) &&
-        [ "$got" = "$want" ]; do
-        tries=$((tries + 1))
-        [ "$tries" -lt 18 ] || break
-        sleep 5
-      done
-      if [ "$got" = "$want" ]; then
-        note "smoke: ${WORKERS_ORIGIN}/${name} runs ${want}"
-      else
-        printf 'eae-deploy: smoke: %s/%s/commit is "%s", not %s\n' \
-          "$WORKERS_ORIGIN" "$name" "$got" "$want" >&2
-        failed=1
-      fi
+    name=paver
+    want=$(cat "$WORK/workers-context/.revisions/$name")
+    tries=0
+    note "smoke: waiting for ${WORKERS_ORIGIN}/${name} to run ${want} (up to 10 minutes)"
+    until got=$(curl -fsS -m 30 "${WORKERS_ORIGIN}/${name}/commit" 2>/dev/null) &&
+      [ "$got" = "$want" ]; do
+      tries=$((tries + 1))
+      [ "$tries" -lt 18 ] || break
+      sleep 5
     done
+    if [ "$got" = "$want" ]; then
+      note "smoke: ${WORKERS_ORIGIN}/${name} runs ${want}"
+    else
+      printf 'eae-deploy: smoke: %s/%s/commit is "%s", not %s\n' \
+        "$WORKERS_ORIGIN" "$name" "$got" "$want" >&2
+      failed=1
+    fi
   fi
 
   if deployed router; then

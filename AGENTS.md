@@ -4,10 +4,11 @@ This directory is either the main EAE checkout or a `workmux` worktree (created
 with `workmux add <name>`). Paths below are relative to the repo root — same
 layout in both.
 
-The apps (`admin`, `database`, `departer`, `offroad`, `paver`, `tool`) are
-directories of this repository; `website` is a submodule. `common/` and
-`login/` are static sites with no build of their own. Each deploys as its own
-Cloudflare Worker behind a router, except paver and departer, which run on Fly.
+The apps (`admin`, `database`, `offroad`, `paver`, `tool`) are directories of
+this repository; `website` is a submodule. `common/` and `login/` are static
+sites with no build of their own. Each deploys as its own Cloudflare Worker
+behind a router, except paver, which runs on Fly. Offline exports are built in
+the browser by admin from a kit built per deploy.
 Deploying and provisioning: `deploy/README.md`.
 
 ## Detect where you are and your URL — one command, no exploration needed
@@ -35,7 +36,7 @@ injected outside `nix develop`, and `nix develop` itself can fail there
 **The dev-server** serves your URL and proxies every worktree subdomain, so it
 must be running for _any_ `*.eae.localhost` URL to resolve, including another
 worktree's. In the main checkout `run` starts it in the background, with the
-local Postgres cluster, Paver and Departer. In a worktree it is `run-worktree`,
+local Postgres cluster and Paver. In a worktree it is `run-worktree`,
 which you own (below).
 
 **The Supabase stack** (`run-supabase`) is what the apps actually talk to: Auth

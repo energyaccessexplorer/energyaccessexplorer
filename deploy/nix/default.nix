@@ -31,6 +31,7 @@ let
   # same tags from the same functions.
   script = ''
     API_DOCS_JQ=${../api-docs.jq}
+    OFFROAD_SH=${../offroad.sh}
   '' + builtins.readFile ../deploy.sh;
 
   # Everything a deploy of any app reads. One entry point for a laptop, where
@@ -87,7 +88,7 @@ let
     login = [ wrangler ] ++ gitBin ++ [ gnutar findutils ];
     website = [ wrangler bmake go ] ++ gitBin ++ [ gnutar findutils rsync ];
     tool = [ wrangler bmake go nodejs typescript ] ++ gitBin ++ [ gnutar findutils gnused ];
-    admin = [ wrangler bmake nodejs ] ++ gitBin ++ [ gnutar findutils rsync ];
+    admin = [ wrangler bmake nodejs typescript go patch gnused gnugrep curl jq ] ++ gitBin ++ [ gnutar findutils rsync ];
     router = [ wrangler ] ++ gitBin;
   };
 
@@ -135,7 +136,6 @@ let
     "workers.fly.vm_size"
     "workers.fly.memory"
     "workers.idle"
-    "workers.departer_bucket"
     "workers.storage_url"
   ];
 
@@ -180,7 +180,6 @@ let
       ''[{"name": "dummy", "bucket": "dummy", "directory": ""}]'';
     EAE_WORKERS_EXTERNAL_BUCKETS =
       ''[{"name": "dummy-external", "provider": "s3.amazonaws.com", "bucket": "dummy", "region": "dummy", "directory": "dummy"}]'';
-    EAE_WORKERS_DEPARTER_BUCKET = "dummy";
     EAE_WORKERS_STORAGE_URL = "{supabase_url}/storage/v1/object/public/dummy/";
   };
 
@@ -269,7 +268,7 @@ in
 
       # Every Supabase bucket the apps write to is one the supabase step owns.
       undeclared=$(jq -r '[.supabase.buckets[].name] as $declared
-        | [.workers.departer_bucket, .admin.upload_bucket, (.workers.paver_buckets[].bucket)]
+        | [.admin.upload_bucket, (.workers.paver_buckets[].bucket)]
         | unique | map(select(. as $b | $declared | index($b) | not)) | join(", ")' "$environment")
       [ -z "$undeclared" ] || {
         echo "$(basename "$environment"): buckets not in supabase.buckets: $undeclared" >&2

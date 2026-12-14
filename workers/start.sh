@@ -1,6 +1,6 @@
 #!/bin/bash
-# eae-workers-start — the image's entrypoint: paver and departer behind
-# eae-workers on :8080, until it has been idle for $WORKERS_IDLE.
+# eae-workers-start — the image's entrypoint: paver behind eae-workers on
+# :8080, until it has been idle for $WORKERS_IDLE.
 set -euo pipefail
 
 export HOME=/tmp/home
@@ -10,7 +10,4 @@ exec eae-workers \
   -listen :8080 \
   -idle "${WORKERS_IDLE:-10m}" \
   -paver run-paver \
-  -paver-socket /tmp/paver.sock \
-  -departer run-departer \
-  -departer-socket /tmp/departer.sock \
-  -departer-builds /tmp/departer/builds
+  -paver-socket /tmp/paver.sock

@@ -1,10 +1,9 @@
-// eae-workers runs paver and departer side by side on one Machine and fronts
-// them on a single TCP port: /paver/... and /departer/... reach their unix
-// sockets with the prefix stripped.
+// eae-workers runs paver on one Machine and fronts it on a TCP port:
+// /paver/... reaches its unix socket with the prefix stripped.
 //
-// It exits, taking both with it, once nothing has happened for -idle: no
-// request or WebSocket open, no paver job and no departer build running. The
-// platform starts the Machine again on the next request.
+// It exits, taking paver with it, once nothing has happened for -idle: no
+// request or WebSocket open, no paver job running. The platform starts the
+// Machine again on the next request.
 package main
 
 import (
@@ -21,7 +20,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -37,13 +35,10 @@ type service struct {
 }
 
 var (
-	listen         string
-	idle           time.Duration
-	paverCmd       string
-	paverSocket    string
-	departerCmd    string
-	departerSocket string
-	departerBuilds string
+	listen      string
+	idle        time.Duration
+	paverCmd    string
+	paverSocket string
 
 	active     atomic.Int64
 	lastActive atomic.Int64
@@ -64,6 +59,19 @@ func unixTransport(socket string) *http.Transport {
 	}
 }
 
+func newService(name, socket string) *service {
+	s := &service{name: name, socket: socket}
+	s.proxy = &httputil.ReverseProxy{
+		Transport: unixTransport(socket),
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.Out.URL.Scheme = "http"
+			r.Out.URL.Host = name
+			r.SetXForwarded()
+		},
+	}
+	return s
+}
+
 func start(name, command, socket string) (*service, error) {
 	os.Remove(socket)
 
@@ -74,15 +82,8 @@ func start(name, command, socket string) (*service, error) {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 
-	s := &service{name: name, socket: socket, cmd: cmd}
-	s.proxy = &httputil.ReverseProxy{
-		Transport: unixTransport(socket),
-		Rewrite: func(r *httputil.ProxyRequest) {
-			r.Out.URL.Scheme = "http"
-			r.Out.URL.Host = name
-			r.SetXForwarded()
-		},
-	}
+	s := newService(name, socket)
+	s.cmd = cmd
 	return s, nil
 }
 
@@ -155,18 +156,6 @@ func handler(s *service) http.HandlerFunc {
 	}
 }
 
-// Finished exports outlive the request that started them: departer writes the
-// log and the zip into its build directory and names them by build id.
-func builds(w http.ResponseWriter, r *http.Request) {
-	touch()
-	name := strings.TrimPrefix(r.URL.Path, "/departer/builds/")
-	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\") {
-		http.Error(w, "bad build file name", http.StatusBadRequest)
-		return
-	}
-	http.ServeFile(w, r, filepath.Join(departerBuilds, name))
-}
-
 func paverBusy(c *http.Client) bool {
 	resp, err := c.Get("http://paver/status")
 	if err != nil {
@@ -181,21 +170,6 @@ func paverBusy(c *http.Client) bool {
 		return true
 	}
 	return s.InFlight > 0
-}
-
-// A departer build is the script it spawns: the build runs as long as departer
-// has a child process.
-func departerBusy(pid int) bool {
-	tasks, err := filepath.Glob(fmt.Sprintf("/proc/%d/task/*/children", pid))
-	if err != nil || len(tasks) == 0 {
-		return false
-	}
-	for _, t := range tasks {
-		if b, err := os.ReadFile(t); err == nil && len(strings.TrimSpace(string(b))) > 0 {
-			return true
-		}
-	}
-	return false
 }
 
 func stop(services []*service) {
@@ -220,18 +194,26 @@ func stop(services []*service) {
 	}
 }
 
+// routes serves paver under /paver/ and liveness on /healthz. Liveness is
+// deliberately not activity.
+func routes(paver *service) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/paver/", handler(paver))
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "ok\n")
+	})
+	return mux
+}
+
 func main() {
 	flag.StringVar(&listen, "listen", ":8080", "address to serve on")
 	flag.DurationVar(&idle, "idle", 10*time.Minute, "exit after this long with nothing to do")
 	flag.StringVar(&paverCmd, "paver", "", "command that runs paver on -paver-socket")
 	flag.StringVar(&paverSocket, "paver-socket", "/tmp/paver.sock", "")
-	flag.StringVar(&departerCmd, "departer", "", "command that runs departer on -departer-socket")
-	flag.StringVar(&departerSocket, "departer-socket", "/tmp/departer.sock", "")
-	flag.StringVar(&departerBuilds, "departer-builds", "/tmp/departer", "directory departer writes its builds to")
 	flag.Parse()
 
-	if paverCmd == "" || departerCmd == "" {
-		log.Fatal("eae-workers: -paver and -departer are required")
+	if paverCmd == "" {
+		log.Fatal("eae-workers: -paver is required")
 	}
 
 	touch()
@@ -240,12 +222,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	departer, err := start("departer", departerCmd, departerSocket)
-	if err != nil {
-		stop([]*service{paver})
-		log.Fatal(err)
-	}
-	services := []*service{paver, departer}
+	services := []*service{paver}
 
 	for _, s := range services {
 		if err := s.waitReady(2 * time.Minute); err != nil {
@@ -262,16 +239,7 @@ func main() {
 		}(s)
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/paver/", handler(paver))
-	mux.HandleFunc("/departer/builds/", builds)
-	mux.HandleFunc("/departer/", handler(departer))
-	// Liveness for the platform's checks; deliberately not activity.
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, "ok\n")
-	})
-
-	srv := &http.Server{Addr: listen, Handler: mux}
+	srv := &http.Server{Addr: listen, Handler: routes(paver)}
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			exited <- err
@@ -298,7 +266,7 @@ loop:
 			log.Printf("eae-workers: %s", sig)
 			break loop
 		case <-tick.C:
-			if active.Load() > 0 || paverBusy(status) || departerBusy(departer.cmd.Process.Pid) {
+			if active.Load() > 0 || paverBusy(status) {
 				touch()
 				continue
 			}

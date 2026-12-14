@@ -1,5 +1,5 @@
-# The workers image: paver and departer behind eae-workers (workers/front) on
-# one Fly Machine, built by Fly's remote builders from the committed tree.
+# The workers image: paver behind eae-workers (workers/front) on one Fly
+# Machine, built by Fly's remote builders from the committed tree.
 # deploy/deploy.sh builds and pushes it; deploy/README.md has the details.
 #
 # The apk packages are unpinned (hadolint DL3018): the Alpine release below and
@@ -25,17 +25,6 @@ RUN CGO_ENABLED=1 go build -trimpath -ldflags "-s \
       -X main.COMMIT_SHA=${PAVER_COMMIT_SHA} \
       -X main.SOCKET_ACCEPT_PATTERN=*" \
     -o /out/paver .
-
-FROM ${GOLANG} AS departer-build
-
-WORKDIR /src
-COPY departer/go.mod departer/go.sum ./
-RUN go mod download
-COPY departer/ ./
-
-ARG DEPARTER_COMMIT_SHA=unknown
-RUN CGO_ENABLED=0 go build -trimpath \
-    -ldflags "-s -X main.COMMIT_SHA=${DEPARTER_COMMIT_SHA}" -o /out/departer .
 
 FROM ${GOLANG} AS front-build
 
@@ -76,7 +65,6 @@ RUN apk add --no-cache \
     jq
 
 COPY --from=paver-build /out/paver /usr/local/bin/paver
-COPY --from=departer-build /out/departer /usr/local/bin/departer
 COPY --from=front-build /out/eae-workers /usr/local/bin/eae-workers
 COPY --from=gdal-tools \
     /usr/bin/gdal_translate \
@@ -87,41 +75,13 @@ COPY --from=gdal-tools \
 
 COPY workers/start.sh /usr/local/bin/eae-workers-start
 COPY workers/run-paver.sh /usr/local/bin/run-paver
-COPY workers/run-departer.sh /usr/local/bin/run-departer
-COPY workers/departer-build.sh /usr/local/bin/departer-build
 
 RUN set -eu; chmod 0755 /usr/local/bin/*; mkdir -p /tmp; chmod 1777 /tmp
-
-# Everything below belongs to departer: the toolchain its build script drives
-# offroad's makefile with, and offroad's own source. Both go when departer does.
-ENV OFFROAD_SRC=/usr/local/share/eae/offroad
-ENV DEPARTER_BUILD=/usr/local/bin/departer-build
-
-# hadolint ignore=DL3018
-RUN set -eu; apk add --no-cache \
-      bmake \
-      coreutils \
-      curl \
-      git \
-      go \
-      grep \
-      nodejs \
-      npm \
-      patch \
-      rsync \
-      sed \
-      which \
-      xxd \
-      zip \
-    && npm install --global --quiet typescript@5.9.3 \
-    && npm cache clean --force
-
-COPY offroad/ /usr/local/share/eae/offroad/
 
 # What the Machine needs from this image: the commands the scripts start, the
 # CLIs paver shells out to, and the formats it reads and writes.
 RUN set -eu; \
-    for command in env eae-workers paver departer run-paver run-departer departer-build; do \
+    for command in env eae-workers paver run-paver; do \
       command -v "$command" >/dev/null; \
     done; \
     gdal_translate --version; \

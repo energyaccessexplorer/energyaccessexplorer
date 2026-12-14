@@ -37,14 +37,14 @@ const proxyTo = async (path, init) => {
 };
 
 // Both prefixes, with the path and query intact and the Fly host in front.
-for (const path of ["/paver", "/paver/check?x=1", "/paver/socket?id=1", "/departer", "/departer/status/x", "/departer/builds/1.zip"]) {
+for (const path of ["/paver", "/paver/check?x=1", "/paver/socket?id=1"]) {
   const { request } = await proxyTo(path);
   assert.equal(request.url, FLY + path, path + " went to " + request.url);
   assert.equal(new URL(request.url).host, new URL(FLY).host);
 }
 
 // A prefix is a whole path segment: the neighbours are the website's.
-for (const path of ["/paverx", "/paverx/check", "/departer-foo", "/departer-foo/status"]) {
+for (const path of ["/paverx", "/paverx/check", "/departer", "/departer/status/x", "/departer-foo", "/departer-foo/status"]) {
   forwarded.length = 0;
   assert.equal(await source(path), "website", path + " is not the website's");
   assert.equal(forwarded.length, 0, path + " was forwarded to Fly");

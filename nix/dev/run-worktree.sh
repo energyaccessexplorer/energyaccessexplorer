@@ -1,7 +1,7 @@
 set -eu
 
-# The dev-server and Paver use worktree-specific sockets; Postgres and Departer
-# stay shared with the main checkout, whose dev-server routes the subdomain.
+# The dev-server and Paver use worktree-specific sockets; Postgres stays
+# shared with the main checkout, whose dev-server routes the subdomain.
 if [ ! -f .worktree ]; then
   echo "Error: no .worktree marker found."
   echo "This is the main checkout — use 'run' instead."

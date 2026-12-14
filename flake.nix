@@ -29,7 +29,7 @@
         };
         workers = import ./workers/nix/default.nix {
           inherit pkgs;
-          src = { paver = ./paver; departer = ./departer; offroad = ./offroad; };
+          src = { paver = ./paver; };
         };
         deploy = import ./deploy/nix/default.nix {
           inherit pkgs;
