@@ -362,9 +362,12 @@ A push to any other branch whose head commit contains `[Tests EAE-520]`
 deploys `eae-520`. Every distinct ticket tag in the message gets its own
 deployment, planned the same way: a ticket's first deploy has no live tags to
 match, so it deploys everything, and later pushes skip what already carries
-their tree's tag. CI checks out exactly the pushed commit, including the
-website submodule; it does not merge `main` first. A ticket has its own origin,
-and admin reaches paver on it:
+their tree's tag. A ticket's apps deploy sequentially in one job with the
+router last, not as the parallel app matrix staging uses: matrix jobs sharing
+the ticket's concurrency lock would cancel one another, and one job holds that
+lock against cleanup and GC. CI checks out exactly the pushed commit, including
+the website submodule; it does not merge `main` first. A ticket has its own
+origin, and admin reaches paver on it:
 
 ```text
 https://eae-520.energyaccessexplorer.workers.dev

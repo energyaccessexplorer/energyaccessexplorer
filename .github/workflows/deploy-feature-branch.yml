@@ -79,8 +79,9 @@ jobs:
     runs-on: ubuntu-latest
     environment: feature-branch
     outputs:
-      apps: ${{ steps.plan.outputs.apps }}
-      routers: ${{ steps.plan.outputs.routers }}
+      tickets: ${{ steps.plan.outputs.tickets }}
+      plans: ${{ steps.plan.outputs.plans }}
+      deps: ${{ steps.plan.outputs.deps }}
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -96,32 +97,47 @@ jobs:
         run: bash deploy/env-file.sh staging
       - id: plan
         run: |
-          apps='[]'
-          routers='[]'
+          tickets='[]'
+          plans='{}'
+          deps='[]'
           for ticket in $(jq -r '.[]' <<<"$TICKETS"); do
             decided=$(bash deploy/deploy.sh --plan "$ticket" all)
             printf '%s: %s\n' "$ticket" "$decided"
-            apps=$(jq -c --arg ticket "$ticket" --argjson decided "$decided" '
-              . + [$decided.deploy[]
-                | select(. as $app
-                  | ["workers", "common", "login", "website", "tool", "admin"]
-                  | index($app))
-                | {ticket: $ticket, app: .}]' <<<"$apps")
-            routers=$(jq -c --arg ticket "$ticket" --argjson decided "$decided" '
-              if ($decided.deploy | index("router")) != null then . + [$ticket] else . end' <<<"$routers")
+            plan=$(jq -c -n --argjson decided "$decided" '
+              {
+                apps: [$decided.deploy[]
+                  | select(. as $app
+                    | ["workers", "common", "login", "website", "tool", "admin"]
+                    | index($app))],
+                router: (($decided.deploy | index("router")) != null)
+              }')
+            plans=$(jq -c --arg ticket "$ticket" --argjson plan "$plan" \
+              '. + {($ticket): $plan}' <<<"$plans")
+            if jq -e '(.apps | length) > 0 or .router' <<<"$plan" >/dev/null; then
+              tickets=$(jq -c --arg ticket "$ticket" '. + [$ticket]' <<<"$tickets")
+            fi
+            if jq -e '.apps | any(. == "website" or . == "tool" or . == "admin")' <<<"$plan" >/dev/null; then
+              deps=$(jq -c --arg ticket "$ticket" '. + [$ticket]' <<<"$deps")
+            fi
           done
-          echo "apps=$apps" >> "$GITHUB_OUTPUT"
-          echo "routers=$routers" >> "$GITHUB_OUTPUT"
+          {
+            echo "tickets=$tickets"
+            echo "plans=$plans"
+            echo "deps=$deps"
+          } >> "$GITHUB_OUTPUT"
 
-  apps:
+  # One job per ticket, not an app matrix: matrix siblings sharing this
+  # ticket's lock would cancel each other, and one sequential job holds the
+  # same lock against cleanup and GC while deploying.
+  deploy:
     needs: [tickets, plan]
-    if: ${{ needs.tickets.outputs.tickets != '[]' && needs.plan.outputs.apps != '[]' }}
+    if: ${{ needs.tickets.outputs.tickets != '[]' && needs.plan.outputs.tickets != '[]' }}
     runs-on: ubuntu-latest
     environment: feature-branch
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.apps) }}
+        ticket: ${{ fromJSON(needs.plan.outputs.tickets) }}
     concurrency:
       group: eae-feature-branch-${{ matrix.ticket }}
       cancel-in-progress: false
@@ -140,53 +156,32 @@ jobs:
       - uses: cachix/install-nix-action@v31
       - uses: nix-community/cache-nix-action@v7
         with:
-          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'deploy/package-lock.json', 'deploy/nix/default.nix', 'nix/**/*.nix', 'common/nix/default.nix') }}-${{ matrix.app }}
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'deploy/package-lock.json', 'deploy/nix/default.nix', 'nix/**/*.nix', 'common/nix/default.nix') }}-${{ matrix.ticket }}
           restore-prefixes-first-match: |
             nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'deploy/package-lock.json', 'deploy/nix/default.nix', 'nix/**/*.nix', 'common/nix/default.nix') }}-
             nix-${{ runner.os }}-
           gc-max-store-size-linux: 4G
       # tool/bin/deps fetches dependencies.tsv into the build tree, which a
       # deploy throws away; EAE_DEPS_CACHE keeps what was fetched.
-      - if: contains(fromJSON('["website", "tool", "admin"]'), matrix.app)
+      - if: contains(fromJSON(needs.plan.outputs.deps), matrix.ticket)
         uses: actions/cache@v4
         with:
           path: cache/deps
-          key: deps-${{ runner.os }}-${{ matrix.app }}-${{ hashFiles('tool/dependencies.tsv', 'admin/dependencies.tsv', 'website/dependencies.tsv') }}
+          key: deps-${{ runner.os }}-${{ matrix.ticket }}-${{ hashFiles('tool/dependencies.tsv', 'admin/dependencies.tsv', 'website/dependencies.tsv') }}
       - name: Render environments/staging.json from repository variables
         run: bash deploy/env-file.sh staging
-      - run: nix run ".#deploy-${{ matrix.app }}" -- "${{ matrix.ticket }}" "${{ matrix.app }}"
-
-  # Last, because it binds the ticket's app Workers by name.
-  router:
-    needs: [tickets, plan, apps]
-    if: ${{ always() && !cancelled() && !failure() && needs.tickets.outputs.tickets != '[]' && needs.plan.outputs.routers != '[]' }}
-    runs-on: ubuntu-latest
-    environment: feature-branch
-    strategy:
-      fail-fast: false
-      matrix:
-        ticket: ${{ fromJSON(needs.plan.outputs.routers) }}
-    concurrency:
-      group: eae-feature-branch-${{ matrix.ticket }}
-      cancel-in-progress: false
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          fetch-depth: 0
-          submodules: recursive
-      - uses: cachix/install-nix-action@v31
-      - uses: nix-community/cache-nix-action@v7
-        with:
-          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'deploy/package-lock.json', 'deploy/nix/default.nix', 'nix/**/*.nix', 'common/nix/default.nix') }}-router
-          restore-prefixes-first-match: |
-            nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'deploy/package-lock.json', 'deploy/nix/default.nix', 'nix/**/*.nix', 'common/nix/default.nix') }}-
-            nix-${{ runner.os }}-
-          gc-max-store-size-linux: 4G
-      - name: Render environments/staging.json from repository variables
-        run: bash deploy/env-file.sh staging
-      - run: nix run .#deploy-router -- "${{ matrix.ticket }}" router
+      - name: Deploy planned apps in order, then the router
+        env:
+          TICKET: ${{ matrix.ticket }}
+          PLANS: ${{ needs.plan.outputs.plans }}
+        run: |
+          set -euo pipefail
+          for app in workers common login website tool admin; do
+            if jq -e --arg ticket "$TICKET" --arg app "$app" \
+              '.[$ticket].apps | index($app) != null' <<<"$PLANS" >/dev/null; then
+              nix run ".#deploy-$app" -- "$TICKET" "$app"
+            fi
+          done
+          if jq -e --arg ticket "$TICKET" '.[$ticket].router' <<<"$PLANS" >/dev/null; then
+            nix run .#deploy-router -- "$TICKET" router
+          fi
