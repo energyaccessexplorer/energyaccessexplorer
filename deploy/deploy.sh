@@ -1094,11 +1094,11 @@ supabase_settings() {
 # session mode (5432), which migrations need. The CLI records each seed's hash
 # and runs a seed again only when its content changes.
 db_push() {
-  # Supavisor's transaction pooler shares backends between clients; pgx's
-  # prepared statements collide there, so migrations use the simple protocol.
+  # Supavisor's transaction pooler shares backends between clients, colliding
+  # pgx's prepared statements; its session pooler keeps one backend per client.
   PGPASSWORD="$SUPABASE_DB_PASSWORD" supabase db push --yes --include-seed \
     --workdir "$WORK/src/database" \
-    --db-url "postgresql://postgres.${SUPABASE_REF}@${SUPABASE_POOLER}/postgres?default_query_exec_mode=simple_protocol" "$@" 2>&1
+    --db-url "postgresql://postgres.${SUPABASE_REF}@${SUPABASE_POOLER%:*}:5432/postgres" "$@" 2>&1
 }
 
 pending_seeds() {
