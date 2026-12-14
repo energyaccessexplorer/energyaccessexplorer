@@ -1740,15 +1740,16 @@ smoke() {
   fi
 
   if deployed router; then
-    # A newly claimed workers.dev subdomain takes a while to resolve.
-    until curl -sS -o /dev/null -m 10 "${ORIGIN}/" 2>/dev/null; do
+    # A new preview's workers.dev route can answer 404 briefly after the
+    # router's first deploy. Give every route time to activate.
+    manifest="${ORIGIN}/common/manifest.json?verify=$(date +%s)"
+    tries=0
+    until curl -fsS -m 10 "$manifest" -o "$WORK/served-manifest.json" 2>/dev/null; do
       tries=$((tries + 1))
-      [ "$tries" -lt 18 ] || die "smoke: ${ORIGIN} does not answer"
+      [ "$tries" -lt 18 ] || break
       sleep 10
     done
-
-    manifest="${ORIGIN}/common/manifest.json?verify=$(date +%s)"
-    if ! curl -fsS "$manifest" -o "$WORK/served-manifest.json"; then
+    if [ ! -s "$WORK/served-manifest.json" ]; then
       printf 'eae-deploy: smoke: %s does not answer\n' "$manifest" >&2
       failed=1
     elif deployed common && ! cmp -s "$STAGE/common/manifest.json" "$WORK/served-manifest.json"; then
@@ -1759,7 +1760,13 @@ smoke() {
     fi
 
     for path in "/" "/login/" "/tool/s/" "/admin/"; do
-      code=$(curl -sS -o /dev/null -w '%{http_code}' "${ORIGIN}${path}?verify=$(date +%s)" || true)
+      tries=0
+      until code=$(curl -sS -o /dev/null -w '%{http_code}' -m 10 \
+        "${ORIGIN}${path}?verify=$(date +%s)" 2>/dev/null) && [ "$code" = 200 ]; do
+        tries=$((tries + 1))
+        [ "$tries" -lt 18 ] || break
+        sleep 10
+      done
       if [ "$code" = 200 ]; then
         note "smoke: ${ORIGIN}${path} 200"
       else
