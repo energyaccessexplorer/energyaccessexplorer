@@ -335,7 +335,7 @@ inputs_tag() {
   local app=$1 source settings project
   case $app in
     router) source="$(git hash-object deploy/router/index.js)
-$(declare -f do_router deploy)" ;;
+$(declare -f do_router router_config router_bindings router_differences router_route_differences router_conflicts reconcile_router_routes deploy)" ;;
     workers) source="$(workers_source)
 $(declare -f do_workers push_workers_image workers_source)" ;;
     common) source="$(git ls-tree -r HEAD -- common/assets common/UPSTREAMS.tsv common/licenses common/nix/default.nix)
