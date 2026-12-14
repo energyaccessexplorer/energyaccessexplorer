@@ -351,11 +351,11 @@ Cloudflare Workers; shared Supabase data and objects remain.
 GitHub environments named `staging`, `production` and `feature-branch` hold
 the corresponding credentials and environment variables. Feature-branch and
 cleanup jobs need no Supabase database password or SMTP secret; cleanup needs
-only Cloudflare and Fly tokens. The `production` environment should require reviewer approval.
-`WEBSITE_CHECKOUT_TOKEN` is an optional read-only token for the private website
-submodule; the workflows fall back to `GITHUB_TOKEN` when it is public. Restrict
-the staging and production environments to `main`; the feature-branch
-environment must accept ticket branches.
+only Cloudflare and Fly tokens. Production deploys only by a manual run from
+`main`. Checkout uses `GITHUB_TOKEN`, which reads this repository and the
+public website submodule; a token scoped to one repository would lose the
+other. Restrict the staging and production environments to `main`; the
+feature-branch environment must accept ticket branches.
 
 The project helper is also available directly:
 

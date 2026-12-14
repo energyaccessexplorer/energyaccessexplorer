@@ -75,7 +75,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
-          token: ${{ secrets.WEBSITE_CHECKOUT_TOKEN || github.token }}
           persist-credentials: false
           fetch-depth: 0
       - name: Render environments/production.json from repository variables
@@ -105,7 +104,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
-          token: ${{ secrets.WEBSITE_CHECKOUT_TOKEN || github.token }}
           persist-credentials: false
           fetch-depth: 0
           submodules: recursive
@@ -146,7 +144,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
-          token: ${{ secrets.WEBSITE_CHECKOUT_TOKEN || github.token }}
           persist-credentials: false
           fetch-depth: 0
           submodules: recursive
@@ -181,7 +178,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
-          token: ${{ secrets.WEBSITE_CHECKOUT_TOKEN || github.token }}
           persist-credentials: false
           fetch-depth: 0
           submodules: recursive

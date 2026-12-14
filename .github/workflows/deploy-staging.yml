@@ -71,7 +71,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-          token: ${{ secrets.WEBSITE_CHECKOUT_TOKEN || github.token }}
           persist-credentials: false
           # The workers tag names the last commit to touch each service. The
           # website submodule is a gitlink this decides on, never a build.
@@ -105,7 +104,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-          token: ${{ secrets.WEBSITE_CHECKOUT_TOKEN || github.token }}
           persist-credentials: false
           fetch-depth: 0
           submodules: recursive
@@ -144,7 +142,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-          token: ${{ secrets.WEBSITE_CHECKOUT_TOKEN || github.token }}
           persist-credentials: false
           fetch-depth: 0
           submodules: recursive
@@ -180,7 +177,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-          token: ${{ secrets.WEBSITE_CHECKOUT_TOKEN || github.token }}
           persist-credentials: false
           fetch-depth: 0
           submodules: recursive
