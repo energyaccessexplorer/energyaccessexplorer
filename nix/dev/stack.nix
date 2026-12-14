@@ -10,8 +10,15 @@ let
 
   run-paver = pkgs.writeShellApplication {
     name = "run-paver";
-    runtimeInputs = [ pkgs.coreutils ];
+    runtimeInputs = [ pkgs.coreutils pkgs.gnused pkgs.git pkgs.jq ];
     text = builtins.readFile ./run-paver.sh;
+  };
+
+  # pass comes from the caller's PATH: it is their store and keyring.
+  paver-buckets-migrate = pkgs.writeShellApplication {
+    name = "paver-buckets-migrate";
+    runtimeInputs = [ pkgs.coreutils pkgs.gnused pkgs.jq ];
+    text = builtins.readFile ./paver-buckets-migrate.sh;
   };
 
   run-departer = pkgs.writeShellApplication {
@@ -46,6 +53,6 @@ let
   };
 in
 {
-  packages = { inherit run-paver run-worktree; };
-  shell = [ run stop run-dev-server run-paver run-departer run-worktree ];
+  packages = { inherit run-paver run-worktree paver-buckets-migrate; };
+  shell = [ run stop run-dev-server run-paver run-departer run-worktree paver-buckets-migrate ];
 }

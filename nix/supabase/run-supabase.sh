@@ -54,17 +54,18 @@ S3_ACCESS_KEY_ID=$(key SUPABASE_S3_ACCESS_KEY_ID)
 S3_SECRET_ACCESS_KEY=$(key SUPABASE_S3_SECRET_ACCESS_KEY)
 
 # Paver's bucket set for this stack: every platform it writes to is a
-# public bucket here, and only "local" is disposable.
+# public bucket here, and only "local" is disposable. The credentials are
+# named, not written: paver reads them out of the environment run-paver gives
+# it, so this file holds no secret and a worktree can share it.
 PUBLIC_BASE="${SUPABASE_URL%/}/storage/v1/object/public"
 jq -n \
-  --arg key "$S3_ACCESS_KEY_ID" \
-  --arg secret "$S3_SECRET_ACCESS_KEY" \
   --arg region "$(key SUPABASE_S3_REGION)" \
   --arg public "$PUBLIC_BASE" \
   '[{name: "world", provider: "supabase", bucket: "wri-public-data", directory: "EnergyAccess/paver-outputs"},
     {name: "india", provider: "supabase", bucket: "energyaccess-storage", directory: "paver-outputs"},
     {name: "local", provider: "supabase", bucket: "geotiff-test", directory: "repave", scratch: true}]
-   | map(. + {endpoint: "http://127.0.0.1:54332/s3", public: $public, region: $region, key: $key, secret: $secret})' \
+   | map(. + {endpoint: "http://127.0.0.1:54332/s3", public: $public, region: $region,
+       key: "$SUPABASE_S3_ACCESS_KEY_ID", secret: "$SUPABASE_S3_SECRET_ACCESS_KEY"})' \
   > "$REPO/data/supabase/paver-buckets.json"
 chmod 600 "$REPO/data/supabase/paver-buckets.json"
 

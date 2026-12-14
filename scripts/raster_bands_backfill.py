@@ -126,7 +126,9 @@ AccessControlListNotSupported -- a failure paver can never hit.
 
 Credentials: per-bucket {"region","key","secret"} read from --buckets FILE
 (JSON object keyed by bucket name, or an array of paver-buckets.json entries
-that carry a "bucket" field). Falls back to AWS_ACCESS_KEY_ID /
+that carry a "bucket" field). A key or secret may name an environment
+variable instead, as "$NAME" or "${NAME}", which paver's local setup uses to
+keep them out of the file. Falls back to AWS_ACCESS_KEY_ID /
 AWS_SECRET_ACCESS_KEY env vars with --bucket-regions "bucket=region,...".
 Without creds the script still processes + verifies locally and simply skips
 the upload step. Uploads are OFF unless --upload is given; without --upload
@@ -368,14 +370,21 @@ def sigv4_put(bucket, key, region, ak, sk, payload, content_type,
         return e.code
 
 
+def _credential(value):
+    """Expand a $NAME or ${NAME} credential from the environment."""
+    if not value or not value.startswith("$"):
+        return value
+    return os.environ.get(value.lstrip("$").strip("{}")) or None
+
+
 def creds_for(bucket):
     """Return (region, access_key, secret) or (region, None, None)."""
     cfg = args.buckets_cfg or {}
     e = cfg.get(bucket)
     region = ((e or {}).get("region") or args.regions.get(bucket)
               or DEFAULT_REGIONS.get(bucket, "us-east-1"))
-    ak = (e or {}).get("key") or os.environ.get("AWS_ACCESS_KEY_ID")
-    sk = (e or {}).get("secret") or os.environ.get("AWS_SECRET_ACCESS_KEY")
+    ak = _credential((e or {}).get("key")) or os.environ.get("AWS_ACCESS_KEY_ID")
+    sk = _credential((e or {}).get("secret")) or os.environ.get("AWS_SECRET_ACCESS_KEY")
     return region, (ak if ak and sk else None), (sk if ak and sk else None)
 
 

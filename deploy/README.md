@@ -155,7 +155,10 @@ The routing is the environment file's alone: nothing names India in the apps.
 bucket name) and `upload_bucket_default` (the bucket every geography without
 one of its own goes to), and paver signs uploads for every bucket its
 `PAVER_BUCKETS_JSON` holds except the `scratch` ones it fills itself — so a
-country added to the file needs no change in either app.
+country added to the file needs no change in either app. Local paver reads the
+same pass entries, under the same `$PAVER_BUCKET_INDIA_KEY`/`_SECRET` names the
+workers are given (`paver/README.md`, Buckets), so an external bucket can be
+tried locally without its keys on disk.
 
 ## Running it
 

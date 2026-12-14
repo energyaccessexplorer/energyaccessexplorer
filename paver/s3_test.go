@@ -410,6 +410,109 @@ func TestBucketsFromEnvironment(t *testing.T) {
 	}
 }
 
+// A deployed paver is handed its list, credentials and all, in
+// PAVER_BUCKETS_JSON: nothing in it is a reference to expand.
+func TestBucketsFromEnvironmentIsTakenLiterally(t *testing.T) {
+	buckets = filepath.Join(t.TempDir(), "missing.json")
+	t.Setenv("PAVER_TEST_ACCESS_KEY", "expanded")
+	t.Setenv(buckets_env, `[{"name": "world", "provider": "supabase", "bucket": "paver-outputs", "service_key": "$PAVER_TEST_ACCESS_KEY"}]`)
+
+	conf, err := s3config_get("world")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conf.ServiceKey != "$PAVER_TEST_ACCESS_KEY" {
+		t.Fatalf("the environment's list was expanded: %+v", conf)
+	}
+}
+
+// A bucket file may name its credentials instead of holding them, so the same
+// file can be shared and committed: paver reads them from the environment when
+// it loads the file, and signs uploads with what it read.
+func TestBucketsFileCredentialsFromEnvironment(t *testing.T) {
+	const entry = `[
+		{
+			"name": "india",
+			"provider": "s3.amazonaws.com",
+			"bucket": "energyaccess-storage",
+			"directory": "paver-outputs",
+			"region": "ap-south-1",
+			"key": "$PAVER_TEST_ACCESS_KEY",
+			"secret": "${PAVER_TEST_SECRET_KEY}"
+		},
+		{
+			"name": "world",
+			"provider": "supabase",
+			"bucket": "paver-outputs",
+			"storage": "https://example.supabase.co/storage/v1",
+			"public": "https://example.supabase.co/storage/v1/object/public",
+			"service_key": "$PAVER_TEST_SERVICE_KEY"
+		}
+	]`
+
+	test_tmpdir(t)
+	buckets = filepath.Join(tmpdir, "paver-buckets.json")
+	if err := os.WriteFile(buckets, []byte(entry), 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PAVER_TEST_ACCESS_KEY", "fake-access-key")
+	t.Setenv("PAVER_TEST_SECRET_KEY", "fake-secret-key")
+	t.Setenv("PAVER_TEST_SERVICE_KEY", "fake-service-key")
+
+	india, err := s3config_get("india")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if india.Key != "fake-access-key" || india.Secret != "fake-secret-key" || !india.configured() {
+		t.Fatalf("not the environment's credentials: %+v", india)
+	}
+
+	url, err := s3presigned(india, "PUT", "abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(url, "fake-access-key") {
+		t.Errorf("not signed with the environment's key: %s", url)
+	}
+
+	world, err := s3config_get("world")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if world.ServiceKey != "fake-service-key" || !world.configured() {
+		t.Fatalf("not the environment's service key: %+v", world)
+	}
+
+	// Loading writes nothing, so the file a checkout shares keeps its refs.
+	after, err := os.ReadFile(buckets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != entry {
+		t.Error("loading the bucket file rewrote it")
+	}
+}
+
+// An unset variable fails the load by name, never by echoing a credential.
+func TestBucketsFileCredentialVariableUnset(t *testing.T) {
+	test_tmpdir(t)
+	buckets = filepath.Join(tmpdir, "paver-buckets.json")
+	entry := `[{"name": "india", "provider": "s3.amazonaws.com", "bucket": "energyaccess-storage", "region": "ap-south-1", "key": "$PAVER_TEST_ACCESS_KEY", "secret": "$PAVER_TEST_UNSET_SECRET"}]`
+	if err := os.WriteFile(buckets, []byte(entry), 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PAVER_TEST_ACCESS_KEY", "fake-access-key")
+	t.Setenv("PAVER_TEST_UNSET_SECRET", "")
+
+	_, err := s3config_get("india")
+	if err == nil {
+		t.Fatal("an empty credential variable was accepted")
+	}
+	if !strings.Contains(err.Error(), "bucket india") || !strings.Contains(err.Error(), "$PAVER_TEST_UNSET_SECRET") {
+		t.Errorf("error does not name the bucket and variable: %s", err)
+	}
+}
+
 // Moving into a bucket writes under the job's country and geography, and
 // copies a raster re-encoding cannot shrink rather than leaving it behind.
 func TestRepaveMoveCopiesWhatItCannotImprove(t *testing.T) {

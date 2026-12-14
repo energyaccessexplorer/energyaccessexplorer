@@ -57,29 +57,80 @@ func (s3 s3config) configured() bool {
 // written to a file; -buckets names the file otherwise.
 const buckets_env = "PAVER_BUCKETS_JSON"
 
-func s3config_get(name string) (_ s3config, err error) {
-	j := []byte(os.Getenv(buckets_env))
+func s3config_get(name string) (s3config, error) {
+	j, from_file := []byte(os.Getenv(buckets_env)), false
 	if len(j) == 0 {
+		from_file = true
+		var err error
 		if j, err = os.ReadFile(buckets); err != nil {
-			return
+			return s3config{}, err
 		}
 	}
 
 	var array []s3config
 
-	if err = json.Unmarshal(j, &array); err != nil {
-		return
+	if err := json.Unmarshal(j, &array); err != nil {
+		return s3config{}, err
 	}
 
 	for _, e := range array {
-		if e.Name == name {
-			return e, nil
+		if e.Name != name {
+			continue
 		}
+		// A list from the environment carries its credentials and is taken as
+		// it stands; a file may name them instead, so it need not hold them.
+		if from_file {
+			if err := e.credentials_from_env(); err != nil {
+				return s3config{}, err
+			}
+		}
+		return e, nil
 	}
 
-	err = errors.New("bucket config not found: " + name)
+	return s3config{}, errors.New("bucket config not found: " + name)
+}
 
-	return
+// credentials_from_env resolves the credential fields that name an environment
+// variable instead of holding a value: "$NAME" or "${NAME}", read here so a
+// bucket file can be shared and committed. An unset or empty variable is an
+// error naming it; a credential is never echoed.
+func (s3 *s3config) credentials_from_env() error {
+	for _, f := range []struct {
+		field string
+		value *string
+	}{
+		{"key", &s3.Key},
+		{"secret", &s3.Secret},
+		{"service_key", &s3.ServiceKey},
+	} {
+		value, err := env_credential(*f.value)
+		if err != nil {
+			return errors.New("bucket " + s3.Name + ": " + f.field + ": " + err.Error())
+		}
+		*f.value = value
+	}
+
+	return nil
+}
+
+func env_credential(value string) (string, error) {
+	if !strings.HasPrefix(value, "$") {
+		return value, nil
+	}
+
+	name := strings.TrimPrefix(value, "$")
+	if strings.HasPrefix(name, "{") && strings.HasSuffix(name, "}") {
+		name = strings.TrimSuffix(strings.TrimPrefix(name, "{"), "}")
+	}
+	if name == "" || strings.ContainsAny(name, " \t\r\n{}$") {
+		return "", errors.New("is not a $NAME or ${NAME} reference")
+	}
+
+	if v := os.Getenv(name); v != "" {
+		return v, nil
+	}
+
+	return "", fmt.Errorf("names $%s, which is not set", name)
 }
 
 // A "local" bucket is a directory: Directory is where objects are written and

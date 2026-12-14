@@ -39,7 +39,6 @@ cow cache
 cow ea-private.jwk
 cow ea-public.pem
 cow ea.jwk
-cow paver/paver-buckets.json
 
 printf '%s\n' "$NAME" > .worktree
 

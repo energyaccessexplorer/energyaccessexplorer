@@ -54,7 +54,11 @@ echo $! > /tmp/eae-supabase.pid
 The first start creates `eae_supabase` (`supabase-platform`, then
 `db migration up`) and writes `data/supabase/keys.env` (anon and service-role
 keys, Storage's S3 credentials) and `data/supabase/paver-buckets.json`; both are
-kept across restarts.
+kept across restarts. The bucket file only names the credentials in `keys.env`
+(`"key": "$SUPABASE_S3_ACCESS_KEY_ID"`): `run-paver` exports them from there,
+so no bucket file holds a secret. `paver/paver-buckets.json`, an override for
+checkouts without the stack, must name its credentials too — a plaintext one is
+refused, with `nix run .#paver-buckets-migrate` to move it into pass.
 
 - `migrate-infra staging|production …` copies a project's data into its Storage
   and database: `db`, `params`, `repave`, `originals`, `check`, `all`,
@@ -83,7 +87,9 @@ The dev-server is the gateway: `/auth/v1`, `/storage/v1` and `/rest/v1` (and
 key in place of the production project's. Objects the apps request from
 `wri-public-data` or `energyaccess-storage` on S3 are served from the Storage
 bucket of the same name, fetched from S3 on first request. Local paver writes to
-Storage through `data/supabase/paver-buckets.json`, never to AWS.
+Storage through `data/supabase/paver-buckets.json` — the main checkout's file,
+for worktrees too — never to AWS. A worktree's paver otherwise reads the
+stack's `keys.env` there as well; neither is copied into the worktree.
 
 Schema work goes through `db` (see `database/README.md`): edit `database/sql/`,
 then `db migration new <name>`; it works on `eae_supabase` and creates

@@ -42,8 +42,14 @@ it without `-apply`, and accepts jobs whose source raster lives anywhere
 instead of only in the target bucket. Every other bucket in the list is one
 admin uploads into, and the only ones `/s3-presigned` signs for.
 
+A credential in a file may name an environment variable instead of holding the
+value, as `"$NAME"` or `"${NAME}"`; paver reads it when it loads the file, and
+an unset or empty variable fails the load by name. That keeps the file itself
+free of secrets, so it can be shared. `PAVER_BUCKETS_JSON` carries its values
+and is taken as it stands, which is what a deployment does.
+
 A bucket for the local Supabase stack takes the S3 credentials `run-supabase`
-writes to `data/supabase/keys.env` (pasted in place of the `$…` names below):
+writes to `data/supabase/keys.env`, which `run-paver` exports:
 
 ```json
 {
@@ -69,6 +75,14 @@ directory. `endpoint` is the direct Storage address: a presigned URL covers the
 through. Point `endpoint` at `http://eae.localhost/storage/v1/s3` when the
 presigned URL is to be used through the gateway, provided the gateway keeps the
 `Host` header.
+
+`run-paver` refuses a bucket file that holds a credential in plaintext and
+points at the migration: `nix run .#paver-buckets-migrate` stores each one in
+pass as `eae/s3/<bucket>-key`, `-secret` or `-service-key`, and rewrites the
+entry to name it (`"$PAVER_BUCKET_INDIA_KEY"`). At run time `run-paver` exports
+a named credential from the environment, else from `eae/s3/…` in pass, so a
+local list keeps working without a secret on disk. `PAVER_BUCKETS_FILE` names a
+list other than the checkout's own.
 
 
 ## License
