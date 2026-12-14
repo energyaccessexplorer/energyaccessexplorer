@@ -183,9 +183,9 @@ nothing and building nothing. Each Cloudflare deploy is tagged, and the Fly
 Machine labelled (`EAE_INPUTS`), with a hash of its source commit and the part
 of the environment file it reads; the check compares that hash with what this
 tree would deploy. It also compares the workers.dev subdomain, the router's
-workers.dev switch and custom domains, the Machine's region, size and memory,
-and whether external bucket keys sign. A change to the build logic alone does
-not change a hash.
+workers.dev switch, custom domains and bindings, the Machine's region, size and
+memory, and whether external bucket keys sign. A change to the build logic
+alone does not change a hash.
 
 ## Deploying only what changed
 
@@ -215,7 +215,8 @@ as absence would create, or worse recreate, what it could not see.
 
 | App | Decided by |
 |---|---|
-| `common` `login` `website` `tool` `admin` `router` | the inputs tag against the live Worker's tag |
+| `common` `login` `website` `tool` `admin` | the inputs tag against the live Worker's tag |
+| `router` | the tag, and the bindings, vars, workers.dev switch and custom domains its deploy writes |
 | `workers` | the tag in the Machine's `EAE_INPUTS`, its region, size and memory, plus the secrets hash below |
 | `setup` | the account's workers.dev subdomain |
 | `supabase` | pending migrations and the API, Storage, Auth and bucket settings as the Management and Storage APIs report them |
@@ -223,6 +224,11 @@ as absence would create, or worse recreate, what it could not see.
 
 `common`'s tag hashes the trees `common/nix/default.nix` packages, so it needs
 no Nix to compute it.
+
+The router's tag covers its own code and the environment it reads, never the
+app Workers it binds by name, so a binding removed or repointed outside a
+deploy is drift the tag cannot carry: the plan and the check compare the live
+bindings with what a deploy writes, and a deploy puts them back.
 
 A tag covers the functions that build the app, and a shell prints those its own
 way: bash 5.2 and 5.3 agree, bash 3.2 (macOS `/bin/bash`) does not. Run
@@ -244,12 +250,15 @@ there and copies back what it fetched. CI sets it, a laptop does not.
 `bash deploy/plan-fixture.sh` runs the deploy against stubbed APIs, from a
 checkout with a rendered `environments/staging.json` and no tokens: the first
 plan must plan every app and a second one, against the state the first one's
-reasons describe, must plan nothing; a refused Fly, Cloudflare or Supabase read
-must fail the plan and plan nothing, while a Fly 404 must plan the app as
-missing; and a `common` job must verify its own Worker's tag without touching
-the site, which only the router's job checks. A Storage 400 `not_found` on the
-recorded state is an unwritten record and plans that app; any other 400 fails
-the plan.
+reasons describe, must plan nothing; a deploy of that state must therefore
+find every app already carrying the tag the plan computed, the router
+included; a refused Fly, Cloudflare or Supabase read must fail the plan and
+plan nothing, while a Fly 404 must plan the app as missing; a router whose
+bindings differ from what a deploy writes must be planned, and its deploy must
+put them back; and a `common` job must verify its own Worker's tag without
+touching the site, which only the router's job checks. A Storage 400
+`not_found` on the recorded state is an unwritten record and plans that app;
+any other 400 fails the plan.
 
 A deploy verifies each app where it is served, never through something a later
 job deploys. A Cloudflare app is verified by reading back the tag wrangler just

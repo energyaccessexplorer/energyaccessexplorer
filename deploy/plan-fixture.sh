@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Runs `deploy.sh` against stubbed APIs to prove it decides from what is live:
 # a `--plan` with every Worker tagged as the tree computes and every recorded
-# marker current must report nothing to do; a read the service refuses must fail
-# the plan instead of planning things as missing; and a per-app job must verify
-# its own app, never through the router a later job deploys. Needs a checkout
-# (git) and environments/staging.json, no tokens.
+# marker current must report nothing to do, and a deploy of that state must
+# find every app already carrying the tag the plan computed; a router whose live
+# bindings differ from what a deploy writes must be planned and repaired; a read
+# the service refuses must fail the plan instead of planning things as missing;
+# and a per-app job must verify its own app, never through the router a later
+# job deploys. Needs a checkout (git) and environments/staging.json, no tokens.
 #
 #   bash deploy/plan-fixture.sh
 
@@ -24,6 +26,11 @@ git rev-parse --git-dir >/dev/null 2>&1 || {
 work=$(mktemp -d ./.plan-fixture.XXXXXX) || exit 1
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin"
+
+fail() {
+  printf 'plan-fixture: %s\n' "$*" >&2
+  exit 1
+}
 
 state="$work/state.json"
 ref=$(sha256sum <<<'fixture' | cut -c1-20)
@@ -73,6 +80,18 @@ case $url in
     body=$(jq -c --arg n "$name" '{success: true,
       result: {annotations: {"workers/tag": (.deployed[$n] // .workers[$n] // "untagged")}}}' \
       "$state")
+    ;;
+  */workers/scripts/*/settings)
+    name=$(printf '%s' "${url#*/workers/scripts/}" | cut -d/ -f1)
+    body=$(jq -c --arg n "$name" '{success: true,
+      result: {bindings: (.settings[$n] // [])}}' "$state")
+    ;;
+  */workers/scripts/*/subdomain)
+    body=$(jq -c --argjson enabled "$(field .cloudflare.workers_dev)" \
+      '{success: true, result: {enabled: $enabled, previews_enabled: false}}' "$env_file")
+    ;;
+  */workers/domains)
+    body='{"success": true, "result": []}'
     ;;
   */workers/subdomain)
     body=$(jq -cn --arg s "$(jq -r '.subdomain // ""' "$state")" \
@@ -134,6 +153,12 @@ case $url in
   "$origin"/* | "$origin"/)
     body='{}'
     ;;
+  */object/docs/deploy-state/*)
+    body='{}'
+    ;;
+  *list-type=2*)
+    body='<?xml version="1.0" encoding="UTF-8"?><ListBucketResult/>'
+    ;;
   *)
     printf 'plan-fixture: no answer for %s\n' "$url" >&2
     exit 1
@@ -166,6 +191,73 @@ run_plan() {
   CLOUDFLARE_API_TOKEN=fixture SUPABASE_ACCESS_TOKEN=fixture FLY_API_TOKEN=fixture \
     PATH="$work/bin:$PATH" bash deploy/deploy.sh --plan staging all
 }
+
+cat >"$work/bin/wrangler" <<'STUB'
+#!/usr/bin/env bash
+set -uo pipefail
+config="" tag=""
+while [ "$#" -gt 0 ]; do
+  case $1 in
+    --config) config=$2; shift 2 ;;
+    --tag) tag=$2; shift 2 ;;
+    *) shift ;;
+  esac
+done
+[ -n "$config" ] || exit 1
+name=$(jq -r .name "$config")
+# A deploy applies what the config binds, as Cloudflare then reports it.
+jq --arg n "$name" --arg t "$tag" --argjson config "$(cat "$config")" '
+  .deployed = ((.deployed // {}) + {($n): $t})
+  | if $config.services then
+      .settings = ((.settings // {}) + {($n): (
+        ($config.services | map({name: .binding, type: "service", service}))
+        + ($config.vars // {} | to_entries | map({name: .key, type: "plain_text", text: .value}))
+        | sort_by(.name))})
+    else . end' \
+  "$FIXTURE_STATE" >"$FIXTURE_STATE.next" || exit 1
+mv "$FIXTURE_STATE.next" "$FIXTURE_STATE"
+STUB
+chmod +x "$work/bin/wrangler"
+
+cat >"$work/bin/flyctl" <<'STUB'
+#!/usr/bin/env bash
+set -uo pipefail
+
+case "${1:-} ${2:-}" in
+  "secrets list")
+    jq -c '.fly_secrets // []' "$FIXTURE_STATE"
+    ;;
+  "secrets import")
+    names=$(sed -n 's/^\([A-Za-z0-9_]*\)=.*/\1/p' |
+      jq -Rsc 'split("\n") | map(select(length > 0))')
+    jq -c --argjson names "$names" '(.fly_secrets // []) as $have
+      | .fly_secrets = (($have + ($names | map({Name: ., Digest: "staged"})))
+        | sort_by(.Name) | unique_by(.Name))' \
+      "$FIXTURE_STATE" >"$FIXTURE_STATE.next" && mv "$FIXTURE_STATE.next" "$FIXTURE_STATE"
+    ;;
+  "secrets deploy") ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "$work/bin/flyctl"
+
+run_deploy() {
+  CLOUDFLARE_API_TOKEN=fixture SUPABASE_ACCESS_TOKEN=fixture FLY_API_TOKEN=fixture \
+    COMMON="$work/common" PATH="$work/bin:$PATH" bash deploy/deploy.sh "$@"
+}
+
+mkdir -p "$work/common"
+printf '{"fixture": "manifest"}' >"$work/common/manifest.json"
+
+# Every external bucket the environment declares, with credentials a deploy
+# imports and the S3 stub accepts unverified.
+while read -r bucket; do
+  [ -n "$bucket" ] || continue
+  bucket_var="PAVER_BUCKET_$(printf '%s' "$bucket" | tr '[:lower:]' '[:upper:]' | tr -c '[:alnum:]' '_')"
+  printf -v "${bucket_var}_KEY" '%s' fixture-key
+  printf -v "${bucket_var}_SECRET" '%s' fixture-secret
+  export "${bucket_var}_KEY" "${bucket_var}_SECRET"
+done < <(jq -r '(.workers.external_buckets // [])[].name' "$env_file")
 
 # Run one: every Worker carries a tag this tree does not build and nothing is
 # recorded, so every requested app needs deploying.
@@ -210,10 +302,21 @@ secrets=$(sed -n 's/^eae-deploy: plan: workers: .*secrets differ from the last d
   exit 1
 }
 
+# The bindings do_router writes, in the shape the settings API reports them: the
+# stub answers the router's settings with these.
+router_bindings=$(jq -c --arg name "$name" '
+  (["common", "login", "website", "tool", "admin"]
+    | map(ascii_upcase as $binding
+        | {name: $binding, type: "service", service: ($name + "-" + ($binding | ascii_downcase))}))
+  + [{name: "WORKERS_ORIGIN", type: "plain_text",
+      text: ("https://" + .workers.fly.app + ".fly.dev")}]
+  | sort_by(.name)' "$env_file")
+
 # Run two: the same state a deploy would leave behind.
 jq -n --arg name "$name" --argjson entries "$(printf '%s\n' "$tags" | jq -Rsc '
     split("\n") | map(select(length > 0) | split(" ") | {app: .[0], tag: .[1]})')" \
-  --arg seeds "$seeds" --arg templates "$templates" --arg secrets "$secrets" '
+  --arg seeds "$seeds" --arg templates "$templates" --arg secrets "$secrets" \
+  --argjson bindings "$router_bindings" '
   ($entries | map(select(.app == "workers")) | first.tag) as $workers
   | {
     app_exists: true,
@@ -222,7 +325,10 @@ jq -n --arg name "$name" --argjson entries "$(printf '%s\n' "$tags" | jq -Rsc '
     machines: [{region: "x",
       config: {guest: {cpu_kind: "shared", cpus: 1, memory_mb: 1024}, env: {EAE_INPUTS: $workers}}}],
     markers: {supabase: {seeds: $seeds}, auth: {templates: $templates},
-      workers: {tag: $workers, secrets: $secrets}}}' >"$state"
+      workers: {tag: $workers, secrets: $secrets}},
+    settings: {($name): $bindings},
+    fly_secrets: [{Name: "PAVER_EXTERNAL_BUCKETS", Digest: "staged"},
+      {Name: "SUPABASE_SECRET_KEY", Digest: "staged"}]}' >"$state"
 # The stub's Machine must match the environment's declared region and size.
 jq --slurpfile env "$env_file" '
   .machines[0].region = $env[0].workers.fly.region
@@ -252,13 +358,56 @@ grep -c 'eae-deploy: plan: .*: up to date' "$work/second.log" | grep -qx 10 || {
   exit 1
 }
 
+# One tag, computed once: a deploy of the state the plan has just described
+# finds every app whose tag decides it already carrying what the plan computed.
+# setup, supabase and auth are decided by the hashes the plan records instead.
+while read -r app tag; do
+  [ -n "$app" ] || continue
+  run_deploy staging "$app" >"$work/agree-$app.log" 2>&1 || {
+    cat "$work/agree-$app.log" >&2
+    fail "agree: deploying ${app} against the state the plan described failed"
+  }
+  grep -q "already runs ${tag}" "$work/agree-$app.log" &&
+    grep -q 'not built again' "$work/agree-$app.log" || {
+    cat "$work/agree-$app.log" >&2
+    fail "agree: ${app} does not deploy the tag the plan computed (${tag})"
+  }
+done <<<"$tags"
+
+# A Worker carrying the tag but not the bindings a deploy wrote is drift: the
+# plan asks for the router, the deploy puts them back, and the plan after it
+# finds nothing.
+jq --arg n "$name" --argjson bindings "$router_bindings" \
+  '.settings[$n] = ($bindings | map(select(.name != "LOGIN")))' \
+  "$state" >"$state.next" && mv "$state.next" "$state"
+unbound=$(run_plan 2>"$work/router-unbound.log")
+code=$?
+[ "$code" -eq 0 ] || {
+  cat "$work/router-unbound.log" >&2
+  fail 'router-bindings: the plan failed on a Worker whose bindings differ'
+}
+jq -e '.deploy | index("router")' <<<"$unbound" >/dev/null ||
+  fail "router-bindings: a router whose bindings differ was not planned: $(jq -c . <<<"$unbound")"
+grep -q 'router: binding LOGIN missing or changed' "$work/router-unbound.log" || {
+  cat "$work/router-unbound.log" >&2
+  fail 'router-bindings: the plan did not name the binding that differs'
+}
+run_deploy staging router >"$work/router-rebind.log" 2>&1 || {
+  cat "$work/router-rebind.log" >&2
+  fail 'router-bindings: the router deploy failed'
+}
+grep -q 'deploying router' "$work/router-rebind.log" || {
+  cat "$work/router-rebind.log" >&2
+  fail 'router-bindings: the router deploy skipped a Worker whose bindings differ'
+}
+repaired=$(run_plan 2>"$work/router-repaired.log")
+jq -e '.deploy == []' <<<"$repaired" >/dev/null || {
+  cat "$work/router-repaired.log" >&2
+  fail "router-bindings: a repaired router is still planned: $(jq -c .deploy <<<"$repaired")"
+}
+
 printf 'plan-fixture: first plan %s, second plan %s\n' \
   "$(jq -c '.deploy' <<<"$first")" "$(jq -c '.deploy' <<<"$second")"
-
-fail() {
-  printf 'plan-fixture: %s\n' "$*" >&2
-  exit 1
-}
 
 # A read the service refuses is not an absence: the plan must fail, say what the
 # service said, and plan nothing.
@@ -347,32 +496,6 @@ grep -q 'Supabase Storage GET .*deploy-state/.*: HTTP 400 invalid signature' \
 
 # A job deploys one app and verifies that app: on a first deploy the router,
 # whose job runs afterwards, does not route /common yet.
-cat >"$work/bin/wrangler" <<'STUB'
-#!/usr/bin/env bash
-set -uo pipefail
-config="" tag=""
-while [ "$#" -gt 0 ]; do
-  case $1 in
-    --config) config=$2; shift 2 ;;
-    --tag) tag=$2; shift 2 ;;
-    *) shift ;;
-  esac
-done
-[ -n "$config" ] || exit 1
-name=$(jq -r .name "$config")
-jq --arg n "$name" --arg t "$tag" '.deployed = ((.deployed // {}) + {($n): $t})' \
-  "$FIXTURE_STATE" >"$FIXTURE_STATE.next" || exit 1
-mv "$FIXTURE_STATE.next" "$FIXTURE_STATE"
-STUB
-chmod +x "$work/bin/wrangler"
-
-run_deploy() {
-  CLOUDFLARE_API_TOKEN=fixture SUPABASE_ACCESS_TOKEN=fixture FLY_API_TOKEN=fixture \
-    COMMON="$work/common" PATH="$work/bin:$PATH" bash deploy/deploy.sh "$@"
-}
-
-mkdir -p "$work/common"
-printf '{"fixture": "manifest"}' >"$work/common/manifest.json"
 cf_name=$(jq -r .cloudflare.name "$env_file")
 jq -n --arg router "$cf_name" --arg common "${cf_name}-common" \
   '{overrides: {}, deployed: {}, workers: {($router): "stale", ($common): "stale"}}' >"$state"

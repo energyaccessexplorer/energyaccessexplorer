@@ -484,6 +484,62 @@ live_tag() {
   note "${app}: ${name} runs ${want}"
 }
 
+# The router's config, as wrangler takes it: the app Workers it binds by name,
+# the origin it proxies to, and what it answers on.
+router_config() {
+  jq -n \
+    --arg name "$CF_NAME" \
+    --arg account "$CF_ACCOUNT" \
+    --arg main "$PWD/deploy/router/index.js" \
+    --arg compat "$COMPAT_DATE" \
+    --arg workers_origin "https://$(require .workers.fly.app).fly.dev" \
+    --argjson workers_dev "$(jq -c '.cloudflare.workers_dev' "$ENV_FILE")" \
+    --argjson routes "$(jq -c '.cloudflare.routes // []' "$ENV_FILE")" \
+    '{name: $name, account_id: $account, main: $main, compatibility_date: $compat,
+      workers_dev: $workers_dev, preview_urls: false,
+      vars: {WORKERS_ORIGIN: $workers_origin}}
+     + (if ($routes | length) > 0 then {routes: $routes} else {} end)
+     + {services: [
+          {binding: "COMMON", service: ($name + "-common")},
+          {binding: "LOGIN", service: ($name + "-login")},
+          {binding: "WEBSITE", service: ($name + "-website")},
+          {binding: "TOOL", service: ($name + "-tool")},
+          {binding: "ADMIN", service: ($name + "-admin")}
+        ]}' >"$WORK/router.wrangler.json"
+}
+
+# What a deploy binds, in the shape the settings API reports it: wrangler's
+# `services` and `vars` are `service` and `plain_text` bindings there.
+router_bindings() {
+  jq -c '[(.services // [])[] | {name: .binding, type: "service", service}]
+    + [(.vars // {}) | to_entries[] | {name: .key, type: "plain_text", text: (.value | tostring)}]
+    | map({name, type, service, text, json}) | sort_by(.name)' "$WORK/router.wrangler.json"
+}
+
+# What differs between the router's live bindings and what this tree would
+# write, one line each. The tag covers the router's own code and environment, so
+# a binding removed or repointed outside a deploy is drift only these reads see.
+# A missing Worker is check_worker's to report.
+router_differences() {
+  local want have status=0
+  router_config
+  want=$(router_bindings)
+  cloudflare_read router "/accounts/${CF_ACCOUNT}/workers/scripts/${CF_NAME}/settings" ||
+    status=$?
+  case $status in
+    0) ;;
+    3) return 0 ;;
+    *) exit 1 ;;
+  esac
+  have=$(jq -c '[.result.bindings // [] | .[]
+    | select(.type == "service" or .type == "plain_text" or .type == "json")
+    | {name, type, service, text, json}] | sort_by(.name)' "$WORK/http.body") ||
+    die 'router: could not read its bindings'
+  jq -nr --argjson want "$want" --argjson have "$have" '
+    ((($want - $have) | map("binding \(.name) missing or changed"))
+     + (($have - $want) | map("binding \(.name) not declared")))[]'
+}
+
 check_cloudflare() {
   local app=$1 want enabled
   [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || die "${app}: CLOUDFLARE_API_TOKEN is not set"
@@ -516,6 +572,12 @@ check_cloudflare() {
   [ -z "$missing" ] || drift "router: custom domains not attached: ${missing}" || true
   [ -z "$extra" ] || drift "router: custom domains not declared: ${extra}" || true
   [ -n "$missing$extra" ] || note "router: custom domains match ($(jq -r 'length' <<<"$want"))"
+
+  local differences difference
+  differences=$(router_differences) || exit 1
+  while read -r difference; do
+    [ -z "$difference" ] || drift "router: ${difference}" || true
+  done <<<"$differences"
 }
 
 requested() {
@@ -538,11 +600,10 @@ deployed() {
   return 1
 }
 
-# A built app whose Worker already runs this tree's tag is not built again.
-# The router converges nothing the tag does not cover: its bindings, routes and
-# workers.dev switch are all in it.
+# A built app whose Worker already runs this tree's tag is not built again. The
+# router also has to carry the bindings a deploy writes, which its tag cannot.
 unchanged() {
-  local app=$1 name want have
+  local app=$1 name want have differences
   [ "$FORCE" -eq 0 ] && [ "$DRY_RUN" -eq 0 ] && [ "$CHECK" -eq 0 ] && [ "$PLAN" -eq 0 ] || return 1
   case $app in common | login | website | tool | admin | router) ;; *) return 1 ;; esac
   project
@@ -550,6 +611,12 @@ unchanged() {
   want=$(inputs_tag "$app")
   have=$(worker_tag "$app" "$name") || exit 1
   [ "$have" = "$want" ] || return 1
+  # The router routes by bindings its tag cannot carry: a deploy has to put
+  # them back, not only agree that it runs this tree.
+  if [ "$app" = router ]; then
+    differences=$(router_differences) || exit 1
+    [ -z "$differences" ] || return 1
+  fi
   note "${app}: ${name} already runs ${want}; not built again"
 }
 
@@ -1185,7 +1252,8 @@ do_auth() {
 
 # Sets WORKERS_CTX, once: the committed tree the workers image is built from,
 # never the working copy. .revisions/<name> is the last commit to touch each
-# service, which is what its /commit endpoint reports.
+# service, which is what its /commit endpoint reports. Its stdout is hashed by
+# inputs_tag, through workers_source, so it reports on stderr.
 workers_context() {
   [ -z "$WORKERS_CTX" ] || return 0
   local ctx="$WORK/workers-context" name sha
@@ -1197,7 +1265,7 @@ workers_context() {
   for name in paver departer offroad; do
     sha=$(git log -1 --format=%h HEAD -- "$name")
     printf '%s' "$sha" >"$ctx/.revisions/$name"
-    printf '%s %s\n' "$name" "$sha"
+    printf 'eae-deploy: workers: %s is %s\n' "$name" "$sha" >&2
   done
   WORKERS_CTX=$ctx
 }
@@ -1616,25 +1684,7 @@ do_down() {
 }
 
 do_router() {
-  jq -n \
-    --arg name "$CF_NAME" \
-    --arg account "$CF_ACCOUNT" \
-    --arg main "$PWD/deploy/router/index.js" \
-    --arg compat "$COMPAT_DATE" \
-    --arg workers_origin "https://$(require .workers.fly.app).fly.dev" \
-    --argjson workers_dev "$(jq -c '.cloudflare.workers_dev' "$ENV_FILE")" \
-    --argjson routes "$(jq -c '.cloudflare.routes // []' "$ENV_FILE")" \
-    '{name: $name, account_id: $account, main: $main, compatibility_date: $compat,
-      workers_dev: $workers_dev, preview_urls: false,
-      vars: {WORKERS_ORIGIN: $workers_origin}}
-     + (if ($routes | length) > 0 then {routes: $routes} else {} end)
-     + {services: [
-          {binding: "COMMON", service: ($name + "-common")},
-          {binding: "LOGIN", service: ($name + "-login")},
-          {binding: "WEBSITE", service: ($name + "-website")},
-          {binding: "TOOL", service: ($name + "-tool")},
-          {binding: "ADMIN", service: ($name + "-admin")}
-        ]}' >"$WORK/router.wrangler.json"
+  router_config
   deploy router
 }
 
@@ -1719,7 +1769,7 @@ plan() {
       case "$app" in
         setup | supabase | auth) "do_${app}" || true ;;
         workers) check_workers || true ;;
-        *) check_worker "$app" || true ;;
+        *) check_cloudflare "$app" || true ;;
       esac
     fi
     if [ "$DRIFT" -eq 0 ]; then
