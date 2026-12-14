@@ -3,7 +3,8 @@
 # a `--plan` with every Worker tagged as the tree computes and every recorded
 # marker current must report nothing to do, and a deploy of that state must
 # find every app already carrying the tag the plan computed; a router whose live
-# bindings differ from what a deploy writes must be planned and repaired; a read
+# bindings differ from what a deploy writes must be planned and repaired; Fly
+# secret digests read from GraphQL are compared with the recorded list; a read
 # the service refuses must fail the plan instead of planning things as missing;
 # and a per-app job must verify its own app, never through the router a later
 # job deploys. Needs a checkout (git) and environments/staging.json, no tokens.
@@ -37,17 +38,22 @@ ref=$(sha256sum <<<'fixture' | cut -c1-20)
 export FIXTURE_STATE="$state" FIXTURE_REF="$ref" FIXTURE_ENV="$env_file"
 export FIXTURE_LOG="$work/urls.log"
 
-# curl, answering from $FIXTURE_STATE and logging every URL it is asked for:
-# the only flags a deploy's requests use are -o, -w and -X.
+# curl, answering from $FIXTURE_STATE and logging every URL it is asked for.
 cat >"$work/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 set -uo pipefail
 
-out="" format="" url=""
+out="" format="" url="" method="" data=""
 while [ "$#" -gt 0 ]; do
   case $1 in
     -o) out=$2; shift 2 ;;
     -w) format=$2; shift 2 ;;
+    -X) method=$2; shift 2 ;;
+    --data-binary | --data | --data-raw)
+      [ -n "$method" ] || method=POST
+      if [ "$2" = @- ]; then data=$(cat); else data=$2; fi
+      shift 2
+      ;;
     http://* | https://*) url=$1; shift ;;
     *) shift ;;
   esac
@@ -150,10 +156,27 @@ case $url in
     jq -e '.app_exists // false' "$state" >/dev/null || status=404
     body='{}'
     ;;
+  https://api.fly.io/graphql)
+    app=$(jq -r '.variables.appName' <<<"$data")
+    if jq -e '.app_exists == false' "$state" >/dev/null; then
+      body='{"data":{"app":null}}'
+    else
+      body=$(jq -c --arg app "$app" \
+        '{data: {app: {name: $app,
+          secrets: ((.fly_secrets // []) | map({name: .Name, digest: .Digest}) | sort_by(.name))}}}' \
+        "$state")
+    fi
+    ;;
   "$origin"/* | "$origin"/)
     body='{}'
     ;;
   */object/docs/deploy-state/*)
+    if [ "$method" = POST ]; then
+      app=$(basename "${url%.json}")
+      jq -c --arg app "$app" --argjson recorded "$data" \
+        '.markers = ((.markers // {}) + {($app): $recorded})' \
+        "$state" >"$state.next" && mv "$state.next" "$state"
+    fi
     body='{}'
     ;;
   *list-type=2*)
@@ -231,8 +254,9 @@ case "${1:-} ${2:-}" in
     names=$(sed -n 's/^\([A-Za-z0-9_]*\)=.*/\1/p' |
       jq -Rsc 'split("\n") | map(select(length > 0))')
     jq -c --argjson names "$names" '(.fly_secrets // []) as $have
-      | .fly_secrets = (($have + ($names | map({Name: ., Digest: "staged"})))
-        | sort_by(.Name) | unique_by(.Name))' \
+      | .fly_secrets = ((($have | map(select(.Name as $n | $names | index($n) | not)))
+        + ($names | map({Name: ., Digest: "staged"})))
+        | sort_by(.Name))' \
       "$FIXTURE_STATE" >"$FIXTURE_STATE.next" && mv "$FIXTURE_STATE.next" "$FIXTURE_STATE"
     ;;
   "secrets deploy") ;;
@@ -318,6 +342,8 @@ jq -n --arg name "$name" --argjson entries "$(printf '%s\n' "$tags" | jq -Rsc '
   --arg seeds "$seeds" --arg templates "$templates" --arg secrets "$secrets" \
   --argjson bindings "$router_bindings" '
   ($entries | map(select(.app == "workers")) | first.tag) as $workers
+  | ([{Name: "PAVER_EXTERNAL_BUCKETS", Digest: "staged"},
+      {Name: "SUPABASE_SECRET_KEY", Digest: "staged"}]) as $fly_secrets
   | {
     app_exists: true,
     workers: ($entries | map(select(.app != "workers")) | map({
@@ -325,10 +351,10 @@ jq -n --arg name "$name" --argjson entries "$(printf '%s\n' "$tags" | jq -Rsc '
     machines: [{region: "x",
       config: {guest: {cpu_kind: "shared", cpus: 1, memory_mb: 1024}, env: {EAE_INPUTS: $workers}}}],
     markers: {supabase: {seeds: $seeds}, auth: {templates: $templates},
-      workers: {tag: $workers, secrets: $secrets}},
+      workers: {tag: $workers, secrets: $secrets,
+        digests: ($fly_secrets | map({Name, Digest}) | sort_by(.Name))}},
     settings: {($name): $bindings},
-    fly_secrets: [{Name: "PAVER_EXTERNAL_BUCKETS", Digest: "staged"},
-      {Name: "SUPABASE_SECRET_KEY", Digest: "staged"}]}' >"$state"
+    fly_secrets: $fly_secrets}' >"$state"
 # The stub's Machine must match the environment's declared region and size.
 jq --slurpfile env "$env_file" '
   .machines[0].region = $env[0].workers.fly.region
@@ -367,11 +393,11 @@ while read -r app tag; do
     cat "$work/agree-$app.log" >&2
     fail "agree: deploying ${app} against the state the plan described failed"
   }
-  grep -q "already runs ${tag}" "$work/agree-$app.log" &&
-    grep -q 'not built again' "$work/agree-$app.log" || {
+  if ! grep -q "already runs ${tag}" "$work/agree-$app.log" ||
+    ! grep -q 'not built again' "$work/agree-$app.log"; then
     cat "$work/agree-$app.log" >&2
     fail "agree: ${app} does not deploy the tag the plan computed (${tag})"
-  }
+  fi
 done <<<"$tags"
 
 # A Worker carrying the tag but not the bindings a deploy wrote is drift: the
@@ -426,6 +452,94 @@ refused() {
     cat "$work/$name.log" >&2
     fail "$name: the failure did not say '$message'"
   }
+}
+
+cp "$state" "$work/state-good.json"
+jq -e '.markers.workers.digests ==
+    (.fly_secrets | map({Name, Digest}) | sort_by(.Name))' "$state" >/dev/null ||
+  fail 'digests: the recorded digests do not match the live list'
+
+# A secret removed or changed outside a deploy is live drift even when the
+# recorded hash of what a deploy would import still matches.
+jq 'del(.fly_secrets[] | select(.Name == "PAVER_EXTERNAL_BUCKETS"))' \
+  "$state" >"$state.next" && mv "$state.next" "$state"
+removed=$(run_plan 2>"$work/digest-removed.log")
+code=$?
+[ "$code" -eq 0 ] || {
+  cat "$work/digest-removed.log" >&2
+  fail 'digest-removed: the plan failed on a removed Fly secret'
+}
+jq -e '.deploy == ["workers"]' <<<"$removed" >/dev/null || {
+  cat "$work/digest-removed.log" >&2
+  fail "digest-removed: a removed Fly secret was not planned: $(jq -c . <<<"$removed")"
+}
+jq -e '.reasons.workers | test("Fly secrets differ from the last deploy")' \
+  <<<"$removed" >/dev/null ||
+  fail "digest-removed: the reason did not name Fly secrets: $(jq -c .reasons <<<"$removed")"
+
+cp "$work/state-good.json" "$state"
+jq '(.fly_secrets[] | select(.Name == "SUPABASE_SECRET_KEY") | .Digest)
+  = "rotated-out-of-band"' "$state" >"$state.next" && mv "$state.next" "$state"
+changed=$(run_plan 2>"$work/digest-changed.log")
+code=$?
+[ "$code" -eq 0 ] || {
+  cat "$work/digest-changed.log" >&2
+  fail 'digest-changed: the plan failed on a changed Fly secret'
+}
+jq -e '.deploy == ["workers"]' <<<"$changed" >/dev/null || {
+  cat "$work/digest-changed.log" >&2
+  fail "digest-changed: a changed Fly secret was not planned: $(jq -c . <<<"$changed")"
+}
+jq -e '.reasons.workers | test("Fly secrets differ from the last deploy")' \
+  <<<"$changed" >/dev/null ||
+  fail "digest-changed: the reason did not name Fly secrets: $(jq -c .reasons <<<"$changed")"
+
+# Fly's GraphQL API refusing the read is fatal, not an absence or an unchanged
+# secret list.
+cp "$work/state-good.json" "$state"
+refused fly-graphql-denied api.fly.io/graphql \
+  '{"status": 401, "body": {"errors": [{"message": "unauthorized"}]}}' \
+  'Fly GraphQL API POST /graphql: HTTP 401 unauthorized'
+cp "$work/state-good.json" "$state"
+refused fly-graphql-error api.fly.io/graphql \
+  '{"status": 200, "body": {"errors": [{"message": "something went wrong"}]}}' \
+  'Fly GraphQL API POST /graphql: HTTP 200 something went wrong'
+
+# A record written before digests were recorded plans once; its deploy records
+# the live list, and the next plan skips workers.
+cp "$work/state-good.json" "$state"
+jq 'del(.markers.workers.digests)' "$state" >"$state.next" && mv "$state.next" "$state"
+legacy=$(run_plan 2>"$work/legacy-plan.log")
+code=$?
+[ "$code" -eq 0 ] || {
+  cat "$work/legacy-plan.log" >&2
+  fail 'legacy: the plan failed on a record without digests'
+}
+jq -e '.deploy == ["workers"]' <<<"$legacy" >/dev/null || {
+  cat "$work/legacy-plan.log" >&2
+  fail "legacy: a record without digests did not plan workers: $(jq -c . <<<"$legacy")"
+}
+jq -e '.reasons.workers | test("Fly secrets differ from the last deploy")' \
+  <<<"$legacy" >/dev/null ||
+  fail "legacy: the reason did not name Fly secrets: $(jq -c .reasons <<<"$legacy")"
+run_deploy staging workers >"$work/legacy-deploy.log" 2>&1 || {
+  cat "$work/legacy-deploy.log" >&2
+  fail 'legacy: the workers deploy failed'
+}
+jq -e '.markers.workers.digests ==
+    (.fly_secrets | map({Name, Digest}) | sort_by(.Name))' "$state" >/dev/null || {
+  cat "$work/legacy-deploy.log" >&2
+  fail 'legacy: the deploy did not record the live Fly secret digests'
+}
+legacy_next=$(run_plan 2>"$work/legacy-next.log")
+code=$?
+[ "$code" -eq 0 ] || {
+  cat "$work/legacy-next.log" >&2
+  fail 'legacy: the next plan failed after the deploy recorded digests'
+}
+jq -e '.deploy == []' <<<"$legacy_next" >/dev/null || {
+  cat "$work/legacy-next.log" >&2
+  fail "legacy: a record with the recorded digests still plans: $(jq -c .deploy <<<"$legacy_next")"
 }
 
 # An expired Fly token is not a missing app, and must not be read as one.

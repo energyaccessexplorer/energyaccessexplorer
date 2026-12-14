@@ -76,7 +76,9 @@ deleted.
   the migrations, recording the files' own versions, and the seeds, whose
   hashes it compares to know which changed.
 - `SUPABASE_SMTP_PASS`, only when `auth.smtp` is declared and differs.
-- `FLY_API_TOKEN`, for workers deploys.
+- `FLY_API_TOKEN`, for workers deploys and the plan's live Fly secret digests.
+  An organization token carries its `FlyV1` prefix, which is used as the
+  `Authorization` header value.
 - `PAVER_BUCKET_<NAME>_KEY` and `PAVER_BUCKET_<NAME>_SECRET` for every bucket
   in `workers.external_buckets`, kept outside Supabase. The workers step
   checks the keys sign for the bucket and stages the entry, credentials
@@ -237,7 +239,7 @@ as absence would create, or worse recreate, what it could not see.
 |---|---|
 | `common` `login` `website` `tool` `admin` | the inputs tag against the live Worker's tag |
 | `router` | the tag, and the bindings, vars, workers.dev switch and custom domains its deploy writes |
-| `workers` | the tag in the Machine's `EAE_INPUTS`, its region, size and memory, plus the secrets hash below |
+| `workers` | the tag in the Machine's `EAE_INPUTS`, its region, size and memory, plus the secrets hash and live Fly secret digests below |
 | `setup` | the account's workers.dev subdomain |
 | `supabase` | pending migrations and the API, Storage, Auth and bucket settings as the Management and Storage APIs report them |
 | `auth` | the rendered templates' hash below |
@@ -254,14 +256,18 @@ A tag covers the functions that build the app, and a shell prints those its own
 way: bash 5.2 and 5.3 agree, bash 3.2 (macOS `/bin/bash`) does not. Run
 `--plan` from the nix shell when comparing against what CI computed.
 
-Three pieces of state no API reports in comparable form: the seed hashes the
-Supabase CLI keeps in its own schema, the rendered Auth emails, and the values
-of Fly's secrets. A deploy records the hash it applied of each in the project's
-`docs` bucket under `deploy-state/`, and a plan compares against that. A
-missing record reads as "cannot tell" and deploys. Fly's secrets are compared
-against the record rather than read back (that needs `flyctl`), so a secret
-changed outside a deploy is not detected; a rotated key or a changed bucket
-list is, because the record covers the values a deploy would import.
+The seed hashes the Supabase CLI keeps in its own schema and the rendered Auth
+emails have no API that reports them in comparable form, and Fly's API returns
+secret names and digests but never values. A deploy records the seed and
+template hashes, and for the workers the hash of the secrets it would import
+and the exact name/digest list Fly reports after setting them, in the project's
+`docs` bucket under `deploy-state/`; a plan compares against that. A missing
+record reads as "cannot tell" and deploys. The workers plan reads Fly's live
+secret names and digests through its GraphQL API and compares them with the
+recorded list, so a secret removed or changed outside a deploy plans workers.
+A rotated key or a changed bucket list also changes the desired-secrets hash.
+A record written without digests plans workers once, and its deploy records the
+list.
 
 `EAE_DEPS_CACHE` names a directory where the files `tool/bin/deps` fetches
 (`dependencies.tsv`) are kept between builds; a build copies what it finds

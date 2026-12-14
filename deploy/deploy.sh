@@ -9,6 +9,7 @@ COMPAT_DATE="2026-12-01"
 API="https://api.cloudflare.com/client/v4"
 SUPABASE_API="https://api.supabase.com/v1"
 MACHINES_API="https://api.machines.dev/v1"
+FLY_GRAPHQL_API="https://api.fly.io/graphql"
 COMMON=${COMMON:-}
 MAIL_TEMPLATES=${MAIL_TEMPLATES:-}
 API_DOCS_JQ=${API_DOCS_JQ:-"$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/api-docs.jq"}
@@ -77,12 +78,16 @@ curl_user() {
 # cannot see.
 HTTP_STATUS=""
 
-# What a service says when it refuses: Fly's {"error": ...}, the Management and
-# Storage APIs' {"message": ...}, Cloudflare's {"errors": [...]}.
+# What a service says when it refuses: Fly's {"error": ...}, the GraphQL
+# API's {"errors": [...]}, the Management and Storage APIs' {"message": ...},
+# Cloudflare's {"errors": [...]}.
 response_message() {
   jq -r 'if type == "object" then
       (.message // .error // .error_description
-        // ((.errors // []) | map("\(.code) \(.message)") | join("; ")) // empty)
+        // ((.errors // []) | map(
+          if type == "object" then
+            [.code, .message] | map(select(. != null) | tostring) | join(" ")
+          else tostring end) | join("; ")) // empty)
       | if type == "string" then . else tojson end
     elif type == "string" then . else empty end' "$WORK/http.body" 2>/dev/null |
     tr '\n' ' ' | cut -c1-300
@@ -935,10 +940,10 @@ project_show() {
       pooler: ($pooler | select(. != "")), anon_key: ($anon | select(. != ""))}' <<<"$project"
 }
 
-# What a deploy applied, read back from the project. Three steps own state no
-# API reports in a comparable form - the seed hashes the Supabase CLI keeps in
-# its own schema, the rendered Auth emails, the values of Fly's secrets - so
-# each records the hash it applied and --plan compares against that.
+# What a deploy applied, read back from the project: the seed hashes the
+# Supabase CLI keeps in its own schema, the rendered Auth emails and the
+# workers tag, secrets hash and Fly secret digests. Each step records its
+# marker in deploy-state and --plan compares against that.
 STATE_PATH="deploy-state"
 
 # The recorded state of app $1, as JSON, in $STATE; empty when nothing is
@@ -1370,9 +1375,41 @@ fly_app_exists() {
   [ "$HTTP_STATUS" != 404 ]
 }
 
-# Names and digests of app $1's secrets; a digest changes with its value.
+# Names and digests of app $1's secrets, sorted by name, from Fly's GraphQL
+# API; a digest changes with its value. Exit 3 when Fly says the app does not
+# exist.
 fly_digests() {
-  flyctl secrets list --app "$1" --json | jq -c 'map({Name, Digest}) | sort_by(.Name)'
+  local app=$1 payload
+  payload=$(jq -cn --arg app "$app" \
+    '{query: "query ($appName: String!) { app(name: $appName) { name secrets { name digest } } }",
+      variables: {appName: $app}}')
+  request workers "Fly GraphQL API" POST /graphql "" \
+    -H @<(printf 'Authorization: %s\n' "$FLY_API_TOKEN") \
+    -H 'Content-Type: application/json' \
+    --data-binary @- "$FLY_GRAPHQL_API" <<<"$payload" || return 1
+  if jq -e '(.errors // []) | length > 0' "$WORK/http.body" >/dev/null 2>&1; then
+    if jq -e '(.data | type == "object") and (.data.app == null)
+      and ([.errors[].message // ""] | all(test("Could not find App")))' \
+      "$WORK/http.body" >/dev/null 2>&1; then
+      return 3
+    fi
+    http_fail workers "Fly GraphQL API" POST /graphql
+    return 1
+  fi
+  if ! jq -e 'type == "object" and has("data")' "$WORK/http.body" >/dev/null 2>&1; then
+    http_fail workers "Fly GraphQL API" POST /graphql
+    return 1
+  fi
+  if jq -e '.data.app == null' "$WORK/http.body" >/dev/null 2>&1; then
+    return 3
+  fi
+  if ! jq -e '(.data.app | type) == "object" and (.data.app.secrets | type) == "array"' \
+    "$WORK/http.body" >/dev/null 2>&1; then
+    http_fail workers "Fly GraphQL API" POST /graphql
+    return 1
+  fi
+  jq -c '.data.app.secrets | map({Name: .name, Digest: .digest}) | sort_by(.Name)' \
+    "$WORK/http.body" || return 1
 }
 
 # The credentials of external bucket $1 come from PAVER_BUCKET_<NAME>_KEY
@@ -1462,6 +1499,7 @@ workers_secrets_tag() {
 # Machine state from the Fly API; the Machine is not started.
 check_workers() {
   local app want tag differences difference bucket name var key_var secret_var recorded
+  local digests recorded_digests fly_status=0
   [ -n "${FLY_API_TOKEN:-}" ] || die "workers: FLY_API_TOKEN is not set"
   project || return 0
   app=$(require .workers.fly.app)
@@ -1485,6 +1523,19 @@ check_workers() {
   recorded=$(jq -r '.secrets // empty' <<<"$STATE")
   [ "$recorded" = "$tag" ] ||
     drift "workers: ${app}: secrets differ from the last deploy (${tag}) recorded ${recorded:-nothing}" || true
+
+  digests=$(fly_digests "$app") || fly_status=$?
+  case $fly_status in
+    0) ;;
+    3)
+      drift "workers: Fly app ${app} is missing" || true
+      return 0
+      ;;
+    *) exit 1 ;;
+  esac
+  recorded_digests=$(jq -c '.digests // empty' <<<"$STATE")
+  [ "$recorded_digests" = "$digests" ] ||
+    drift "workers: ${app}: Fly secrets differ from the last deploy" || true
 
   [ "$PLAN" -eq 0 ] || return 0
   while read -r bucket; do    name=$(jq -r .name <<<"$bucket")
@@ -1595,7 +1646,8 @@ do_workers() {
     note "workers: ${app} already runs ${want} with these secrets; not built again"
   fi
   state_put workers "$(jq -cn --arg tag "$want" --arg secrets "$secret_tag" \
-    '{tag: $tag, secrets: $secrets}')" || true
+    --argjson digests "$after" \
+    '{tag: $tag, secrets: $secrets, digests: $digests}')" || true
 }
 
 down_external_buckets() {
