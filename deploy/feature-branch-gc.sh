@@ -27,6 +27,11 @@ declare -A delete_reasons=()
 targets=()
 unexpired=()
 
+die() {
+  printf 'eae-feature-branch-gc: %s\n' "$*" >&2
+  exit 1
+}
+
 queue_delete() {
   local ticket=$1 reason=$2
   [[ $ticket =~ ^eae-[0-9]+$ ]] || return 0
@@ -35,14 +40,22 @@ queue_delete() {
   targets+=("$ticket")
 }
 
-apps=$(flyctl apps list --org "$FLY_ORG" --json)
+# A list that cannot be read is never an empty one: every ticket's Worker would
+# read as one whose Fly app is gone, and be deleted.
+apps=$(flyctl apps list --org "$FLY_ORG" --json) ||
+  die "Fly API: could not list the apps of the org ${FLY_ORG}"
+jq -e 'type == "array"' <<<"$apps" >/dev/null ||
+  die "Fly API: the apps of the org ${FLY_ORG} are not a list"
 app_names=$(jq -r '.[] | (.Name // .name // empty)' <<<"$apps")
 while IFS= read -r app; do
   [[ $app =~ ^eae-[0-9]+-workers$ ]] || continue
   ticket=${app%-workers}
   fly_apps[$ticket]=$app
 
-  machines=$(flyctl machines list --app "$app" --json)
+  machines=$(flyctl machines list --app "$app" --json) ||
+    die "Fly API: could not list the Machines of ${app}"
+  jq -e 'type == "array"' <<<"$machines" >/dev/null ||
+    die "Fly API: the Machines of ${app} are not a list"
   updated=$(jq -r '
     [.[]?.config.env.EAE_FEATURE_BRANCH_UPDATED // empty
       | tostring | select(test("^[0-9]+$")) | tonumber]
@@ -67,14 +80,19 @@ scripts='[]'
 page=1
 pages=1
 while ((page <= pages)); do
-  body=$(curl --fail --silent --show-error \
+  status=$(curl --silent --show-error -o "$FLY_CONFIG_DIR/cloudflare.body" -w '%{http_code}' \
     --header @<(printf 'Authorization: Bearer %s\n' "$CLOUDFLARE_API_TOKEN") \
-    "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts?page=$page&per_page=100")
-  jq -e '.success == true' >/dev/null <<<"$body"
-  result=$(jq -c .result <<<"$body")
+    "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts?page=$page&per_page=100") ||
+    status=000
+  if [[ $status != 2?? ]] ||
+    ! jq -e '.success == true' "$FLY_CONFIG_DIR/cloudflare.body" >/dev/null 2>&1; then
+    die "Cloudflare API GET /accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts: HTTP $status $(jq -r '.errors // [] | map("\(.code) \(.message)") | join("; ")' "$FLY_CONFIG_DIR/cloudflare.body" 2>/dev/null)"
+  fi
+  result=$(jq -c .result "$FLY_CONFIG_DIR/cloudflare.body")
   scripts=$(jq -c --argjson result "$result" '. + $result' <<<"$scripts")
-  pages=$(jq -r '.result_info.total_pages // 1' <<<"$body")
-  [[ $pages =~ ^[0-9]+$ ]] || exit 1
+  pages=$(jq -r '.result_info.total_pages // 1' "$FLY_CONFIG_DIR/cloudflare.body")
+  [[ $pages =~ ^[0-9]+$ ]] ||
+    die "Cloudflare API GET /accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts: no page count"
   page=$((page + 1))
 done
 script_ids=$(jq -r '.[]?.id // empty' <<<"$scripts")

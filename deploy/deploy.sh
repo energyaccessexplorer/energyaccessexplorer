@@ -70,6 +70,48 @@ curl_user() {
   printf 'user = "%s"\n' "$value"
 }
 
+# A read of live state answers, says the thing does not exist, or refuses. Only
+# the service's own not-found answer is absence: an expired token, a rate limit
+# or a 5xx stops the run, because the path that reads absence creates what it
+# cannot see.
+HTTP_STATUS=""
+
+# What a service says when it refuses: Fly's {"error": ...}, the Management and
+# Storage APIs' {"message": ...}, Cloudflare's {"errors": [...]}.
+response_message() {
+  jq -r 'if type == "object" then
+      (.message // .error // .error_description
+        // ((.errors // []) | map("\(.code) \(.message)") | join("; ")) // empty)
+      | if type == "string" then . else tojson end
+    elif type == "string" then . else empty end' "$WORK/http.body" 2>/dev/null |
+    tr '\n' ' ' | cut -c1-300
+}
+
+# The one way a read fails, naming the app, the request and what the service
+# said. Never the body, the headers or the token.
+http_fail() {
+  printf 'eae-deploy: %s: %s %s %s: HTTP %s %s\n' \
+    "$1" "$2" "$3" "$4" "$HTTP_STATUS" "$(response_message)" >&2
+}
+
+# One request: the body in $WORK/http.body, the status in $HTTP_STATUS, 000
+# when it never answered. $1-$4 name it in a failure, $5 lists the statuses it
+# may read as absence, and the rest are curl's own. A body, if any, arrives on
+# stdin, so no secret is ever an argument.
+request() {
+  local app=$1 service=$2 method=$3 path=$4 absent=$5
+  shift 5
+  HTTP_STATUS=$(curl -sS -o "$WORK/http.body" -w '%{http_code}' "$@") || HTTP_STATUS=000
+  case $HTTP_STATUS in
+    2??) return 0 ;;
+  esac
+  case " $absent " in
+    *" $HTTP_STATUS "*) return 0 ;;
+  esac
+  http_fail "$app" "$service" "$method" "$path"
+  return 1
+}
+
 DRY_RUN=0
 CHECK=0
 PLAN=0
@@ -314,47 +356,60 @@ ${SUPABASE_ANON_KEY}" ;;
 }
 
 deploy() {
-  local app=$1
+  local app=$1 tag
   local config="$WORK/${app}.wrangler.json"
   if [ "$DRY_RUN" -eq 1 ]; then
     printf '\n%s.wrangler.json\n' "$app"
     jq . "$config"
     wrangler deploy --config "$config" --dry-run || die "${app}: dry run failed"
   else
+    tag=$(inputs_tag "$app")
     note "deploying ${app} (${WORK}/${app}.wrangler.json)"
-    wrangler deploy --config "$config" --tag "$(inputs_tag "$app")" || die "${app}: deploy failed"
+    wrangler deploy --config "$config" --tag "$tag" || die "${app}: deploy failed"
     DEPLOYED+=("$app")
+    live_tag "$app" "$tag"
   fi
 }
 
-# Cloudflare API reads; only `result` is printed, errors print their codes.
-cloudflare_response() {
-  local path=$1 body
-  body=$(curl -sS -H @<(bearer "$CLOUDFLARE_API_TOKEN") "${API}${path}") || return 1
-  if [ "$(jq -r .success <<<"$body")" != true ]; then
-    jq -r --arg p "$path" '"eae-deploy: GET \($p): " + (.errors // [] | map("\(.code) \(.message)") | join("; "))' \
-      <<<"$body" >&2
-    return 1
-  fi
-  printf '%s' "$body"
+# Cloudflare's own not-found is 10007, "Worker or workers.dev subdomain not
+# found"; a 404 carrying anything else is not absence.
+cloudflare_read() {
+  local app=$1 path=$2
+  request "$app" "Cloudflare API" GET "$path" 404 \
+    -H @<(bearer "$CLOUDFLARE_API_TOKEN") "${API}${path}" || return 1
+  [ "$HTTP_STATUS" = 404 ] || return 0
+  jq -e '([.errors[]?.code] | any(. == 10007))' "$WORK/http.body" >/dev/null 2>&1 && return 3
+  http_fail "$app" "Cloudflare API" GET "$path"
+  return 1
 }
 
+# The `result` of a read; a read that fails has already said why.
 cloudflare() {
-  cloudflare_response "$1" | jq -c .result
+  cloudflare_read "$1" "$2" || return $?
+  jq -c .result "$WORK/http.body"
 }
 
+# Every Worker in the account, a page at a time: a list that cannot be read is
+# never an empty one.
 cloudflare_scripts() {
-  local page=1 pages=1 body result scripts='[]'
+  local app=$1 page=1 pages=1 scripts='[]' result
   if [ -s "$WORK/scripts.json" ]; then
     cat "$WORK/scripts.json"
     return 0
   fi
   while [ "$page" -le "$pages" ]; do
-    body=$(cloudflare_response "/accounts/${CF_ACCOUNT}/workers/scripts?page=${page}&per_page=100") || return 1
-    result=$(jq -c .result <<<"$body")
+    cloudflare_read "$app" "/accounts/${CF_ACCOUNT}/workers/scripts?page=${page}&per_page=100" ||
+      return $?
+    result=$(jq -c .result "$WORK/http.body")
     scripts=$(jq -c --argjson result "$result" '. + $result' <<<"$scripts")
-    pages=$(jq -r '.result_info.total_pages // 1' <<<"$body")
-    case $pages in '' | *[!0-9]*) return 1 ;; esac
+    pages=$(jq -r '.result_info.total_pages // 1' "$WORK/http.body")
+    case $pages in
+      '' | *[!0-9]*)
+        printf 'eae-deploy: %s: Cloudflare API GET /accounts/%s/workers/scripts: no page count\n' \
+          "$app" "$CF_ACCOUNT" >&2
+        return 1
+        ;;
+    esac
     page=$((page + 1))
   done
   printf '%s' "$scripts" >"$WORK/scripts.json"
@@ -362,18 +417,13 @@ cloudflare_scripts() {
 }
 
 cloudflare_mutation() {
-  local method=$1 path=$2 body
-  body=$(curl -sS -X "$method" -H @<(bearer "$CLOUDFLARE_API_TOKEN") \
-    "${API}${path}") || return 1
+  local app=$1 method=$2 path=$3
+  shift 3
+  request "$app" "Cloudflare API" "$method" "$path" "" \
+    -X "$method" "$@" -H @<(bearer "$CLOUDFLARE_API_TOKEN") "${API}${path}" || return 1
   # Script deletion answers 204 with no body.
-  [ -n "$body" ] || return 0
-  if [ "$(jq -r .success <<<"$body")" != true ]; then
-    jq -r --arg m "$method" --arg p "$path" \
-      '"eae-deploy: \($m) \($p): " + (.errors // [] | map("\(.code) \(.message)") | join("; "))' \
-      <<<"$body" >&2
-    return 1
-  fi
-  jq -c .result <<<"$body"
+  [ -s "$WORK/http.body" ] || return 0
+  jq -c .result "$WORK/http.body" 2>/dev/null || true
 }
 
 worker_name() {
@@ -387,26 +437,51 @@ worker_name() {
 # The inputs tag of the Worker's live version; empty when the Worker is
 # missing.
 worker_tag() {
-  local name=$1 scripts version
-  scripts=$(cloudflare_scripts) || die "could not list Workers"
+  local app=$1 name=$2 scripts version
+  scripts=$(cloudflare_scripts "$app") || exit 1
   jq -e --arg n "$name" 'any(.[]; .id == $n)' <<<"$scripts" >/dev/null || return 0
-  version=$(cloudflare "/accounts/${CF_ACCOUNT}/workers/scripts/${name}/deployments" |
-    jq -r '.deployments | max_by(.created_on) | .versions | max_by(.percentage) | .version_id') ||
-    die "could not read the deployments of ${name}"
-  cloudflare "/accounts/${CF_ACCOUNT}/workers/scripts/${name}/versions/${version}" |
-    jq -r '(.annotations // .metadata.annotations // {})["workers/tag"] // "untagged"'
+  cloudflare_read "$app" "/accounts/${CF_ACCOUNT}/workers/scripts/${name}/deployments" ||
+    exit 1
+  version=$(jq -r '.result.deployments | max_by(.created_on)
+    | .versions | max_by(.percentage) | .version_id' "$WORK/http.body")
+  case $version in
+    '' | null) printf 'untagged'; return 0 ;;
+  esac
+  cloudflare_read "$app" "/accounts/${CF_ACCOUNT}/workers/scripts/${name}/versions/${version}" ||
+    exit 1
+  jq -r '(.result.annotations // .result.metadata.annotations // {})["workers/tag"]
+    // "untagged"' "$WORK/http.body"
 }
 
 check_worker() {
   local app=$1 name want have
   name=$(worker_name "$app")
   want=$(inputs_tag "$app")
-  have=$(worker_tag "$name")
+  have=$(worker_tag "$app" "$name") || exit 1
   case $have in
     "$want") note "${app}: ${name} is up to date (${want})" ;;
     "") drift "${app}: Worker ${name} is missing" || true ;;
     *) drift "${app}: ${name} runs ${have}, this tree builds ${want}" || true ;;
   esac
+}
+
+# Verifies an upload that has just landed: wrangler's exit says the bytes were
+# sent, the Worker's own tag says they are what now runs. A new version can take
+# a moment to appear.
+live_tag() {
+  local app=$1 want=$2 name have="" tries=0
+  name=$(worker_name "$app")
+  while :; do
+    rm -f "$WORK/scripts.json"
+    have=$(worker_tag "$app" "$name") || exit 1
+    [ "$have" = "$want" ] && break
+    tries=$((tries + 1))
+    [ "$tries" -lt 12 ] || break
+    sleep 5
+  done
+  [ "$have" = "$want" ] ||
+    die "${app}: ${name} reports ${have:-nothing}, not this tree's ${want}"
+  note "${app}: ${name} runs ${want}"
 }
 
 check_cloudflare() {
@@ -417,14 +492,22 @@ check_cloudflare() {
   [ "$app" = router ] || return 0
 
   want=$(jq -r .cloudflare.workers_dev "$ENV_FILE")
-  enabled=$(cloudflare "/accounts/${CF_ACCOUNT}/workers/scripts/${CF_NAME}/subdomain" 2>/dev/null |
-    jq -r '.enabled' || echo missing)
-  [ "$enabled" = "$want" ] || drift "router: workers.dev is ${enabled}, not ${want}" || true
+  local status=0
+  cloudflare_read router "/accounts/${CF_ACCOUNT}/workers/scripts/${CF_NAME}/subdomain" ||
+    status=$?
+  case $status in
+    0)
+      enabled=$(jq -r '.result.enabled' "$WORK/http.body")
+      [ "$enabled" = "$want" ] || drift "router: workers.dev is ${enabled}, not ${want}" || true
+      ;;
+    3) ;; # check_worker has already reported the Worker missing
+    *) exit 1 ;;
+  esac
 
   # Custom domains are the routes the router owns outright; a hostname
   # attached to another Worker is drift too.
   local domains missing extra
-  domains=$(cloudflare "/accounts/${CF_ACCOUNT}/workers/domains") || die "router: could not list custom domains"
+  domains=$(cloudflare router "/accounts/${CF_ACCOUNT}/workers/domains") || exit 1
   want=$(jq -c '[.cloudflare.routes[] | select(.custom_domain == true) | .pattern] | sort' "$ENV_FILE")
   missing=$(jq -r --arg n "$CF_NAME" --argjson want "$want" \
     '$want - [.[] | select(.service == $n) | .hostname] | join(", ")' <<<"$domains")
@@ -465,7 +548,7 @@ unchanged() {
   project
   name=$(worker_name "$app")
   want=$(inputs_tag "$app")
-  have=$(worker_tag "$name")
+  have=$(worker_tag "$app" "$name") || exit 1
   [ "$have" = "$want" ] || return 1
   note "${app}: ${name} already runs ${want}; not built again"
 }
@@ -499,49 +582,30 @@ deps_keep() {
 }
 
 do_setup() {
-  local want current response
+  local want current status=0
   want=$(require .cloudflare.workers_subdomain)
   if [ "$DRY_RUN" -eq 1 ]; then
     note "setup: would ensure the workers.dev subdomain is '${want}'"
     return
   fi
+  [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || die "setup: CLOUDFLARE_API_TOKEN is not set"
+
+  # 10007: the account has no workers.dev subdomain yet, which cloudflare_read
+  # is the only reader to call absence.
+  cloudflare_read setup "/accounts/${CF_ACCOUNT}/workers/subdomain" || status=$?
+  case $status in
+    0) current=$(jq -r '.result.subdomain // empty' "$WORK/http.body") ;;
+    3) current="" ;;
+    *) exit 1 ;;
+  esac
+
   if [ "$CHECK" -eq 1 ] || [ "$PLAN" -eq 1 ]; then
-    [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || die "setup: CLOUDFLARE_API_TOKEN is not set"
-    current=$(cloudflare "/accounts/${CF_ACCOUNT}/workers/subdomain" 2>/dev/null |
-      jq -r '.subdomain // empty' || true)
     if [ "$current" = "$want" ]; then
       note "setup: workers.dev subdomain is '${want}'"
     else
       drift "setup: workers.dev subdomain is '${current:-unclaimed}', not '${want}'" || true
     fi
     return
-  fi
-
-  # Never echo a body: only `success`, `errors` and the subdomain are read.
-  call_result() {
-    local body
-    body=$(cat)
-    if [ "$(printf '%s' "$body" | jq -r '.success')" != true ]; then
-      printf '%s' "$body" |
-        jq -r '"setup: " + (.errors // [] | map("\(.code) \(.message)") | join("; "))' >&2
-      return 1
-    fi
-    printf '%s' "$body" | jq -r '.result.subdomain // empty'
-  }
-
-  call() {
-    curl -sS -H @<(bearer "$CLOUDFLARE_API_TOKEN") "$@" | call_result
-  }
-
-  # 10007: the account has no workers.dev subdomain yet.
-  response=$(curl -sS -H @<(bearer "$CLOUDFLARE_API_TOKEN") \
-    "${API}/accounts/${CF_ACCOUNT}/workers/subdomain") ||
-    die "setup: request to the Cloudflare API failed"
-  if printf '%s' "$response" | jq -e '.errors // [] | any(.code == 10007)' >/dev/null; then
-    current=""
-  else
-    current=$(printf '%s' "$response" | call_result) ||
-      die "setup: could not read the account's workers.dev subdomain"
   fi
 
   if [ "$current" = "$want" ]; then
@@ -552,9 +616,9 @@ do_setup() {
     die "setup: the account's workers.dev subdomain is '${current}', not '${want}' — set cloudflare.workers_subdomain in ${ENV_SOURCE} to match"
   fi
 
-  call -X PUT -H 'Content-Type: application/json' \
-    --data "$(jq -cn --arg s "$want" '{subdomain: $s}')" \
-    "${API}/accounts/${CF_ACCOUNT}/workers/subdomain" >/dev/null ||
+  cloudflare_mutation setup PUT "/accounts/${CF_ACCOUNT}/workers/subdomain" \
+    -H 'Content-Type: application/json' \
+    --data "$(jq -cn --arg s "$want" '{subdomain: $s}')" >/dev/null ||
     die "setup: could not claim the workers.dev subdomain '${want}'"
   note "setup: workers.dev subdomain set to '${want}'"
 }
@@ -666,71 +730,112 @@ do_admin() {
 }
 
 # Management API calls. Bodies travel on stdin, and responses, which can hold
-# secret keys, stay in memory and out of the terminal: an error prints only the
-# status and the API's message.
+# secret keys, stay in the working directory and out of the terminal: a failure
+# prints only the status and the API's own message.
 management() {
-  local method=$1 path=$2 body=${3:-} out status
-  out=$(printf '%s' "$body" | curl -sS -w '\n%{http_code}' \
-    -X "$method" -H @<(bearer "$SUPABASE_ACCESS_TOKEN") \
-    -H 'Content-Type: application/json' ${body:+--data-binary @-} \
-    "${SUPABASE_API}${path}") || return 1
-  status=${out##*$'\n'}
-  out=${out%$'\n'*}
-  case $status in
-    2??) printf '%s' "$out" ;;
-    *)
-      printf 'eae-deploy: %s %s: HTTP %s %s\n' "$method" "$path" "$status" \
-        "$(jq -r '.message // empty' <<<"$out" 2>/dev/null)" >&2
-      return 1
-      ;;
-  esac
+  local app=$1 method=$2 path=$3 body=${4:-}
+  printf '%s' "$body" |
+    request "$app" "Supabase Management API" "$method" "$path" "" \
+      -X "$method" -H @<(bearer "$SUPABASE_ACCESS_TOKEN") \
+      -H 'Content-Type: application/json' ${body:+--data-binary @-} \
+      "${SUPABASE_API}${path}" || return 1
+  cat "$WORK/http.body"
+}
+
+# A Management API read; a 404 is absence only when $3 says so.
+management_read() {
+  local app=$1 path=$2 absent=${3:-}
+  request "$app" "Supabase Management API" GET "$path" "$absent" \
+    -H @<(bearer "$SUPABASE_ACCESS_TOKEN") "${SUPABASE_API}${path}" || return 1
+  if [ -n "$absent" ] && [ "$HTTP_STATUS" = 404 ]; then
+    return 3
+  fi
+  cat "$WORK/http.body"
 }
 
 # The project's secret API key, held in memory only: Storage writes and Fly
 # secrets read it from here.
 secret_key() {
+  local keys
   if [ -z "$SUPABASE_SECRET_KEY" ]; then
-    SUPABASE_SECRET_KEY=$(management GET "/projects/${SUPABASE_REF}/api-keys?reveal=true" |
-      jq -er 'map(select(.type == "secret")) + map(select(.name == "service_role"))
-        | first | .api_key' 2>/dev/null) || die "could not read the project's secret API key"
+    keys=$(management_read supabase "/projects/${SUPABASE_REF}/api-keys?reveal=true") || exit 1
+    SUPABASE_SECRET_KEY=$(jq -er 'map(select(.type == "secret"))
+      + map(select(.name == "service_role")) | first | .api_key' <<<"$keys" 2>/dev/null) ||
+      die "could not read the project's secret API key"
   fi
 }
 
+# Storage writes: 2xx or the run stops.
 storage() {
-  local method=$1 path=$2 body=${3:-} status
-  status=$(printf '%s' "$body" | curl -sS -o "$WORK/storage.out" -w '%{http_code}' \
-    -X "$method" -H @<(key_headers "$SUPABASE_SECRET_KEY") \
-    -H 'Content-Type: application/json' ${body:+--data-binary @-} \
-    "${SUPABASE_URL}/storage/v1${path}") || return 1
-  case $status in
-    2??) cat "$WORK/storage.out" ;;
-    *)
-      printf 'eae-deploy: storage %s %s: HTTP %s %s\n' "$method" "$path" "$status" \
-        "$(jq -r '.message // empty' "$WORK/storage.out" 2>/dev/null)" >&2
-      return 1
-      ;;
-  esac
+  local app=$1 method=$2 path=$3 body=${4:-}
+  printf '%s' "$body" |
+    request "$app" "Supabase Storage" "$method" "$path" "" \
+      -X "$method" -H @<(key_headers "$SUPABASE_SECRET_KEY") \
+      -H 'Content-Type: application/json' ${body:+--data-binary @-} \
+      "${SUPABASE_URL}/storage/v1${path}" || return 1
+  cat "$WORK/http.body"
+}
+
+# A Storage read; absence is what Storage says it is, and only when $3 says the
+# read may be absent. Storage answers a missing object with a 404, or with a 400
+# whose body says not_found ({"statusCode":"404","error":"not_found"}); any
+# other 400 is an error like any other.
+storage_get() {
+  local app=$1 path=$2 absent=${3:-}
+  request "$app" "Supabase Storage" GET "$path" "${absent:+$absent 400}" \
+    -H @<(key_headers "$SUPABASE_SECRET_KEY") "${SUPABASE_URL}/storage/v1${path}" || return 1
+  if [ -n "$absent" ]; then
+    case $HTTP_STATUS in
+      404) return 3 ;;
+      400)
+        jq -e '(.error == "not_found") or (.statusCode == "404")' "$WORK/http.body" >/dev/null 2>&1 &&
+          return 3
+        http_fail "$app" "Supabase Storage" GET "$path"
+        return 1
+        ;;
+    esac
+  fi
+  cat "$WORK/http.body"
 }
 
 # The project as the Management API reports it, which is what
 # `supabase-project show` prints: the plan runs without that CLI. Exit 3 when
-# the organization has no project of that name.
+# the organization has no project of that name; a read that fails is an error,
+# never an absence.
 project_show() {
-  local org name ref project pooler anon
+  local org name ref body project pooler anon status=0
   org=$(require .supabase.organization)
   name=$(require .supabase.name)
-  ref=$(management GET "/organizations/${org}/projects?search=${name}" |
-    jq -er --arg n "$name" '[.projects[] | select(.name == $n)]
-      | if length > 1 then error("several projects are named \($n)") else (first.ref // "") end') ||
-    return 1
+  body=$(management_read supabase "/organizations/${org}/projects?search=${name}") || exit 1
+  ref=$(jq -er --arg n "$name" '[.projects[] | select(.name == $n)]
+      | if length > 1 then error("several projects are named \($n)") else (first.ref // "") end' \
+    <<<"$body") || die "supabase: could not choose the project named ${name}"
   [ -n "$ref" ] || return 3
-  project=$(management GET "/projects/${ref}") || return 1
-  pooler=$(management GET "/projects/${ref}/config/database/pooler" 2>/dev/null |
-    jq -r '[.[] | select(.database_type == "PRIMARY")] | first |
-      if . == null then empty else "\(.db_host):\(.db_port)" end' || true)
-  anon=$(management GET "/projects/${ref}/api-keys" 2>/dev/null |
-    jq -r '(map(select(.name == "anon")) + map(select(.type == "publishable")))
-      | map(.api_key // empty) | first // empty' || true)
+  project=$(management_read supabase "/projects/${ref}") || exit 1
+  # A 404 is a project without that config yet, which the client reports as
+  # absent; anything else is an error.
+  status=0
+  management_read supabase "/projects/${ref}/config/database/pooler" 404 >/dev/null ||
+    status=$?
+  case $status in
+    0)
+      pooler=$(jq -r '[.[] | select(.database_type == "PRIMARY")] | first |
+        if . == null then empty else "\(.db_host):\(.db_port)" end' \
+        "$WORK/http.body" 2>/dev/null || true)
+      ;;
+    3) pooler="" ;;
+    *) exit 1 ;;
+  esac
+  status=0
+  management_read supabase "/projects/${ref}/api-keys" 404 >/dev/null || status=$?
+  case $status in
+    0)
+      anon=$(jq -r '(map(select(.name == "anon")) + map(select(.type == "publishable")))
+        | map(.api_key // empty) | first // empty' "$WORK/http.body" 2>/dev/null || true)
+      ;;
+    3) anon="" ;;
+    *) exit 1 ;;
+  esac
   jq -c --arg pooler "$pooler" --arg anon "$anon" \
     '{ref: .ref, url: "https://\(.ref).supabase.co", region, status,
       pooler: ($pooler | select(. != "")), anon_key: ($anon | select(. != ""))}' <<<"$project"
@@ -742,28 +847,31 @@ project_show() {
 # each records the hash it applied and --plan compares against that.
 STATE_PATH="deploy-state"
 
-# The recorded state of app $1, as JSON; empty when nothing is recorded.
+# The recorded state of app $1, as JSON, in $STATE; empty when nothing is
+# recorded, which means a deploy. A record that cannot be read stops the run.
+STATE=""
 state_get() {
+  local status=0
   secret_key
-  storage GET "/object/authenticated/docs/${STATE_PATH}/$1.json" 2>/dev/null | jq -c . 2>/dev/null
+  storage_get supabase "/object/authenticated/docs/${STATE_PATH}/$1.json" 404 >/dev/null ||
+    status=$?
+  case $status in
+    0) STATE=$(jq -c . "$WORK/http.body") || exit 1 ;;
+    3) STATE="" ;;
+    *) exit 1 ;;
+  esac
 }
 
 # Records app $1's state. A deploy that cannot record it still deployed, and
 # the next plan deploys it again rather than guessing.
 state_put() {
-  local app=$1 body=$2 status
+  local app=$1 body=$2
   secret_key
-  status=$(printf '%s' "$body" | curl -sS -o "$WORK/state.out" -w '%{http_code}' \
-    -X POST -H @<(key_headers "$SUPABASE_SECRET_KEY") \
-    -H 'Content-Type: application/json' -H 'x-upsert: true' \
-    --data-binary @- \
-    "${SUPABASE_URL}/storage/v1/object/docs/${STATE_PATH}/${app}.json") || status=000
-  if [ "$status" = 200 ]; then
-    return 0
-  fi
-  printf 'eae-deploy: warning: could not record the deploy state of %s (HTTP %s)\n' \
-    "$app" "$status" >&2
-  return 1
+  printf '%s' "$body" |
+    request "$app" "Supabase Storage" POST "/object/docs/${STATE_PATH}/${app}.json" "" \
+      -H @<(key_headers "$SUPABASE_SECRET_KEY") -H 'Content-Type: application/json' \
+      -H 'x-upsert: true' --data-binary @- \
+      "${SUPABASE_URL}/storage/v1/object/docs/${STATE_PATH}/${app}.json"
 }
 
 # Reports a difference; under --check and --plan it is only reported and
@@ -810,7 +918,13 @@ project() {
       drift "supabase: project ${name} is missing" || true
       return 1
       ;;
-    3:*) die "supabase: there is no project ${name} yet; the supabase step creates it" ;;
+    3:*)
+      [ "$PLAN" -eq 0 ] ||
+        die "supabase: there is no project ${name} yet; the supabase step creates it"
+      PROJECT_MISSING=1
+      drift "supabase: project ${name} is missing" || true
+      return 1
+      ;;
     *) die "supabase: could not look up the project ${name}" ;;
   esac
 
@@ -842,7 +956,7 @@ project() {
 # compare as a set.
 converge() {
   local label=$1 path=$2 want=$3 have changed
-  have=$(management GET "$path") || die "supabase: could not read ${label}"
+  have=$(management_read supabase "$path") || exit 1
   changed=$(jq -c --argjson want "$want" '
     def norm($k): if $k == "uri_allow_list" then (. // "" | split(",") | map(select(. != "")) | sort) else . end;
     . as $have | $want
@@ -864,7 +978,8 @@ converge() {
     [ -n "${SUPABASE_SMTP_PASS:-}" ] || die "supabase: SMTP differs and SUPABASE_SMTP_PASS is not set"
     changed=$(jq -c --arg p "$SUPABASE_SMTP_PASS" '. + {smtp_pass: $p}' <<<"$changed")
   fi
-  management PATCH "$path" "$changed" >/dev/null || die "supabase: could not set ${label}"
+  management supabase PATCH "$path" "$changed" >/dev/null ||
+    die "supabase: could not set ${label}"
   changed=""
   note "supabase: ${label} set"
 }
@@ -906,21 +1021,24 @@ seeds_tag() {
 }
 
 supabase_migrations() {
-  local src="$WORK/src/database" here applied unknown pending seeds
+  local src="$WORK/src/database" here applied unknown pending seeds history
   [ -n "$SUPABASE_POOLER" ] || [ "$PLAN" -eq 1 ] ||
     die "supabase: ${SUPABASE_REF} reports no pooler"
   extract database
   here=$(find "$src/supabase/migrations" -maxdepth 1 -name '*.sql' -exec basename {} \; |
     sed -n 's/^\([0-9][0-9]*\)_.*\.sql$/\1/p' | sort)
-  applied=$(management GET "/projects/${SUPABASE_REF}/database/migrations" | jq -r '.[].version' | sort) ||
-    die "supabase: could not read the migration history"
+  # An unreadable history is not an empty one: it would read as every migration
+  # pending and as migrations database/ lacks.
+  history=$(management_read supabase "/projects/${SUPABASE_REF}/database/migrations") || exit 1
+  applied=$(jq -r '.[].version' <<<"$history" | sort) || exit 1
   unknown=$(comm -13 <(printf '%s\n' "$here") <(printf '%s\n' "$applied") | grep . || true)
   [ -z "$unknown" ] ||
     die "supabase: the project has migrations database/ lacks: $(printf '%s' "$unknown" | tr '\n' ' ')"
   pending=$(comm -23 <(printf '%s\n' "$here") <(printf '%s\n' "$applied") | grep . || true)
   [ -z "$pending" ] || drift "supabase: migrations pending: $(printf '%s' "$pending" | tr '\n' ' ')" || true
   if [ "$PLAN" -eq 1 ]; then
-    [ "$(state_get supabase | jq -r '.seeds // empty')" = "$(seeds_tag)" ] ||
+    state_get supabase
+    [ "$(jq -r '.seeds // empty' <<<"$STATE")" = "$(seeds_tag)" ] ||
       drift "supabase: seeds differ from the last deploy ($(seeds_tag))" || true
     return 0
   fi
@@ -929,12 +1047,14 @@ supabase_migrations() {
   [ -z "$seeds" ] || drift "supabase: seeds pending: $(printf '%s' "$seeds" | tr '\n' ' ')" || true
   if [ -z "$pending$seeds" ]; then
     note "supabase: migrations and seeds up to date ($(printf '%s\n' "$applied" | grep -c .) migrations applied)"
+    [ "$CHECK" -eq 1 ] || state_put supabase "$(jq -cn --arg seeds "$(seeds_tag)" '{seeds: $seeds}')" || true
     return 0
   fi
   [ "$CHECK" -eq 0 ] || return 0
 
   db_push >&2 || die "supabase: db push failed"
-  applied=$(management GET "/projects/${SUPABASE_REF}/database/migrations" | jq -r '.[].version' | sort)
+  history=$(management_read supabase "/projects/${SUPABASE_REF}/database/migrations") || exit 1
+  applied=$(jq -r '.[].version' <<<"$history" | sort) || exit 1
   [ -z "$(comm -23 <(printf '%s\n' "$here") <(printf '%s\n' "$applied") | grep . || true)" ] ||
     die "supabase: migrations still pending after db push"
   [ -z "$(pending_seeds)" ] || die "supabase: seeds still pending after db push"
@@ -945,28 +1065,32 @@ supabase_migrations() {
 # The REST API's OpenAPI description, public for hosted readers; Supabase
 # serves it to secret keys only.
 supabase_api_docs() {
-  local object="docs/rest-api.json" status
+  local object="docs/rest-api.json" status=0
   secret_key
-  status=$(curl -sS -o "$WORK/openapi.json" -w '%{http_code}' -H @<(key_headers "$SUPABASE_SECRET_KEY") \
-    "${SUPABASE_URL}/rest/v1/") ||
-    die "supabase: could not read the REST API's description"
-  [ "$status" = 200 ] || die "supabase: the REST API's description: HTTP ${status}"
+  request supabase "Supabase REST API" GET / "" \
+    -H @<(key_headers "$SUPABASE_SECRET_KEY") "${SUPABASE_URL}/rest/v1/" || exit 1
   jq --arg host "${SUPABASE_URL#*://}" --arg scheme "${SUPABASE_URL%%://*}" \
-    -f "$API_DOCS_JQ" "$WORK/openapi.json" >"$WORK/rest-api.json"
+    -f "$API_DOCS_JQ" "$WORK/http.body" >"$WORK/rest-api.json" ||
+    die "supabase: could not read the REST API's description"
 
-  status=$(curl -sS -o "$WORK/rest-api.live" -w '%{http_code}' -H @<(key_headers "$SUPABASE_SECRET_KEY") \
-    "${SUPABASE_URL}/storage/v1/object/authenticated/${object}") || status=000
-  if [ "$status" = 200 ] && cmp -s "$WORK/rest-api.live" "$WORK/rest-api.json"; then
-    note "supabase: API docs up to date"
-    return
-  fi
+  storage_get supabase "/object/authenticated/${object}" 404 >/dev/null || status=$?
+  case $status in
+    0)
+      cmp -s "$WORK/http.body" "$WORK/rest-api.json" && {
+        note "supabase: API docs up to date"
+        return
+      }
+      ;;
+    3) ;; # nothing published yet
+    *) exit 1 ;;
+  esac
   drift "supabase: API docs at ${object} differ" || return 0
 
-  status=$(curl -sS -o "$WORK/rest-api.out" -w '%{http_code}' -X POST \
+  request supabase "Supabase Storage" POST "/object/${object}" "" \
     -H @<(key_headers "$SUPABASE_SECRET_KEY") \
     -H 'Content-Type: application/json' -H 'x-upsert: true' -H 'Cache-Control: max-age=60' \
-    --data-binary "@$WORK/rest-api.json" "${SUPABASE_URL}/storage/v1/object/${object}") || status=000
-  [ "$status" = 200 ] || die "supabase: could not publish ${object}: HTTP ${status}"
+    --data-binary "@$WORK/rest-api.json" "${SUPABASE_URL}/storage/v1/object/${object}" ||
+    die "supabase: could not publish ${object}"
   note "supabase: API docs published at ${SUPABASE_URL}/storage/v1/object/public/${object}"
 }
 
@@ -975,13 +1099,13 @@ supabase_api_docs() {
 supabase_buckets() {
   local have bucket id current changed
   secret_key
-  have=$(storage GET /bucket) || die "supabase: could not list the buckets"
+  have=$(storage_get supabase /bucket) || exit 1
   while read -r bucket; do
     id=$(jq -r .name <<<"$bucket")
     current=$(jq -c --arg id "$id" 'map(select(.id == $id)) | first // empty' <<<"$have")
     if [ -z "$current" ]; then
       drift "supabase: bucket ${id} is missing" || continue
-      storage POST /bucket "$(jq -c '{id: .name} + .' <<<"$bucket")" >/dev/null ||
+      storage supabase POST /bucket "$(jq -c '{id: .name} + .' <<<"$bucket")" >/dev/null ||
         die "supabase: could not create bucket ${id}"
       note "supabase: bucket ${id} created"
       continue
@@ -992,7 +1116,7 @@ supabase_buckets() {
       continue
     fi
     drift "supabase: bucket ${id}: $(jq -r 'keys | join(", ")' <<<"$changed") differ" || continue
-    storage PUT "/bucket/${id}" "$(jq -c --argjson have "$current" \
+    storage supabase PUT "/bucket/${id}" "$(jq -c --argjson have "$current" \
       '{public: $have.public} + del(.name)' <<<"$bucket")" >/dev/null ||
       die "supabase: could not update bucket ${id}"
     note "supabase: bucket ${id} set"
@@ -1050,7 +1174,8 @@ do_auth() {
     return
   fi
   if [ "$PLAN" -eq 1 ]; then
-    [ "$(state_get auth | jq -r '.templates // empty')" = "$(auth_tag)" ] ||
+    state_get auth
+    [ "$(jq -r '.templates // empty' <<<"$STATE")" = "$(auth_tag)" ] ||
       drift "auth: email templates differ from the last deploy ($(auth_tag))" || true
     return
   fi
@@ -1106,11 +1231,14 @@ push_workers_image() {
 }
 
 # The Machines of app $1 as the Machines API reports them; none of them is
-# started or listed through flyctl.
+# started or listed through flyctl. A failure is an error: none of the callers
+# has yet read the 404 that would mean the app is gone.
 fly_machines() {
-  local body
-  body=$(curl -sS -H @<(bearer "$FLY_API_TOKEN") "${MACHINES_API}/apps/$1/machines") || return 1
-  jq -c 'if type == "array" then . else .machines end' <<<"$body"
+  request workers "Fly Machines API" GET "/apps/$1/machines" "" \
+    -H @<(bearer "$FLY_API_TOKEN") "${MACHINES_API}/apps/$1/machines" || return 1
+  jq -c 'if type == "array" then .
+    elif (.machines | type) == "array" then .machines
+    else error("not a list of Machines") end' "$WORK/http.body"
 }
 
 # What differs between app $1's Machines and tag $2, one line each: nothing
@@ -1120,7 +1248,7 @@ workers_differences() {
   region=$(require .workers.fly.region)
   size=$(require .workers.fly.vm_size)
   memory=$(require .workers.fly.memory)
-  machines=$(fly_machines "$app") || die "workers: could not list the Machines of ${app}"
+  machines=$(fly_machines "$app") || exit 1
   jq -r --arg region "$region" --arg size "$size" --arg memory "$memory" --arg want "$want" \
     --arg updated "$FEATURE_BRANCH_UPDATED" --argjson feature_branch "$FEATURE_BRANCH" --argjson check "$CHECK" '
     def mb: ascii_downcase | capture("^(?<n>[0-9]+)(?<u>gb|mb)$")
@@ -1139,12 +1267,13 @@ workers_differences() {
       ] | .[] end' <<<"$machines" || die "workers: could not read the Machines of ${app}"
 }
 
-# Whether app $1 exists in the org's account, without listing them all.
+# Whether app $1 exists. The Machines API's own 404 is the only answer that
+# says it does not: an expired token says nothing about the app, and the path
+# that reads absence creates.
 fly_app_exists() {
-  local status
-  status=$(curl -sS -o /dev/null -w '%{http_code}' -H @<(bearer "$FLY_API_TOKEN") \
-    "${MACHINES_API}/apps/$1") || return 1
-  [ "$status" = 200 ]
+  request workers "Fly Machines API" GET "/apps/$1" 404 \
+    -H @<(bearer "$FLY_API_TOKEN") "${MACHINES_API}/apps/$1" || exit 1
+  [ "$HTTP_STATUS" != 404 ]
 }
 
 # Names and digests of app $1's secrets; a digest changes with its value.
@@ -1258,7 +1387,8 @@ check_workers() {
 
   secret_key
   tag=$(workers_secrets_tag "$(workers_secret_lines)")
-  recorded=$(state_get workers | jq -r '.secrets // empty')
+  state_get workers
+  recorded=$(jq -r '.secrets // empty' <<<"$STATE")
   [ "$recorded" = "$tag" ] ||
     drift "workers: ${app}: secrets differ from the last deploy (${tag}) recorded ${recorded:-nothing}" || true
 
@@ -1386,13 +1516,13 @@ down_external_buckets() {
 down_cloudflare() {
   local names scripts domains zones routes name id hostname zone pattern
   names=$(jq -nc --arg n "$CF_NAME" '[$n] + ["common", "login", "website", "tool", "admin" | $n + "-" + .]')
-  scripts=$(cloudflare_scripts) || die "down: could not list Workers"
-  domains=$(cloudflare "/accounts/${CF_ACCOUNT}/workers/domains") || die "down: could not list custom domains"
+  scripts=$(cloudflare_scripts down) || exit 1
+  domains=$(cloudflare down "/accounts/${CF_ACCOUNT}/workers/domains") || exit 1
 
   # Detach only hostnames owned by this environment's Workers.
   while IFS=$'\t' read -r id hostname; do
     [ -n "$id" ] || continue
-    cloudflare_mutation DELETE "/accounts/${CF_ACCOUNT}/workers/domains/${id}" >/dev/null ||
+    cloudflare_mutation down DELETE "/accounts/${CF_ACCOUNT}/workers/domains/${id}" >/dev/null ||
       die "down: could not detach custom domain ${hostname}"
     note "down: detached custom domain ${hostname}"
   done < <(jq -r --argjson names "$names" \
@@ -1400,13 +1530,13 @@ down_cloudflare() {
 
   # Script listings name their regular routes, but route deletion is zonal.
   if jq -e 'any(.[]; (.routes // []) | length > 0)' <<<"$scripts" >/dev/null; then
-    zones=$(cloudflare "/zones?per_page=50") || die "down: could not list zones holding Worker routes"
+    zones=$(cloudflare down "/zones?per_page=50") || exit 1
     while read -r zone; do
       [ -n "$zone" ] || continue
-      routes=$(cloudflare "/zones/${zone}/workers/routes") || die "down: could not list Worker routes in zone ${zone}"
+      routes=$(cloudflare down "/zones/${zone}/workers/routes") || exit 1
       while IFS=$'\t' read -r id pattern; do
         [ -n "$id" ] || continue
-        cloudflare_mutation DELETE "/zones/${zone}/workers/routes/${id}" >/dev/null ||
+        cloudflare_mutation down DELETE "/zones/${zone}/workers/routes/${id}" >/dev/null ||
           die "down: could not delete route ${pattern}"
         note "down: deleted route ${pattern}"
       done < <(jq -r --argjson names "$names" \
@@ -1417,7 +1547,7 @@ down_cloudflare() {
   # Router first, so its service bindings are gone before the app Workers.
   for name in $(jq -r '.[]' <<<"$names"); do
     if jq -e --arg n "$name" 'any(.[]; .id == $n)' <<<"$scripts" >/dev/null; then
-      cloudflare_mutation DELETE "/accounts/${CF_ACCOUNT}/workers/scripts/${name}" >/dev/null ||
+      cloudflare_mutation down DELETE "/accounts/${CF_ACCOUNT}/workers/scripts/${name}" >/dev/null ||
         die "down: could not delete Worker ${name}"
       note "down: deleted Worker ${name}"
     else
@@ -1444,7 +1574,8 @@ down_supabase() {
   case $status in
     0)
       ref=$(jq -r .ref <<<"$info")
-      management DELETE "/projects/${ref}" >/dev/null || die "down: could not delete Supabase project ${name}"
+      management down DELETE "/projects/${ref}" >/dev/null ||
+        die "down: could not delete Supabase project ${name}"
       note "down: deleted Supabase project ${name} (${ref})"
       ;;
     3) note "down: Supabase project ${name} is already absent" ;;
@@ -1508,9 +1639,11 @@ do_router() {
 }
 
 # A green deploy means the served bytes match this build, not that wrangler
-# exited 0. Query-bust so a cached copy cannot satisfy the gate.
+# exited 0. Everything here is checked through whatever serves it: the Fly app
+# by itself, and the site through the router, which is the only thing that
+# routes /common to its Worker and only new once the router is deployed.
 smoke() {
-  local path code failed=0 tries=0 name want got
+  local path code failed=0 tries=0 name want got manifest
 
   if deployed workers; then
     for name in paver departer; do
@@ -1533,25 +1666,25 @@ smoke() {
     done
   fi
 
-  # A newly claimed workers.dev subdomain takes a while to resolve.
-  until curl -sS -o /dev/null -m 10 "${ORIGIN}/" 2>/dev/null; do
-    tries=$((tries + 1))
-    [ "$tries" -lt 18 ] || die "smoke: ${ORIGIN} does not answer"
-    sleep 10
-  done
-
-  if deployed common; then
-    if curl -fsS "${ORIGIN}/common/manifest.json?verify=$(date +%s)" -o "$WORK/served-manifest.json" &&
-      cmp -s "$STAGE/common/manifest.json" "$WORK/served-manifest.json"; then
-      note "smoke: ${ORIGIN}/common/manifest.json matches the build"
-    else
-      printf 'eae-deploy: smoke: %s/common/manifest.json does not match the build\n' \
-        "$ORIGIN" >&2
-      failed=1
-    fi
-  fi
-
   if deployed router; then
+    # A newly claimed workers.dev subdomain takes a while to resolve.
+    until curl -sS -o /dev/null -m 10 "${ORIGIN}/" 2>/dev/null; do
+      tries=$((tries + 1))
+      [ "$tries" -lt 18 ] || die "smoke: ${ORIGIN} does not answer"
+      sleep 10
+    done
+
+    manifest="${ORIGIN}/common/manifest.json?verify=$(date +%s)"
+    if ! curl -fsS "$manifest" -o "$WORK/served-manifest.json"; then
+      printf 'eae-deploy: smoke: %s does not answer\n' "$manifest" >&2
+      failed=1
+    elif deployed common && ! cmp -s "$STAGE/common/manifest.json" "$WORK/served-manifest.json"; then
+      printf 'eae-deploy: smoke: %s does not match the build\n' "$manifest" >&2
+      failed=1
+    else
+      note "smoke: ${manifest} served"
+    fi
+
     for path in "/" "/login/" "/tool/s/" "/admin/"; do
       code=$(curl -sS -o /dev/null -w '%{http_code}' "${ORIGIN}${path}?verify=$(date +%s)" || true)
       if [ "$code" = 200 ]; then

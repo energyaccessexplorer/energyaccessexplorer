@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Runs `deploy.sh --plan staging all` against stubbed APIs to prove the plan
-# decides from what is live: with every Worker tagged as the tree computes and
-# every recorded marker current, it must report nothing to do. Needs a
-# checkout (git) and environments/staging.json, no tokens.
+# Runs `deploy.sh` against stubbed APIs to prove it decides from what is live:
+# a `--plan` with every Worker tagged as the tree computes and every recorded
+# marker current must report nothing to do; a read the service refuses must fail
+# the plan instead of planning things as missing; and a per-app job must verify
+# its own app, never through the router a later job deploys. Needs a checkout
+# (git) and environments/staging.json, no tokens.
 #
 #   bash deploy/plan-fixture.sh
 
@@ -26,28 +28,30 @@ mkdir -p "$work/bin"
 state="$work/state.json"
 ref=$(sha256sum <<<'fixture' | cut -c1-20)
 export FIXTURE_STATE="$state" FIXTURE_REF="$ref" FIXTURE_ENV="$env_file"
+export FIXTURE_LOG="$work/urls.log"
 
-# curl, answering from $FIXTURE_STATE. Every URL is the last argument, and the
-# only flags a deploy's reads use are -o, -w and -X.
+# curl, answering from $FIXTURE_STATE and logging every URL it is asked for:
+# the only flags a deploy's requests use are -o, -w and -X.
 cat >"$work/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 set -uo pipefail
 
-out="" format=""
-while [ "$#" -gt 1 ]; do
+out="" format="" url=""
+while [ "$#" -gt 0 ]; do
   case $1 in
-    -o | -w) [ "$1" = -o ] && out=$2 || format=$2
-      shift 2
-      ;;
+    -o) out=$2; shift 2 ;;
+    -w) format=$2; shift 2 ;;
+    http://* | https://*) url=$1; shift ;;
     *) shift ;;
   esac
 done
-url=$1
+printf '%s\n' "$url" >>"$FIXTURE_LOG"
 
 env_file=${FIXTURE_ENV}
 state=$FIXTURE_STATE
 field() { jq -r "$1" "$env_file"; }
 marker() { jq -c --arg a "$1" '.markers[$a] // {}' "$state"; }
+origin=$(field .origin)
 
 # The OpenAPI description PostgREST serves, as api-docs.jq publishes it.
 rest_root='{"swagger":"2.0","info":{"title":"fixture","description":"fixture","version":"1"},
@@ -67,7 +71,8 @@ case $url in
   */workers/scripts/*/versions/*)
     name=$(printf '%s' "${url#*/workers/scripts/}" | cut -d/ -f1)
     body=$(jq -c --arg n "$name" '{success: true,
-      result: {annotations: {"workers/tag": (.workers[$n] // "untagged")}}}' "$state")
+      result: {annotations: {"workers/tag": (.deployed[$n] // .workers[$n] // "untagged")}}}' \
+      "$state")
     ;;
   */workers/subdomain)
     body=$(jq -cn --arg s "$(jq -r '.subdomain // ""' "$state")" \
@@ -126,11 +131,22 @@ case $url in
     jq -e '.app_exists // false' "$state" >/dev/null || status=404
     body='{}'
     ;;
+  "$origin"/* | "$origin"/)
+    body='{}'
+    ;;
   *)
     printf 'plan-fixture: no answer for %s\n' "$url" >&2
     exit 1
     ;;
 esac
+
+# A case that exercises a refused answer names the URL prefix it replaces.
+override=$(jq -c --arg url "$url" '[.overrides // {} | to_entries[]
+  | select(.key as $k | $url | contains($k)) | .value] | first // empty' "$state")
+if [ -n "$override" ]; then
+  status=$(jq -r '.status // 200' <<<"$override")
+  body=$(jq -c '.body // {}' <<<"$override")
+fi
 
 if [ -n "$out" ]; then
   printf '%s' "$body" >"$out"
@@ -238,3 +254,156 @@ grep -c 'eae-deploy: plan: .*: up to date' "$work/second.log" | grep -qx 10 || {
 
 printf 'plan-fixture: first plan %s, second plan %s\n' \
   "$(jq -c '.deploy' <<<"$first")" "$(jq -c '.deploy' <<<"$second")"
+
+fail() {
+  printf 'plan-fixture: %s\n' "$*" >&2
+  exit 1
+}
+
+# A read the service refuses is not an absence: the plan must fail, say what the
+# service said, and plan nothing.
+refused() {
+  local name=$1 prefix=$2 answer=$3 message=$4 out code
+  jq --arg key "$prefix" --argjson answer "$answer" '.overrides = {($key): $answer}' \
+    "$state" >"$state.next" && mv "$state.next" "$state"
+  out=$(run_plan 2>"$work/$name.log")
+  code=$?
+  [ "$code" -ne 0 ] || {
+    cat "$work/$name.log" >&2
+    fail "$name: a refused read still planned"
+  }
+  [ -z "$out" ] || fail "$name: a refused read still printed a plan: $out"
+  grep -q "$message" "$work/$name.log" || {
+    cat "$work/$name.log" >&2
+    fail "$name: the failure did not say '$message'"
+  }
+}
+
+# An expired Fly token is not a missing app, and must not be read as one.
+refused fly-token /v1/apps/ \
+  '{"status": 403, "body": {"error": "unauthorized: token expired"}}' \
+  'Fly Machines API GET /apps/.*: HTTP 403 unauthorized: token expired'
+if grep -q 'is missing' "$work/fly-token.log"; then
+  cat "$work/fly-token.log" >&2
+  fail 'fly-token: an expired token read as a missing app'
+fi
+
+# The Machines API's own 404 is what a missing app answers, and only that.
+fly_app=$(jq -r .workers.fly.app "$env_file")
+jq --arg key "/v1/apps/${fly_app}" \
+  '.overrides = {($key): {"status": 404, "body": {"error": "app not found"}}}' \
+  "$state" >"$state.next" && mv "$state.next" "$state"
+missing=$(run_plan 2>"$work/fly-gone.log")
+code=$?
+[ "$code" -eq 0 ] || {
+  cat "$work/fly-gone.log" >&2
+  fail 'fly-gone: the plan failed on a missing app'
+}
+jq -e --arg app "$fly_app" '.deploy | index("workers")' <<<"$missing" >/dev/null ||
+  fail "fly-gone: a missing app was not planned: $(jq -c . <<<"$missing")"
+jq -e --arg app "$fly_app" '.reasons.workers | test("Fly app " + $app + " is missing")' \
+  <<<"$missing" >/dev/null ||
+  fail "fly-gone: the plan did not say the app is missing: $(jq -c .reasons <<<"$missing")"
+
+refused cloudflare-denied workers/scripts \
+  '{"status": 401, "body": {"success": false, "errors": [{"code": 10000, "message": "Authentication error"}]}}' \
+  'Cloudflare API GET /accounts/.*/workers/scripts.*: HTTP 401 10000 Authentication error'
+
+refused supabase-denied /v1/organizations/ \
+  '{"status": 401, "body": {"message": "Unauthorized"}}' \
+  'Supabase Management API GET /organizations/.*: HTTP 401 Unauthorized'
+
+# Storage answers a missing object with a 400 whose body says not_found, so that
+# is a record nobody has written yet, and the apps it records are planned.
+jq '.overrides = {"docs/deploy-state/": {"status": 400,
+  "body": {"statusCode": "404", "error": "not_found", "message": "Object not found"}}}' \
+  "$state" >"$state.next" && mv "$state.next" "$state"
+no_record=$(run_plan 2>"$work/storage-missing.log")
+code=$?
+[ "$code" -eq 0 ] || {
+  cat "$work/storage-missing.log" >&2
+  fail 'storage-missing: a record Storage calls not_found failed the plan'
+}
+jq -e '[.deploy[] | select(. == "supabase" or . == "auth" or . == "workers")]
+  | length == 3' <<<"$no_record" >/dev/null ||
+  fail "storage-missing: an unrecorded deploy was not planned: $(jq -c .deploy <<<"$no_record")"
+
+# Any other 400 is an error: a refused record is not an unwritten one.
+jq '.overrides = {"docs/deploy-state/": {"status": 400,
+  "body": {"statusCode": "403", "error": "Unauthorized", "message": "invalid signature"}}}' \
+  "$state" >"$state.next" && mv "$state.next" "$state"
+out=$(run_plan 2>"$work/storage-denied.log")
+code=$?
+[ "$code" -ne 0 ] || {
+  cat "$work/storage-denied.log" >&2
+  fail 'storage-denied: a refused record still planned'
+}
+[ -z "$out" ] || fail "storage-denied: a refused read still printed a plan: $out"
+grep -q 'Supabase Storage GET .*deploy-state/.*: HTTP 400 invalid signature' \
+  "$work/storage-denied.log" || {
+  cat "$work/storage-denied.log" >&2
+  fail 'storage-denied: the failure did not name the request and the message'
+}
+
+# A job deploys one app and verifies that app: on a first deploy the router,
+# whose job runs afterwards, does not route /common yet.
+cat >"$work/bin/wrangler" <<'STUB'
+#!/usr/bin/env bash
+set -uo pipefail
+config="" tag=""
+while [ "$#" -gt 0 ]; do
+  case $1 in
+    --config) config=$2; shift 2 ;;
+    --tag) tag=$2; shift 2 ;;
+    *) shift ;;
+  esac
+done
+[ -n "$config" ] || exit 1
+name=$(jq -r .name "$config")
+jq --arg n "$name" --arg t "$tag" '.deployed = ((.deployed // {}) + {($n): $t})' \
+  "$FIXTURE_STATE" >"$FIXTURE_STATE.next" || exit 1
+mv "$FIXTURE_STATE.next" "$FIXTURE_STATE"
+STUB
+chmod +x "$work/bin/wrangler"
+
+run_deploy() {
+  CLOUDFLARE_API_TOKEN=fixture SUPABASE_ACCESS_TOKEN=fixture FLY_API_TOKEN=fixture \
+    COMMON="$work/common" PATH="$work/bin:$PATH" bash deploy/deploy.sh "$@"
+}
+
+mkdir -p "$work/common"
+printf '{"fixture": "manifest"}' >"$work/common/manifest.json"
+cf_name=$(jq -r .cloudflare.name "$env_file")
+jq -n --arg router "$cf_name" --arg common "${cf_name}-common" \
+  '{overrides: {}, deployed: {}, workers: {($router): "stale", ($common): "stale"}}' >"$state"
+origin=$(jq -r .origin "$env_file")
+
+: >"$FIXTURE_LOG"
+run_deploy staging common >"$work/common-deploy.log" 2>&1 || {
+  cat "$work/common-deploy.log" >&2
+  fail 'common: its own deploy failed'
+}
+if grep -qF "$origin" "$FIXTURE_LOG"; then
+  cat "$work/urls.log" >&2
+  fail "common: its own job smoked through the router (${origin}):"
+fi
+grep -qE '^eae-deploy: common: .* runs [0-9a-f]{16}$' "$work/common-deploy.log" || {
+  cat "$work/common-deploy.log" >&2
+  fail "common: its own job did not verify the tag its Worker runs"
+}
+
+: >"$FIXTURE_LOG"
+run_deploy staging router >"$work/router-deploy.log" 2>&1 || {
+  cat "$work/router-deploy.log" >&2
+  fail 'router: its own deploy failed'
+}
+grep -qF "$origin/common/manifest.json" "$FIXTURE_LOG" || {
+  cat "$work/urls.log" >&2
+  fail 'router: its smoke checks did not verify /common/manifest.json'
+}
+for path in "/" "/login/" "/tool/s/" "/admin/"; do
+  grep -qF "$origin${path}" "$FIXTURE_LOG" ||
+    fail "router: its smoke checks did not verify ${path}"
+done
+
+printf 'plan-fixture: refusals failed the plan; common verified itself, the router verified the site\n'

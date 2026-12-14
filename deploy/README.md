@@ -203,6 +203,16 @@ jq, curl and coreutils only: the API reads and the tags are the deploy's own,
 so a plan and a deploy never disagree. `--force` deploys what it was asked
 for anyway.
 
+Every read of live state answers, says the thing does not exist, or refuses.
+Only the service's own not-found answer counts as absence — the Machines API's
+404 for an app, Cloudflare's 404 with error code 10007 for a Worker, a 404 from
+the Management API, a 404 or Storage's own 400 `{"statusCode":"404",
+"error":"not_found"}` for an object, an empty list from a 200. An expired token, a
+403, a rate limit, a 5xx or no answer at all stops the run with
+`eae-deploy: <app>: <service> <request>: HTTP <code> <service message>`, and
+under `--plan` fails the plan job rather than printing a plan. Reading an error
+as absence would create, or worse recreate, what it could not see.
+
 | App | Decided by |
 |---|---|
 | `common` `login` `website` `tool` `admin` `router` | the inputs tag against the live Worker's tag |
@@ -231,13 +241,22 @@ list is, because the record covers the values a deploy would import.
 (`dependencies.tsv`) are kept between builds; a build copies what it finds
 there and copies back what it fetched. CI sets it, a laptop does not.
 
-`bash deploy/plan-fixture.sh` runs the plan against stubbed APIs, from a
+`bash deploy/plan-fixture.sh` runs the deploy against stubbed APIs, from a
 checkout with a rendered `environments/staging.json` and no tokens: the first
-run must plan every app, and a second run against the state the first one's
-reasons describe must plan nothing.
-A real deploy ends with smoke checks: `/common/manifest.json`
-must equal the build's, `/`, `/tool/s/` and `/admin/` must answer 200, and both
-workers must report the commits being deployed.
+plan must plan every app and a second one, against the state the first one's
+reasons describe, must plan nothing; a refused Fly, Cloudflare or Supabase read
+must fail the plan and plan nothing, while a Fly 404 must plan the app as
+missing; and a `common` job must verify its own Worker's tag without touching
+the site, which only the router's job checks. A Storage 400 `not_found` on the
+recorded state is an unwritten record and plans that app; any other 400 fails
+the plan.
+
+A deploy verifies each app where it is served, never through something a later
+job deploys. A Cloudflare app is verified by reading back the tag wrangler just
+uploaded. The router's job, which runs last, checks the site through it:
+`/common/manifest.json` must answer (and equal the build's, when that job built
+common), and `/`, `/login/`, `/tool/s/` and `/admin/` must answer 200. The
+workers job waits for both services to report the commits being deployed.
 
 Inside pi-sandbox the token comes from the pass store, and the build directory
 has to sit where the sandbox may execute files:
