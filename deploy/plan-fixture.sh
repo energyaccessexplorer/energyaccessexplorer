@@ -25,7 +25,7 @@ git rev-parse --git-dir >/dev/null 2>&1 || {
 }
 
 work=$(mktemp -d ./.plan-fixture.XXXXXX) || exit 1
-trap 'rm -rf "$work"' EXIT
+trap 'rm -rf "$work"; rm -f environments/plan-fixture.json' EXIT
 mkdir -p "$work/bin"
 
 fail() {
@@ -93,11 +93,21 @@ case $url in
       result: {bindings: (.settings[$n] // [])}}' "$state")
     ;;
   */workers/scripts/*/subdomain)
-    body=$(jq -c --argjson enabled "$(field .cloudflare.workers_dev)" \
-      '{success: true, result: {enabled: $enabled, previews_enabled: false}}' "$env_file")
+    name=$(printf '%s' "${url#*/workers/scripts/}" | cut -d/ -f1)
+    body=$(jq -c --arg n "$name" --argjson want "$(field .cloudflare.workers_dev)" '
+      {success: true,
+       result: {enabled: ((.subdomains // {})[$n] // $want), previews_enabled: false}}' "$state")
+    ;;
+  */workers/domains/*)
+    domain=${url##*/workers/domains/}
+    if [ "$method" = DELETE ]; then
+      jq -c --arg d "$domain" '.domains = ((.domains // []) | map(select(.id != $d)))' \
+        "$state" >"$state.next" && mv "$state.next" "$state"
+    fi
+    body='{"success": true, "result": {}}'
     ;;
   */workers/domains)
-    body='{"success": true, "result": []}'
+    body=$(jq -c '{success: true, result: (.domains // [])}' "$state")
     ;;
   */workers/subdomain)
     body=$(jq -cn --arg s "$(jq -r '.subdomain // ""' "$state")" \
@@ -211,8 +221,9 @@ STUB
 chmod +x "$work/bin/curl"
 
 run_plan() {
+  local environment=${1:-staging}
   CLOUDFLARE_API_TOKEN=fixture SUPABASE_ACCESS_TOKEN=fixture FLY_API_TOKEN=fixture \
-    PATH="$work/bin:$PATH" bash deploy/deploy.sh --plan staging all
+    PATH="$work/bin:$PATH" bash deploy/deploy.sh --plan "$environment" all
 }
 
 cat >"$work/bin/wrangler" <<'STUB'
@@ -228,9 +239,19 @@ while [ "$#" -gt 0 ]; do
 done
 [ -n "$config" ] || exit 1
 name=$(jq -r .name "$config")
-# A deploy applies what the config binds, as Cloudflare then reports it.
+# A deploy applies what the config binds and routes, as Cloudflare then reports it.
+# It adds declared custom domains but, like wrangler, leaves removals to the caller.
 jq --arg n "$name" --arg t "$tag" --argjson config "$(cat "$config")" '
   .deployed = ((.deployed // {}) + {($n): $t})
+  | if $config.workers_dev != null then
+      .subdomains = ((.subdomains // {}) + {($n): $config.workers_dev})
+    else . end
+  | if ($config.routes | type) == "array" then
+      reduce ($config.routes[] | select(type == "object" and (.custom_domain == true))) as $r
+        (. ; .domains = ((.domains // []) | map(select(.hostname != $r.pattern))
+          + [{id: ("d-" + ($r.pattern | split(".") | join("-"))),
+              hostname: $r.pattern, service: $n}]))
+    else . end
   | if $config.services then
       .settings = ((.settings // {}) + {($n): (
         ($config.services | map({name: .binding, type: "service", service}))
@@ -643,4 +664,117 @@ for path in "/" "/login/" "/tool/s/" "/admin/"; do
     fail "router: its smoke checks did not verify ${path}"
 done
 
-printf 'plan-fixture: refusals failed the plan; common verified itself, the router verified the site\n'
+# Custom domains are live routing state a tag cannot carry: a declared domain
+# is attached, an out-of-band detach is replanned and repaired, and reverting
+# the environment detaches a domain it no longer declares.
+cp "$work/state-good.json" "$state"
+fixture_env=environments/plan-fixture.json
+jq -n --slurpfile env "$env_file" '$env[0]
+  | .cloudflare.routes = [{"pattern": "custom.example.org", "custom_domain": true}]
+  | .cloudflare.workers_dev = false' >"$fixture_env"
+export FIXTURE_ENV="$fixture_env"
+
+routes_plan=$(run_plan plan-fixture 2>"$work/custom-plan.log")
+code=$?
+[ "$code" -eq 0 ] || {
+  cat "$work/custom-plan.log" >&2
+  fail 'custom-domain: planning a declared custom domain failed'
+}
+jq -e '.deploy == ["router"]' <<<"$routes_plan" >/dev/null || {
+  cat "$work/custom-plan.log" >&2
+  fail "custom-domain: declaring a custom domain planned $(jq -c .deploy <<<"$routes_plan")"
+}
+grep -q 'router: custom domains not attached: custom.example.org' "$work/custom-plan.log" || {
+  cat "$work/custom-plan.log" >&2
+  fail 'custom-domain: the plan did not name the missing custom domain'
+}
+grep -q 'router: workers.dev is true, not false' "$work/custom-plan.log" || {
+  cat "$work/custom-plan.log" >&2
+  fail 'custom-domain: the plan did not name the workers.dev switch'
+}
+run_deploy plan-fixture router >"$work/custom-deploy.log" 2>&1 || {
+  cat "$work/custom-deploy.log" >&2
+  fail 'custom-domain: deploying the router failed'
+}
+jq -e --arg n "$cf_name" '
+  (.domains // []) == [{id: "d-custom-example-org",
+    hostname: "custom.example.org", service: $n}]
+  and .subdomains[$n] == false' "$state" >/dev/null || {
+  cat "$work/custom-deploy.log" >&2
+  fail 'custom-domain: the router deploy did not attach the custom domain'
+}
+after=$(run_plan plan-fixture 2>"$work/custom-after.log")
+code=$?
+[ "$code" -eq 0 ] || {
+  cat "$work/custom-after.log" >&2
+  fail 'custom-domain: the plan failed after attaching the custom domain'
+}
+jq -e '.deploy == []' <<<"$after" >/dev/null || {
+  cat "$work/custom-after.log" >&2
+  fail "custom-domain: a converged custom domain still plans: $(jq -c . <<<"$after")"
+}
+
+jq '.domains = []' "$state" >"$state.next" && mv "$state.next" "$state"
+detached=$(run_plan plan-fixture 2>"$work/custom-detached.log")
+code=$?
+[ "$code" -eq 0 ] || {
+  cat "$work/custom-detached.log" >&2
+  fail 'custom-domain: the plan failed after an out-of-band detach'
+}
+jq -e '.deploy == ["router"]' <<<"$detached" >/dev/null || {
+  cat "$work/custom-detached.log" >&2
+  fail "custom-domain: a detached domain was not planned: $(jq -c . <<<"$detached")"
+}
+grep -q 'router: custom domains not attached: custom.example.org' \
+  "$work/custom-detached.log" || {
+  cat "$work/custom-detached.log" >&2
+  fail 'custom-domain: the plan did not report the out-of-band detach'
+}
+run_deploy plan-fixture router >"$work/custom-reattach.log" 2>&1 || {
+  cat "$work/custom-reattach.log" >&2
+  fail 'custom-domain: the repair deploy failed'
+}
+jq -e '(.domains // []) | length == 1' "$state" >/dev/null || {
+  cat "$work/custom-reattach.log" >&2
+  fail 'custom-domain: the deploy did not repair the detached domain'
+}
+
+# Reverting to staging's original shape (no custom routes, workers.dev on)
+# removes the now undeclared custom domain and turns workers.dev back on.
+export FIXTURE_ENV="$env_file"
+rollback=$(run_plan staging 2>"$work/custom-rollback.log")
+code=$?
+[ "$code" -eq 0 ] || {
+  cat "$work/custom-rollback.log" >&2
+  fail 'custom-domain: the rollback plan failed'
+}
+jq -e '.deploy | index("router")' <<<"$rollback" >/dev/null || {
+  cat "$work/custom-rollback.log" >&2
+  fail "custom-domain: a rollback was not planned: $(jq -c . <<<"$rollback")"
+}
+grep -q 'router: custom domains not declared: custom.example.org' \
+  "$work/custom-rollback.log" || {
+  cat "$work/custom-rollback.log" >&2
+  fail 'custom-domain: the rollback plan did not report the stale domain'
+}
+run_deploy staging router >"$work/custom-rollback-deploy.log" 2>&1 || {
+  cat "$work/custom-rollback-deploy.log" >&2
+  fail 'custom-domain: the rollback deploy failed'
+}
+jq -e --arg n "$cf_name" '(.domains // []) == [] and .subdomains[$n] == true' \
+  "$state" >/dev/null || {
+  cat "$work/custom-rollback-deploy.log" >&2
+  fail 'custom-domain: the rollback deploy did not detach the stale domain'
+}
+rolled=$(run_plan staging 2>"$work/custom-rolled.log")
+code=$?
+[ "$code" -eq 0 ] || {
+  cat "$work/custom-rolled.log" >&2
+  fail 'custom-domain: the plan failed after the rollback deploy'
+}
+jq -e '.deploy == []' <<<"$rolled" >/dev/null || {
+  cat "$work/custom-rolled.log" >&2
+  fail "custom-domain: a rolled-back router still plans: $(jq -c . <<<"$rolled")"
+}
+
+printf 'plan-fixture: refusals failed the plan; common verified itself, the router verified the site; custom domains converged and rolled back\n'

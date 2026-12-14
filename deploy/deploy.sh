@@ -560,40 +560,156 @@ router_differences() {
      + (($have - $want) | map("binding \(.name) not declared")))[]'
 }
 
-check_cloudflare() {
-  local app=$1 want enabled
-  [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || die "${app}: CLOUDFLARE_API_TOKEN is not set"
-  project || return 0
-  check_worker "$app"
-  [ "$app" = router ] || return 0
+# What differs between the router's live routing state and what the environment
+# declares: the workers.dev switch, custom domains attached to the router, and
+# zonal routes assigned to it. The tag hashes declaration, not live state, so
+# these reads are also what makes an out-of-band detach or route edit replanned
+# and repaired.
+router_route_differences() {
+  local want enabled status=0 domains wanted other missing extra custom_hosts
+  local wanted_regular live_regular need_routes scripts zones zone routes
+  local missing_routes extra_routes
 
-  want=$(jq -r .cloudflare.workers_dev "$ENV_FILE")
-  local status=0
+  want=$(jq -r '.cloudflare.workers_dev' "$ENV_FILE")
   cloudflare_read router "/accounts/${CF_ACCOUNT}/workers/scripts/${CF_NAME}/subdomain" ||
     status=$?
   case $status in
     0)
       enabled=$(jq -r '.result.enabled' "$WORK/http.body")
-      [ "$enabled" = "$want" ] || drift "router: workers.dev is ${enabled}, not ${want}" || true
+      [ "$enabled" = "$want" ] || printf 'workers.dev is %s, not %s\n' "$enabled" "$want"
       ;;
-    3) ;; # check_worker has already reported the Worker missing
+    3) ;; # a missing Worker is check_worker's to report
     *) exit 1 ;;
   esac
 
-  # Custom domains are the routes the router owns outright; a hostname
-  # attached to another Worker is drift too.
-  local domains missing extra
   domains=$(cloudflare router "/accounts/${CF_ACCOUNT}/workers/domains") || exit 1
-  want=$(jq -c '[.cloudflare.routes[] | select(.custom_domain == true) | .pattern] | sort' "$ENV_FILE")
-  missing=$(jq -r --arg n "$CF_NAME" --argjson want "$want" \
-    '$want - [.[] | select(.service == $n) | .hostname] | join(", ")' <<<"$domains")
-  extra=$(jq -r --arg n "$CF_NAME" --argjson want "$want" \
-    '[.[] | select(.service == $n) | .hostname] - $want | join(", ")' <<<"$domains")
-  [ -z "$missing" ] || drift "router: custom domains not attached: ${missing}" || true
-  [ -z "$extra" ] || drift "router: custom domains not declared: ${extra}" || true
-  [ -n "$missing$extra" ] || note "router: custom domains match ($(jq -r 'length' <<<"$want"))"
+  wanted=$(jq -c '[(.cloudflare.routes // [])[]
+    | select(type == "object" and (.custom_domain == true)) | .pattern] | sort' "$ENV_FILE")
+  missing=$(jq -r --arg n "$CF_NAME" --argjson want "$wanted" '
+    ([.[] | select(.service == $n) | .hostname]
+     + [.[] | select(.service != $n) | .hostname]) as $all
+    | ($want - $all) | join(", ")' <<<"$domains")
+  other=$(jq -r --arg n "$CF_NAME" --argjson want "$wanted" '
+    [.[] | select(.service != $n)
+     | select(.hostname as $h | $want | index($h))
+     | "\(.hostname) (\(.service))"] | join(", ")' <<<"$domains")
+  extra=$(jq -r --arg n "$CF_NAME" --argjson want "$wanted" '
+    [.[] | select(.service == $n) | .hostname] - $want | join(", ")' <<<"$domains")
+  [ -z "$missing" ] || printf 'custom domains not attached: %s\n' "$missing"
+  [ -z "$other" ] || printf 'custom domains attached to another Worker: %s\n' "$other"
+  [ -z "$extra" ] || printf 'custom domains not declared: %s\n' "$extra"
+
+  wanted_regular=$(jq -c '[(.cloudflare.routes // [])[]
+    | if type == "string" then .
+      elif (.custom_domain == true) then empty
+      else .pattern end] | sort' "$ENV_FILE")
+  live_regular='[]'
+  need_routes=0
+  if [ "$wanted_regular" != '[]' ]; then
+    need_routes=1
+  else
+    custom_hosts=$(jq -c --arg n "$CF_NAME" '[.[] | select(.service == $n) | .hostname]' <<<"$domains")
+    scripts=$(cloudflare_scripts router) || exit 1
+    if jq -e --arg n "$CF_NAME" --argjson custom "$custom_hosts" '
+      any(.[]; .id == $n and ([(.routes // [])[]
+        | (if type == "string" then . else (.pattern // empty) end)
+        | select(. as $p | $custom | index($p) | not)] | length > 0))' <<<"$scripts" >/dev/null; then
+      need_routes=1
+    fi
+  fi
+  if [ "$need_routes" -eq 1 ]; then
+    zones=$(cloudflare router "/zones?per_page=50") || exit 1
+    while read -r zone; do
+      [ -n "$zone" ] || continue
+      routes=$(cloudflare router "/zones/${zone}/workers/routes") || exit 1
+      live_regular=$(jq -c --argjson acc "$live_regular" --arg n "$CF_NAME" \
+        '$acc + [.[] | select(.script == $n) | .pattern]' <<<"$routes") || exit 1
+    done < <(jq -r '.[].id' <<<"$zones")
+    live_regular=$(jq -c 'unique | sort' <<<"$live_regular") || exit 1
+  fi
+  missing_routes=$(jq -nr --argjson want "$wanted_regular" --argjson have "$live_regular" \
+    '$want - $have | join(", ")') || exit 1
+  extra_routes=$(jq -nr --argjson want "$wanted_regular" --argjson have "$live_regular" \
+    '$have - $want | join(", ")') || exit 1
+  [ -z "$missing_routes" ] || printf 'routes missing: %s\n' "$missing_routes"
+  [ -z "$extra_routes" ] || printf 'routes not declared: %s\n' "$extra_routes"
+}
+
+# A declared custom domain attached to another Worker is a conflict, not
+# something to take over silently.
+router_conflicts() {
+  local wanted domains
+  wanted=$(jq -c '[(.cloudflare.routes // [])[]
+    | select(type == "object" and (.custom_domain == true)) | .pattern] | sort' "$ENV_FILE")
+  [ "$wanted" != '[]' ] || return 0
+  domains=$(cloudflare router "/accounts/${CF_ACCOUNT}/workers/domains") || exit 1
+  jq -r --arg n "$CF_NAME" --argjson want "$wanted" '
+    [.[] | select(.service != $n)
+     | select(.hostname as $h | $want | index($h))
+     | "\(.hostname) is attached to \(.service)"] | join("; ")' <<<"$domains"
+}
+
+# wrangler adds what the config declares, but skips both route APIs when the
+# config declares none, so stale custom domains and zonal routes have to be
+# removed here for a removal or rollback to converge. Declared routes are left
+# to wrangler.
+reconcile_router_routes() {
+  local wanted_custom wanted_regular domains custom_hosts scripts zones zone routes
+  wanted_custom=$(jq -c '[(.cloudflare.routes // [])[]
+    | select(type == "object" and (.custom_domain == true)) | .pattern] | sort' "$ENV_FILE")
+  wanted_regular=$(jq -c '[(.cloudflare.routes // [])[]
+    | if type == "string" then .
+      elif (.custom_domain == true) then empty
+      else .pattern end] | sort' "$ENV_FILE")
+
+  domains=$(cloudflare router "/accounts/${CF_ACCOUNT}/workers/domains") || exit 1
+  custom_hosts=$(jq -c --arg n "$CF_NAME" '[.[] | select(.service == $n) | .hostname]' <<<"$domains")
+  while IFS=$'\t' read -r id hostname; do
+    [ -n "$id" ] || continue
+    cloudflare_mutation router DELETE "/accounts/${CF_ACCOUNT}/workers/domains/${id}" >/dev/null ||
+      die "router: could not detach custom domain ${hostname}"
+    note "router: detached custom domain ${hostname}"
+  done < <(jq -r --arg n "$CF_NAME" --argjson want "$wanted_custom" '
+    .[] | select(.service == $n)
+    | select(.hostname as $h | $want | index($h) | not)
+    | [.id, .hostname] | @tsv' <<<"$domains")
+
+  scripts=$(cloudflare_scripts router) || exit 1
+  jq -e --arg n "$CF_NAME" --argjson custom "$custom_hosts" '
+    any(.[]; .id == $n and ([(.routes // [])[]
+      | (if type == "string" then . else (.pattern // empty) end)
+      | select(. as $p | $custom | index($p) | not)] | length > 0))' \
+    <<<"$scripts" >/dev/null || return 0
+  zones=$(cloudflare router "/zones?per_page=50") || exit 1
+  while read -r zone; do
+    [ -n "$zone" ] || continue
+    routes=$(cloudflare router "/zones/${zone}/workers/routes") || exit 1
+    while IFS=$'\t' read -r id pattern; do
+      [ -n "$id" ] || continue
+      cloudflare_mutation router DELETE "/zones/${zone}/workers/routes/${id}" >/dev/null ||
+        die "router: could not delete route ${pattern}"
+      note "router: deleted route ${pattern}"
+    done < <(jq -r --arg n "$CF_NAME" --argjson want "$wanted_regular" '
+      .[] | select(.script == $n)
+      | select(.pattern as $p | $want | index($p) | not)
+      | [.id, .pattern] | @tsv' <<<"$routes")
+  done < <(jq -r '.[].id' <<<"$zones")
+}
+
+check_cloudflare() {
+  local app=$1
+  [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || die "${app}: CLOUDFLARE_API_TOKEN is not set"
+  project || return 0
+  check_worker "$app"
+  [ "$app" = router ] || return 0
 
   local differences difference
+  differences=$(router_route_differences) || exit 1
+  while read -r difference; do
+    [ -z "$difference" ] || drift "router: ${difference}" || true
+  done <<<"$differences"
+  [ -n "$differences" ] || note "router: workers.dev, custom domains and routes match"
+
   differences=$(router_differences) || exit 1
   while read -r difference; do
     [ -z "$difference" ] || drift "router: ${difference}" || true
@@ -631,10 +747,12 @@ unchanged() {
   want=$(inputs_tag "$app")
   have=$(worker_tag "$app" "$name") || exit 1
   [ "$have" = "$want" ] || return 1
-  # The router routes by bindings its tag cannot carry: a deploy has to put
-  # them back, not only agree that it runs this tree.
+  # The router routes by bindings and live routing state its tag cannot carry:
+  # a deploy has to put them back, not only agree that it runs this tree.
   if [ "$app" = router ]; then
     differences=$(router_differences) || exit 1
+    [ -z "$differences" ] || return 1
+    differences=$(router_route_differences) || exit 1
     [ -z "$differences" ] || return 1
   fi
   note "${app}: ${name} already runs ${want}; not built again"
@@ -1767,6 +1885,12 @@ do_down() {
 }
 
 do_router() {
+  if [ "$DRY_RUN" -eq 0 ]; then
+    local conflicts
+    conflicts=$(router_conflicts) || exit 1
+    [ -z "$conflicts" ] || die "router: custom domains are attached to another Worker: ${conflicts}"
+    reconcile_router_routes
+  fi
   router_config
   deploy router
 }

@@ -64,7 +64,8 @@ deleted.
   Edit and Account · Account Settings · Read, on the environment's account. Add
   Zone · Workers Routes · Edit and Zone · DNS · Edit on the zone once
   `cloudflare.routes` is used: a route with `"custom_domain": true` makes
-  Cloudflare create the hostname's DNS record and certificate.
+  Cloudflare create the hostname's DNS record and certificate. The zone must
+  already be active in the account.
 - `SUPABASE_ACCESS_TOKEN`, for the supabase, Auth and workers steps: a scoped
   personal access token over the organization's projects with Organization
   projects, Project settings, Auth config, Data API config, Migrations and
@@ -205,9 +206,9 @@ nothing and building nothing. Each Cloudflare deploy is tagged, and the Fly
 Machine labelled (`EAE_INPUTS`), with a hash of its source commit and the part
 of the environment file it reads; the check compares that hash with what this
 tree would deploy. It also compares the workers.dev subdomain, the router's
-workers.dev switch, custom domains and bindings, the Machine's region, size and
-memory, and whether external bucket keys sign. A change to the build logic
-alone does not change a hash.
+workers.dev switch, custom domains, regular routes and bindings, the Machine's
+region, size and memory, and whether external bucket keys sign. A change to the
+build logic alone does not change a hash.
 
 ## Deploying only what changed
 
@@ -250,7 +251,15 @@ no Nix to compute it.
 The router's tag covers its own code and the environment it reads, never the
 app Workers it binds by name, so a binding removed or repointed outside a
 deploy is drift the tag cannot carry: the plan and the check compare the live
-bindings with what a deploy writes, and a deploy puts them back.
+bindings with what a deploy writes, and a deploy puts them back. The same
+holds for the router's live routing state: a custom domain detached outside a
+deploy, a regular route changed, or the workers.dev switch flipped is planned
+and repaired even when the tag matches. Declared custom domains are attached
+and undeclared ones and routes removed on deploy; a declared custom domain
+already attached to another Worker stops the deploy instead of taking it over.
+Wrangler's non-interactive deploy overrides an existing conflicting DNS record
+for a declared custom domain, so confirm the zone and its records before adding
+one.
 
 A tag covers the functions that build the app, and a shell prints those its own
 way: bash 5.2 and 5.3 agree, bash 3.2 (macOS `/bin/bash`) does not. Run
