@@ -23,6 +23,12 @@
           program = "${tools.db}/bin/db";
         };
 
+        checks.schema-lint = pkgs.runCommand "schema-lint" { nativeBuildInputs = [ tools.pg-delta ]; }
+          ''
+            pgdelta schema lint --dir ${./sql}
+            mkdir -p $out
+          '';
+
         devShells.default = pkgs.mkShell {
           packages = [ tools.db tools.pg-delta pkgs.supabase-cli pkgs.postgresql_17 ];
         };

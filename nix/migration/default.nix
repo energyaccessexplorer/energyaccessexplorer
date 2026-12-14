@@ -2,13 +2,21 @@
 { pkgs, local, supabase-project, eae-deploy }:
 
 let
+  # Fails unless a database has exactly the committed migrations; the load
+  # and every step after it run it before writing.
+  supabase-schema-guard = pkgs.writeShellApplication {
+    name = "supabase-schema-guard";
+    runtimeInputs = [ pkgs.postgresql_18 pkgs.coreutils pkgs.findutils pkgs.gnused pkgs.gnugrep ];
+    text = builtins.readFile ../../database/scripts/schema-guard.sh;
+  };
+
   # Replaces eae_supabase's public data with a legacy database's, consolidates
   # case-variant users, and creates matching Auth accounts.
   # ssh comes from the caller's PATH: the sandbox's is a gate shim.
   # pg_dump must be at least production's major version.
   supabase-load = pkgs.writeShellApplication {
     name = "supabase-load";
-    runtimeInputs = [ pkgs.postgresql_18 pkgs.jq pkgs.curl pkgs.coreutils pkgs.gawk pkgs.gnused pkgs.diffutils pkgs.gnugrep ];
+    runtimeInputs = [ pkgs.postgresql_18 pkgs.jq pkgs.curl pkgs.coreutils pkgs.gawk pkgs.gnused pkgs.diffutils pkgs.gnugrep supabase-schema-guard ];
     text = builtins.readFile ../supabase/load.sh;
   };
 
@@ -87,7 +95,7 @@ let
 
   migrate-infra = pkgs.writeShellApplication {
     name = "migrate-infra";
-    runtimeInputs = [ supabase-project supabase-load supabase-params supabase-repave pkgs.postgresql_18 pkgs.coreutils pkgs.findutils pkgs.gnused pkgs.jq ];
+    runtimeInputs = [ supabase-project supabase-load supabase-params supabase-repave supabase-schema-guard pkgs.postgresql_18 pkgs.coreutils pkgs.findutils pkgs.gnused pkgs.jq ];
     text = ''
       export MIGRATE_TARGETS=''${MIGRATE_TARGETS:-${migrate-targets}}
     '' + builtins.readFile ../supabase/migrate-infra.sh;
@@ -103,6 +111,6 @@ let
   };
 in
 {
-  packages = { inherit migrate-infra migrate-targets supabase-params provision; };
+  packages = { inherit migrate-infra migrate-targets supabase-params provision supabase-schema-guard; };
   shell = [ migrate-infra ];
 }

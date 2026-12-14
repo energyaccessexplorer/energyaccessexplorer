@@ -8,6 +8,10 @@
 # and no password (LOAD_PASSWORD when set). Existing Auth accounts keep
 # their password; reruns replace the public data and refresh roles.
 #
+# Refuses to start unless the target has every migration committed here: it
+# replaces what a project holds, and a project behind the tree has no columns
+# to replace it with.
+#
 # Run through migrate-infra, which sets these from the flake's migrate-targets:
 #
 #   TARGET_DB_URL       postgresql://postgres.<ref>@<pooler>:<port>/postgres
@@ -55,6 +59,9 @@ step() {
 target() {
 	PGPASSWORD=$TARGET_DB_PASSWORD psql "$TARGET_DB_URL" -X -q -v ON_ERROR_STOP=1 "$@"
 }
+
+step "Checking that $TARGET_URL has every committed migration..."
+PGPASSWORD=$TARGET_DB_PASSWORD supabase-schema-guard "$TARGET_DB_URL"
 
 if [ -n "$SOURCE_DB_URL" ]; then
 	source_uri=$SOURCE_DB_URL

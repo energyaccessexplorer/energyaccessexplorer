@@ -25,6 +25,9 @@ let
       pkgs.supabase-cli
       pkgs.coreutils
       pkgs.findutils
+      pkgs.bash
+      pkgs.gnugrep
+      pkgs.gnused
     ];
     text = builtins.readFile ./db.sh;
   };

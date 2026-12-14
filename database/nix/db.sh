@@ -30,7 +30,9 @@ usage: db <command> [args]
   migration status                applied and pending migrations on DB_URL
 
   schema check                    fail unless the migrations produce exactly sql/
-  schema drift                    fail unless DB_URL matches the migrations
+  schema drift                    fail unless DB_URL matches the migrations it has
+  schema guard                    fail unless sql/, the migrations and DB_URL agree on
+                                  all of them; run before anything replaces data
   schema export                   rewrite sql/ from DB_URL
   schema lint                     static load-order checks on sql/
 
@@ -155,6 +157,11 @@ scratch() {
 	fi
 }
 
+scratch_once() {
+	[ -z "$SCRATCH_URL" ] || return 0
+	scratch
+}
+
 cleanup() {
 	local name
 	for name in "${SCRATCH[@]}"; do
@@ -221,11 +228,15 @@ migration_status() {
 }
 
 schema_check() {
-	scratch
+	scratch_once
 	plan_sql "$SCRATCH_URL" >"$TMP/plan.sql"
 	if [ -s "$TMP/plan.sql" ]; then
-		cat "$TMP/plan.sql"
-		die "sql/ differs from what the migrations produce; run: db migration new <name>"
+		cat "$TMP/plan.sql" >&2
+		printf '%s\n' \
+			"db: sql/ differs from what the migrations produce" \
+			"db: sql/ is what changed: db migration new <name>" \
+			"db: a migration is what changed: db schema export" >&2
+		exit 1
 	fi
 	echo "sql/ matches the migrations"
 }
@@ -238,6 +249,17 @@ schema_drift() {
 	scratch "$(applied_count)"
 	pgdelta snapshot --source "$SCRATCH_URL" --out "$TMP/migrations.snapshot" --profile supabase >/dev/null
 	pgdelta drift --env "$DB_URL" --snapshot "$TMP/migrations.snapshot" --profile supabase
+}
+
+# What a load must see before it replaces anything: DB_URL built by exactly
+# the committed migrations, and sql/ declaring exactly what they produce.
+schema_guard() {
+	bash "$ROOT/scripts/schema-guard.sh" "$DB_URL"
+	schema_check
+	pgdelta snapshot --source "$SCRATCH_URL" --out "$TMP/migrations.snapshot" --profile supabase >/dev/null
+	pgdelta drift --env "$DB_URL" --snapshot "$TMP/migrations.snapshot" --profile supabase ||
+		die "DB_URL holds changes the committed migrations do not produce (above): undo them, or write a migration for them with: db migration new <name>"
+	echo "DB_URL has exactly the committed schema"
 }
 
 schema_export() {
@@ -280,6 +302,7 @@ case "${1:-} ${2:-}" in
 	"migration status") migration_status ;;
 	"schema check") schema_check ;;
 	"schema drift") schema_drift ;;
+	"schema guard") schema_guard ;;
 	"schema export") schema_export ;;
 	"schema lint") schema_lint ;;
 	"seed "*) seed ;;

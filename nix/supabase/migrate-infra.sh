@@ -30,9 +30,10 @@
 #              check passes; from then on every step but check refuses
 #
 # The project's schema, settings, buckets and reference data are the deploy's
-# (nix run .#deploy -- <environment> supabase), which runs first. Files in an
-# environment's external buckets stay where they are: repave never writes to
-# them, and they need no keys.
+# (nix run .#deploy -- <environment> supabase), which runs first. Every step
+# but check refuses while the project lacks a migration committed here. Files
+# in an environment's external buckets stay where they are: repave never
+# writes to them, and they need no keys.
 #
 # Targets and every value they set are the flake's migrate-targets, a JSON file
 # named by MIGRATE_TARGETS: "defaults" and one object per target, each mapping
@@ -170,14 +171,6 @@ case $cutover_at in
 		;;
 esac
 
-if { [ -n "${MIGRATE_CONFIRM:-}" ] || [ "$STEP" = cutover ]; } && [ -z "${MIGRATE_YES:-}" ] && [ "$STEP" != check ]; then
-	printf 'migrate-infra %s writes to %s (database %s).\nType "%s" to continue: ' \
-		"$STEP" "$TARGET_URL" "${TARGET_DB_URL#*@}" "$TARGET" >&2
-	answer=
-	read -r answer || true
-	[ "$answer" = "$TARGET" ] || die "stopped; nothing written"
-fi
-
 
 # The flake's paver, the build the workers image runs, from this checkout's
 # paver/; Nix rebuilds it only when its sources change.
@@ -197,6 +190,19 @@ ensure_paver() {
 heading() {
 	printf '\n== migrate-infra %s %s\n' "$TARGET" "$1"
 }
+
+if [ "$STEP" != check ]; then
+	heading "schema guard"
+	PGPASSWORD=$TARGET_DB_PASSWORD supabase-schema-guard "$TARGET_DB_URL"
+fi
+
+if { [ -n "${MIGRATE_CONFIRM:-}" ] || [ "$STEP" = cutover ]; } && [ -z "${MIGRATE_YES:-}" ] && [ "$STEP" != check ]; then
+	printf 'migrate-infra %s writes to %s (database %s).\nType "%s" to continue: ' \
+		"$STEP" "$TARGET_URL" "${TARGET_DB_URL#*@}" "$TARGET" >&2
+	answer=
+	read -r answer || true
+	[ "$answer" = "$TARGET" ] || die "stopped; nothing written"
+fi
 
 # Each step returns its first failure: `all` chains them with &&, where set -e
 # does not stop a function.

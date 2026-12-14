@@ -49,8 +49,17 @@ in the seed file reach every database.
 	db migration new <name> [--empty]
 	db migration up | down [n] | status
 	db schema check | drift | export | lint
+	db schema guard
 	db reset
 	db console
+
+`schema guard` runs before anything that replaces a database's contents: the
+legacy load (`migrate-infra <target> db`) and every migrate-infra step that
+writes refuse a database that is missing a committed migration, and the
+guard also fails when `sql/` and the migrations disagree either way or when
+the target holds changes they do not produce.
+`database/tests/schema-guard-fixture.sh` proves each refusal and the command
+it names.
 
 `DB_URL` selects the target database (the local `eae_supabase` by default).
 `migration down` and `reset` only touch local databases.
