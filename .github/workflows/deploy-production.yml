@@ -139,6 +139,8 @@ jobs:
       PAVER_BUCKET_INDIA_KEY: ${{ secrets.PAVER_BUCKET_INDIA_KEY }}
       PAVER_BUCKET_INDIA_SECRET: ${{ secrets.PAVER_BUCKET_INDIA_SECRET }}
       EAE_DEPS_CACHE: ${{ github.workspace }}/cache/deps
+      EAE_GO_CACHE: ${{ github.workspace }}/cache/go
+      EAE_KIT_CACHE: ${{ github.workspace }}/cache/kit
     steps:
       - uses: actions/checkout@v4
         with:
@@ -161,6 +163,30 @@ jobs:
         with:
           path: cache/deps
           key: deps-${{ runner.os }}-${{ matrix.app }}-${{ hashFiles('tool/dependencies.tsv', 'admin/dependencies.tsv', 'website/dependencies.tsv') }}
+      - if: contains(fromJSON('["website", "tool", "admin"]'), matrix.app)
+        uses: actions/cache@v4
+        with:
+          path: cache/go
+          key: go-${{ runner.os }}-${{ matrix.app }}-${{ hashFiles('flake.lock', 'offroad/go.mod', 'offroad/go.sum', 'website/go.mod', 'website/go.sum', 'tool/go.mod') }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ matrix.app }}-
+      # Kit components are content-addressed by deploy/offroad.sh; each cache
+      # restores only the exact source revision that built that component.
+      - if: matrix.app == 'admin'
+        uses: actions/cache@v4
+        with:
+          path: cache/kit/runme
+          key: kit-runme-${{ runner.os }}-main-${{ hashFiles('offroad/**', 'deploy/offroad.sh', 'flake.lock') }}
+      - if: matrix.app == 'admin'
+        uses: actions/cache@v4
+        with:
+          path: cache/kit/site
+          key: kit-site-${{ runner.os }}-main-${{ hashFiles('website/**', 'common/**', 'offroad/website.mk', 'offroad/website.diff', 'offroad/images.sh', 'deploy/offroad.sh', 'flake.lock') }}
+      - if: matrix.app == 'admin'
+        uses: actions/cache@v4
+        with:
+          path: cache/kit/tool
+          key: kit-tool-${{ runner.os }}-main-${{ hashFiles('tool/**', 'offroad/tool.mk', 'deploy/offroad.sh', 'flake.lock') }}
       - name: Render environments/production.json from repository variables
         run: bash deploy/env-file.sh production
       - run: nix run ".#deploy-${{ matrix.app }}" -- production "${{ matrix.app }}"

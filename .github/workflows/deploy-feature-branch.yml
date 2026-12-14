@@ -82,6 +82,7 @@ jobs:
       tickets: ${{ steps.plan.outputs.tickets }}
       plans: ${{ steps.plan.outputs.plans }}
       deps: ${{ steps.plan.outputs.deps }}
+      kit: ${{ steps.plan.outputs.kit }}
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -100,6 +101,7 @@ jobs:
           tickets='[]'
           plans='{}'
           deps='[]'
+          kit='[]'
           for ticket in $(jq -r '.[]' <<<"$TICKETS"); do
             decided=$(bash deploy/deploy.sh --plan "$ticket" all)
             printf '%s: %s\n' "$ticket" "$decided"
@@ -119,11 +121,15 @@ jobs:
             if jq -e '.apps | any(. == "website" or . == "tool" or . == "admin")' <<<"$plan" >/dev/null; then
               deps=$(jq -c --arg ticket "$ticket" '. + [$ticket]' <<<"$deps")
             fi
+            if jq -e '.apps | any(. == "admin")' <<<"$plan" >/dev/null; then
+              kit=$(jq -c --arg ticket "$ticket" '. + [$ticket]' <<<"$kit")
+            fi
           done
           {
             echo "tickets=$tickets"
             echo "plans=$plans"
             echo "deps=$deps"
+            echo "kit=$kit"
           } >> "$GITHUB_OUTPUT"
 
   # One job per ticket, not an app matrix: matrix siblings sharing this
@@ -146,6 +152,8 @@ jobs:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
       EAE_DEPS_CACHE: ${{ github.workspace }}/cache/deps
+      EAE_GO_CACHE: ${{ github.workspace }}/cache/go
+      EAE_KIT_CACHE: ${{ github.workspace }}/cache/kit
     steps:
       - uses: actions/checkout@v4
         with:
@@ -168,6 +176,30 @@ jobs:
         with:
           path: cache/deps
           key: deps-${{ runner.os }}-${{ matrix.ticket }}-${{ hashFiles('tool/dependencies.tsv', 'admin/dependencies.tsv', 'website/dependencies.tsv') }}
+      - if: contains(fromJSON(needs.plan.outputs.deps), matrix.ticket)
+        uses: actions/cache@v4
+        with:
+          path: cache/go
+          key: go-${{ runner.os }}-${{ matrix.ticket }}-${{ hashFiles('flake.lock', 'offroad/go.mod', 'offroad/go.sum', 'website/go.mod', 'website/go.sum', 'tool/go.mod') }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ matrix.ticket }}-
+      # Kit components are content-addressed by deploy/offroad.sh; each ticket
+      # has its own cache keys, independent of main and of other tickets.
+      - if: contains(fromJSON(needs.plan.outputs.kit), matrix.ticket)
+        uses: actions/cache@v4
+        with:
+          path: cache/kit/runme
+          key: kit-runme-${{ runner.os }}-${{ matrix.ticket }}-${{ hashFiles('offroad/**', 'deploy/offroad.sh', 'flake.lock') }}
+      - if: contains(fromJSON(needs.plan.outputs.kit), matrix.ticket)
+        uses: actions/cache@v4
+        with:
+          path: cache/kit/site
+          key: kit-site-${{ runner.os }}-${{ matrix.ticket }}-${{ hashFiles('website/**', 'common/**', 'offroad/website.mk', 'offroad/website.diff', 'offroad/images.sh', 'deploy/offroad.sh', 'flake.lock') }}
+      - if: contains(fromJSON(needs.plan.outputs.kit), matrix.ticket)
+        uses: actions/cache@v4
+        with:
+          path: cache/kit/tool
+          key: kit-tool-${{ runner.os }}-${{ matrix.ticket }}-${{ hashFiles('tool/**', 'offroad/tool.mk', 'deploy/offroad.sh', 'flake.lock') }}
       - name: Render environments/staging.json from repository variables
         run: bash deploy/env-file.sh staging
       - name: Deploy planned apps in order, then the router

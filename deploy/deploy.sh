@@ -280,9 +280,16 @@ mkdir -p "$FLY_CONFIG_DIR"
 : >"$FLY_CONFIG_DIR/logs"
 export XDG_CONFIG_HOME="$WORK/xdg"
 export WRANGLER_LOG_PATH="$WORK/wrangler.log"
-export GOPATH="$WORK/go"
-export GOCACHE="$WORK/go/cache"
-export GOMODCACHE="$WORK/go/mod"
+if [ -n "${EAE_GO_CACHE:-}" ]; then
+  mkdir -p "$EAE_GO_CACHE/build" "$EAE_GO_CACHE/mod" "$EAE_GO_CACHE/gopath"
+  export GOPATH="$EAE_GO_CACHE/gopath"
+  export GOCACHE="$EAE_GO_CACHE/build"
+  export GOMODCACHE="$EAE_GO_CACHE/mod"
+else
+  export GOPATH="$WORK/go"
+  export GOCACHE="$WORK/go/cache"
+  export GOMODCACHE="$WORK/go/mod"
+fi
 export GOFLAGS=-modcacherw
 
 # Build from the committed tree, never the working copy.
@@ -340,7 +347,7 @@ $(git ls-tree -r HEAD -- common/assets)
 $(git rev-parse HEAD:website)
 $(git rev-parse HEAD:tool)
 $(git hash-object flake.lock deploy/package-lock.json deploy/offroad.sh)
-$(declare -f do_admin build_offroad_kit extract assets_config prefixed_root deploy)" ;;
+$(declare -f do_admin build_offroad_kit extract assets_config prefixed_root deploy deps_restore deps_keep)" ;;
     *)
       source="$(git rev-parse "HEAD:$app")
 $(git hash-object flake.lock deploy/package-lock.json)

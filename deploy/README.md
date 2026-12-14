@@ -271,7 +271,23 @@ list.
 
 `EAE_DEPS_CACHE` names a directory where the files `tool/bin/deps` fetches
 (`dependencies.tsv`) are kept between builds; a build copies what it finds
-there and copies back what it fetched. CI sets it, a laptop does not.
+there and copies back what it fetched. CI sets it, a laptop does not. It is
+only a dependency download cache: a changed source tree never reuses a kit
+component from it.
+
+`EAE_KIT_CACHE` names a directory where `deploy/offroad.sh` keeps the offline
+kit's components, each under a content key of its exact inputs: runme by the
+offroad tree, Go version and build flags; the site by the website and common
+trees and offroad's website files; the tool by the tool tree, offroad's
+`tool.mk` and the Go/Node/TypeScript versions. A cache hit is a byte-identical
+copy of the component a rebuild would produce; the tool's build timestamp is
+derived from its input key so a rebuild and a restore match. The admin tag still
+hashes every kit input and `deploy/offroad.sh`, so changed inputs deploy a new
+kit instead of keeping a stale one. CI gives each component its own
+`actions/cache` entry keyed by those exact sources, with separate keys for each
+feature ticket. `EAE_GO_CACHE` relocates the Go build and module caches out of
+the disposable deploy work directory so CI can cache them keyed on the go.mod,
+go.sum and flake files.
 
 `bash deploy/plan-fixture.sh` runs the deploy against stubbed APIs, from a
 checkout with a rendered `environments/staging.json` and no tokens: the first
@@ -362,7 +378,10 @@ Actions cache by `nix-community/cache-nix-action`, keyed on `flake.lock`,
 changed lock and for an older run. What `cache.nixos.org` does not serve — the
 wrangler npm tree, this repository's own derivations — is what the cache is
 for. The files `tool/bin/deps` fetches are cached separately, keyed on the
-`dependencies.tsv` files.
+`dependencies.tsv` files. The admin job also restores the Go build/module
+caches and the three kit component caches, each keyed on the exact sources that
+produce it, so a tool change rebuilds only the tool component and an offroad
+change rebuilds runme and the affected site or tool components.
 
 A push to any other branch whose head commit contains `[Tests EAE-520]`
 deploys `eae-520`. Every distinct ticket tag in the message gets its own
