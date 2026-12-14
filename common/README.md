@@ -23,6 +23,14 @@ Out of scope by design: authentication and API clients (`auth.js`,
 `supabase.js`, `pgrest.js`), nav markup, page CSS and all application code.
 Those stay in the subprojects that own them.
 
+## Consumers
+
+The account pages (`login/`) and the website link these files as
+`/common/assets/…`, from their markup, their CSS and their scripts. Neither
+carries a copy of a file that lives here: the website's `assets/` holds only
+what is its own — page CSS, the account and subscribe scripts, its images —
+and its `dependencies.tsv` fetches nothing this tree already carries.
+
 ## The tree
 
 `nix build .#common` produces `assets/`, `UPSTREAMS.tsv`, `licenses/` and a
