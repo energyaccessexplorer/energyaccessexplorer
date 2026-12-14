@@ -41,6 +41,14 @@ Now you can run in development mode with (`bmake` in Linux):
 
     $ make build start
 
+## Preview deployments
+
+A monorepo branch whose commit message contains `[Tests EAE-000]` (replace `000`
+with the ticket number) deploys the whole application to an isolated preview.
+The preview has its own Cloudflare Workers and Fly workers app and shares the
+staging Supabase project; it cannot run staging's setup or migrations. Merging
+the branch's pull request deletes those preview resources.
+
 ## License
 
 This project is licensed under MIT. Additionally, you must read the
