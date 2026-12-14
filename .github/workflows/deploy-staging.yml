@@ -7,18 +7,102 @@ on:
 permissions:
   contents: read
 
+# One run at a time: the plan and the deploys it decided are never interleaved
+# with another push. Jobs inside a run hold the lock together.
+concurrency:
+  group: eae-deploy-staging
+  cancel-in-progress: false
+
+# Every job renders the same environment file from these, and none of them is
+# a secret.
+env:
+  EAE_CLOUDFLARE_ACCOUNT_ID: ${{ vars.EAE_CLOUDFLARE_ACCOUNT_ID }}
+  EAE_CLOUDFLARE_NAME: ${{ vars.EAE_CLOUDFLARE_NAME }}
+  EAE_CLOUDFLARE_WORKERS_SUBDOMAIN: ${{ vars.EAE_CLOUDFLARE_WORKERS_SUBDOMAIN }}
+  EAE_CLOUDFLARE_WORKERS_DEV: ${{ vars.EAE_CLOUDFLARE_WORKERS_DEV }}
+  EAE_CLOUDFLARE_ROUTES: ${{ vars.EAE_CLOUDFLARE_ROUTES }}
+  EAE_ORIGIN: ${{ vars.EAE_ORIGIN }}
+  EAE_SUPABASE_ORGANIZATION: ${{ vars.EAE_SUPABASE_ORGANIZATION }}
+  EAE_SUPABASE_NAME: ${{ vars.EAE_SUPABASE_NAME }}
+  EAE_SUPABASE_REGION: ${{ vars.EAE_SUPABASE_REGION }}
+  EAE_SUPABASE_API_MAX_ROWS: ${{ vars.EAE_SUPABASE_API_MAX_ROWS }}
+  EAE_SUPABASE_API_SCHEMAS: ${{ vars.EAE_SUPABASE_API_SCHEMAS }}
+  EAE_SUPABASE_STORAGE_FILE_SIZE_LIMIT: ${{ vars.EAE_SUPABASE_STORAGE_FILE_SIZE_LIMIT }}
+  EAE_SUPABASE_BUCKETS: ${{ vars.EAE_SUPABASE_BUCKETS }}
+  EAE_AUTH_SITE_URL: ${{ vars.EAE_AUTH_SITE_URL }}
+  EAE_AUTH_REDIRECT_URLS: ${{ vars.EAE_AUTH_REDIRECT_URLS }}
+  EAE_LOGIN_WORLD: ${{ vars.EAE_LOGIN_WORLD }}
+  EAE_TOOL_ENV: ${{ vars.EAE_TOOL_ENV }}
+  EAE_TOOL_DEPLOYMENT: ${{ vars.EAE_TOOL_DEPLOYMENT }}
+  EAE_TOOL_DOMAIN: ${{ vars.EAE_TOOL_DOMAIN }}
+  EAE_TOOL_TITLE: ${{ vars.EAE_TOOL_TITLE }}
+  EAE_TOOL_WORLD: ${{ vars.EAE_TOOL_WORLD }}
+  EAE_TOOL_MAPBOX_TOKEN: ${{ vars.EAE_TOOL_MAPBOX_TOKEN }}
+  EAE_TOOL_MAPBOX_THEME: ${{ vars.EAE_TOOL_MAPBOX_THEME }}
+  EAE_ADMIN_UPLOAD: ${{ vars.EAE_ADMIN_UPLOAD }}
+  EAE_ADMIN_UPLOAD_BUCKET: ${{ vars.EAE_ADMIN_UPLOAD_BUCKET }}
+  EAE_ADMIN_UPLOAD_PREFIX: ${{ vars.EAE_ADMIN_UPLOAD_PREFIX }}
+  EAE_ADMIN_PAVER_ENDPOINT: ${{ vars.EAE_ADMIN_PAVER_ENDPOINT }}
+  EAE_ADMIN_DEPARTER_ENDPOINT: ${{ vars.EAE_ADMIN_DEPARTER_ENDPOINT }}
+  EAE_WORKERS_FLY_ORG: ${{ vars.EAE_WORKERS_FLY_ORG }}
+  EAE_WORKERS_FLY_APP: ${{ vars.EAE_WORKERS_FLY_APP }}
+  EAE_WORKERS_FLY_REGION: ${{ vars.EAE_WORKERS_FLY_REGION }}
+  EAE_WORKERS_FLY_VM_SIZE: ${{ vars.EAE_WORKERS_FLY_VM_SIZE }}
+  EAE_WORKERS_FLY_MEMORY: ${{ vars.EAE_WORKERS_FLY_MEMORY }}
+  EAE_WORKERS_IDLE: ${{ vars.EAE_WORKERS_IDLE }}
+  EAE_WORKERS_ORIGINS: ${{ vars.EAE_WORKERS_ORIGINS }}
+  EAE_WORKERS_PAVER_BUCKETS: ${{ vars.EAE_WORKERS_PAVER_BUCKETS }}
+  EAE_WORKERS_EXTERNAL_BUCKETS: ${{ vars.EAE_WORKERS_EXTERNAL_BUCKETS }}
+  EAE_WORKERS_DEPARTER_BUCKET: ${{ vars.EAE_WORKERS_DEPARTER_BUCKET }}
+  EAE_WORKERS_STORAGE_URL: ${{ vars.EAE_WORKERS_STORAGE_URL }}
+
 jobs:
-  staging:
+  # What this push changes, decided by reading live state. No Nix: bash, git,
+  # jq and curl, so an unchanged push costs a checkout and a few API calls.
+  plan:
     runs-on: ubuntu-latest
     environment: staging
-    concurrency:
-      group: eae-deploy-staging
-      cancel-in-progress: false
+    outputs:
+      apps: ${{ steps.plan.outputs.apps }}
+      parallel: ${{ steps.plan.outputs.parallel }}
     env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          token: ${{ secrets.WEBSITE_CHECKOUT_TOKEN || github.token }}
+          persist-credentials: false
+          # The workers tag names the last commit to touch each service. The
+          # website submodule is a gitlink this decides on, never a build.
+          fetch-depth: 0
+      - name: Render environments/staging.json from repository variables
+        run: bash deploy/env-file.sh staging
+      - id: plan
+        run: |
+          plan=$(bash deploy/deploy.sh --plan staging all)
+          printf '%s\n' "$plan"
+          echo "apps=$(jq -c '.deploy' <<<"$plan")" >> "$GITHUB_OUTPUT"
+          echo "parallel=$(jq -c '[.deploy[]
+            | select(. as $app
+              | ["workers", "common", "login", "website", "tool", "admin"]
+              | index($app))]' <<<"$plan")" >> "$GITHUB_OUTPUT"
+
+  # setup, supabase and auth in the order a deploy runs them, each only when
+  # the plan asked for it. One job, one Nix store, in that order.
+  environment:
+    needs: plan
+    if: ${{ contains(fromJSON(needs.plan.outputs.apps), 'setup') || contains(fromJSON(needs.plan.outputs.apps), 'supabase') || contains(fromJSON(needs.plan.outputs.apps), 'auth') }}
+    runs-on: ubuntu-latest
+    environment: staging
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      APPS: ${{ needs.plan.outputs.apps }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,46 +112,88 @@ jobs:
           fetch-depth: 0
           submodules: recursive
       - uses: cachix/install-nix-action@v31
+      - uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'deploy/package-lock.json', 'deploy/nix/default.nix', 'nix/**/*.nix', 'common/nix/default.nix') }}-environment
+          restore-prefixes-first-match: |
+            nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'deploy/package-lock.json', 'deploy/nix/default.nix', 'nix/**/*.nix', 'common/nix/default.nix') }}-
+            nix-${{ runner.os }}-
+          gc-max-store-size-linux: 4G
       - name: Render environments/staging.json from repository variables
-        env:
-          EAE_CLOUDFLARE_ACCOUNT_ID: ${{ vars.EAE_CLOUDFLARE_ACCOUNT_ID }}
-          EAE_CLOUDFLARE_NAME: ${{ vars.EAE_CLOUDFLARE_NAME }}
-          EAE_CLOUDFLARE_WORKERS_SUBDOMAIN: ${{ vars.EAE_CLOUDFLARE_WORKERS_SUBDOMAIN }}
-          EAE_CLOUDFLARE_WORKERS_DEV: ${{ vars.EAE_CLOUDFLARE_WORKERS_DEV }}
-          EAE_CLOUDFLARE_ROUTES: ${{ vars.EAE_CLOUDFLARE_ROUTES }}
-          EAE_ORIGIN: ${{ vars.EAE_ORIGIN }}
-          EAE_SUPABASE_ORGANIZATION: ${{ vars.EAE_SUPABASE_ORGANIZATION }}
-          EAE_SUPABASE_NAME: ${{ vars.EAE_SUPABASE_NAME }}
-          EAE_SUPABASE_REGION: ${{ vars.EAE_SUPABASE_REGION }}
-          EAE_SUPABASE_API_MAX_ROWS: ${{ vars.EAE_SUPABASE_API_MAX_ROWS }}
-          EAE_SUPABASE_API_SCHEMAS: ${{ vars.EAE_SUPABASE_API_SCHEMAS }}
-          EAE_SUPABASE_STORAGE_FILE_SIZE_LIMIT: ${{ vars.EAE_SUPABASE_STORAGE_FILE_SIZE_LIMIT }}
-          EAE_SUPABASE_BUCKETS: ${{ vars.EAE_SUPABASE_BUCKETS }}
-          EAE_AUTH_SITE_URL: ${{ vars.EAE_AUTH_SITE_URL }}
-          EAE_AUTH_REDIRECT_URLS: ${{ vars.EAE_AUTH_REDIRECT_URLS }}
-          EAE_LOGIN_WORLD: ${{ vars.EAE_LOGIN_WORLD }}
-          EAE_TOOL_ENV: ${{ vars.EAE_TOOL_ENV }}
-          EAE_TOOL_DEPLOYMENT: ${{ vars.EAE_TOOL_DEPLOYMENT }}
-          EAE_TOOL_DOMAIN: ${{ vars.EAE_TOOL_DOMAIN }}
-          EAE_TOOL_TITLE: ${{ vars.EAE_TOOL_TITLE }}
-          EAE_TOOL_WORLD: ${{ vars.EAE_TOOL_WORLD }}
-          EAE_TOOL_MAPBOX_TOKEN: ${{ vars.EAE_TOOL_MAPBOX_TOKEN }}
-          EAE_TOOL_MAPBOX_THEME: ${{ vars.EAE_TOOL_MAPBOX_THEME }}
-          EAE_ADMIN_UPLOAD: ${{ vars.EAE_ADMIN_UPLOAD }}
-          EAE_ADMIN_UPLOAD_BUCKET: ${{ vars.EAE_ADMIN_UPLOAD_BUCKET }}
-          EAE_ADMIN_UPLOAD_PREFIX: ${{ vars.EAE_ADMIN_UPLOAD_PREFIX }}
-          EAE_ADMIN_PAVER_ENDPOINT: ${{ vars.EAE_ADMIN_PAVER_ENDPOINT }}
-          EAE_ADMIN_DEPARTER_ENDPOINT: ${{ vars.EAE_ADMIN_DEPARTER_ENDPOINT }}
-          EAE_WORKERS_FLY_ORG: ${{ vars.EAE_WORKERS_FLY_ORG }}
-          EAE_WORKERS_FLY_APP: ${{ vars.EAE_WORKERS_FLY_APP }}
-          EAE_WORKERS_FLY_REGION: ${{ vars.EAE_WORKERS_FLY_REGION }}
-          EAE_WORKERS_FLY_VM_SIZE: ${{ vars.EAE_WORKERS_FLY_VM_SIZE }}
-          EAE_WORKERS_FLY_MEMORY: ${{ vars.EAE_WORKERS_FLY_MEMORY }}
-          EAE_WORKERS_IDLE: ${{ vars.EAE_WORKERS_IDLE }}
-          EAE_WORKERS_ORIGINS: ${{ vars.EAE_WORKERS_ORIGINS }}
-          EAE_WORKERS_PAVER_BUCKETS: ${{ vars.EAE_WORKERS_PAVER_BUCKETS }}
-          EAE_WORKERS_EXTERNAL_BUCKETS: ${{ vars.EAE_WORKERS_EXTERNAL_BUCKETS }}
-          EAE_WORKERS_DEPARTER_BUCKET: ${{ vars.EAE_WORKERS_DEPARTER_BUCKET }}
-          EAE_WORKERS_STORAGE_URL: ${{ vars.EAE_WORKERS_STORAGE_URL }}
         run: bash deploy/env-file.sh staging
-      - run: nix run .#deploy -- staging all
+      - name: Deploy setup, supabase and auth, as planned
+        run: |
+          for app in setup supabase auth; do
+            jq -e --arg app "$app" 'index($app) != null' <<<"$APPS" >/dev/null || continue
+            nix run ".#deploy-$app" -- staging "$app"
+          done
+
+  apps:
+    needs: [plan, environment]
+    if: ${{ always() && !cancelled() && !failure() && needs.plan.outputs.parallel != '[]' }}
+    runs-on: ubuntu-latest
+    environment: staging
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.plan.outputs.parallel) }}
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      EAE_DEPS_CACHE: ${{ github.workspace }}/cache/deps
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          token: ${{ secrets.WEBSITE_CHECKOUT_TOKEN || github.token }}
+          persist-credentials: false
+          fetch-depth: 0
+          submodules: recursive
+      - uses: cachix/install-nix-action@v31
+      - uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'deploy/package-lock.json', 'deploy/nix/default.nix', 'nix/**/*.nix', 'common/nix/default.nix') }}-${{ matrix.app }}
+          restore-prefixes-first-match: |
+            nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'deploy/package-lock.json', 'deploy/nix/default.nix', 'nix/**/*.nix', 'common/nix/default.nix') }}-
+            nix-${{ runner.os }}-
+          gc-max-store-size-linux: 4G
+      # tool/bin/deps fetches dependencies.tsv into the build tree, which a
+      # deploy throws away; EAE_DEPS_CACHE keeps what was fetched.
+      - if: contains(fromJSON('["website", "tool", "admin"]'), matrix.app)
+        uses: actions/cache@v4
+        with:
+          path: cache/deps
+          key: deps-${{ runner.os }}-${{ matrix.app }}-${{ hashFiles('tool/dependencies.tsv', 'admin/dependencies.tsv', 'website/dependencies.tsv') }}
+      - name: Render environments/staging.json from repository variables
+        run: bash deploy/env-file.sh staging
+      - run: nix run ".#deploy-${{ matrix.app }}" -- staging "${{ matrix.app }}"
+
+  # Last, because it binds the app Workers by name.
+  router:
+    needs: [plan, environment, apps]
+    if: ${{ always() && !cancelled() && !failure() && contains(fromJSON(needs.plan.outputs.apps), 'router') }}
+    runs-on: ubuntu-latest
+    environment: staging
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          token: ${{ secrets.WEBSITE_CHECKOUT_TOKEN || github.token }}
+          persist-credentials: false
+          fetch-depth: 0
+          submodules: recursive
+      - uses: cachix/install-nix-action@v31
+      - uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'deploy/package-lock.json', 'deploy/nix/default.nix', 'nix/**/*.nix', 'common/nix/default.nix') }}-router
+          restore-prefixes-first-match: |
+            nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'deploy/package-lock.json', 'deploy/nix/default.nix', 'nix/**/*.nix', 'common/nix/default.nix') }}-
+            nix-${{ runner.os }}-
+          gc-max-store-size-linux: 4G
+      - name: Render environments/staging.json from repository variables
+        run: bash deploy/env-file.sh staging
+      - run: nix run .#deploy-router -- staging router

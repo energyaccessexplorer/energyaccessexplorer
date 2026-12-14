@@ -7,6 +7,49 @@ on:
 permissions:
   contents: read
 
+# Every job renders the same environment file from these, and none of them is
+# a secret.
+env:
+  EAE_CLOUDFLARE_ACCOUNT_ID: ${{ vars.EAE_CLOUDFLARE_ACCOUNT_ID }}
+  EAE_CLOUDFLARE_NAME: ${{ vars.EAE_CLOUDFLARE_NAME }}
+  EAE_CLOUDFLARE_WORKERS_SUBDOMAIN: ${{ vars.EAE_CLOUDFLARE_WORKERS_SUBDOMAIN }}
+  EAE_CLOUDFLARE_WORKERS_DEV: ${{ vars.EAE_CLOUDFLARE_WORKERS_DEV }}
+  EAE_CLOUDFLARE_ROUTES: ${{ vars.EAE_CLOUDFLARE_ROUTES }}
+  EAE_ORIGIN: ${{ vars.EAE_ORIGIN }}
+  EAE_SUPABASE_ORGANIZATION: ${{ vars.EAE_SUPABASE_ORGANIZATION }}
+  EAE_SUPABASE_NAME: ${{ vars.EAE_SUPABASE_NAME }}
+  EAE_SUPABASE_REGION: ${{ vars.EAE_SUPABASE_REGION }}
+  EAE_SUPABASE_API_MAX_ROWS: ${{ vars.EAE_SUPABASE_API_MAX_ROWS }}
+  EAE_SUPABASE_API_SCHEMAS: ${{ vars.EAE_SUPABASE_API_SCHEMAS }}
+  EAE_SUPABASE_STORAGE_FILE_SIZE_LIMIT: ${{ vars.EAE_SUPABASE_STORAGE_FILE_SIZE_LIMIT }}
+  EAE_SUPABASE_BUCKETS: ${{ vars.EAE_SUPABASE_BUCKETS }}
+  EAE_AUTH_SITE_URL: ${{ vars.EAE_AUTH_SITE_URL }}
+  EAE_AUTH_REDIRECT_URLS: ${{ vars.EAE_AUTH_REDIRECT_URLS }}
+  EAE_LOGIN_WORLD: ${{ vars.EAE_LOGIN_WORLD }}
+  EAE_TOOL_ENV: ${{ vars.EAE_TOOL_ENV }}
+  EAE_TOOL_DEPLOYMENT: ${{ vars.EAE_TOOL_DEPLOYMENT }}
+  EAE_TOOL_DOMAIN: ${{ vars.EAE_TOOL_DOMAIN }}
+  EAE_TOOL_TITLE: ${{ vars.EAE_TOOL_TITLE }}
+  EAE_TOOL_WORLD: ${{ vars.EAE_TOOL_WORLD }}
+  EAE_TOOL_MAPBOX_TOKEN: ${{ vars.EAE_TOOL_MAPBOX_TOKEN }}
+  EAE_TOOL_MAPBOX_THEME: ${{ vars.EAE_TOOL_MAPBOX_THEME }}
+  EAE_ADMIN_UPLOAD: ${{ vars.EAE_ADMIN_UPLOAD }}
+  EAE_ADMIN_UPLOAD_BUCKET: ${{ vars.EAE_ADMIN_UPLOAD_BUCKET }}
+  EAE_ADMIN_UPLOAD_PREFIX: ${{ vars.EAE_ADMIN_UPLOAD_PREFIX }}
+  EAE_ADMIN_PAVER_ENDPOINT: ${{ vars.EAE_ADMIN_PAVER_ENDPOINT }}
+  EAE_ADMIN_DEPARTER_ENDPOINT: ${{ vars.EAE_ADMIN_DEPARTER_ENDPOINT }}
+  EAE_WORKERS_FLY_ORG: ${{ vars.EAE_WORKERS_FLY_ORG }}
+  EAE_WORKERS_FLY_APP: ${{ vars.EAE_WORKERS_FLY_APP }}
+  EAE_WORKERS_FLY_REGION: ${{ vars.EAE_WORKERS_FLY_REGION }}
+  EAE_WORKERS_FLY_VM_SIZE: ${{ vars.EAE_WORKERS_FLY_VM_SIZE }}
+  EAE_WORKERS_FLY_MEMORY: ${{ vars.EAE_WORKERS_FLY_MEMORY }}
+  EAE_WORKERS_IDLE: ${{ vars.EAE_WORKERS_IDLE }}
+  EAE_WORKERS_ORIGINS: ${{ vars.EAE_WORKERS_ORIGINS }}
+  EAE_WORKERS_PAVER_BUCKETS: ${{ vars.EAE_WORKERS_PAVER_BUCKETS }}
+  EAE_WORKERS_EXTERNAL_BUCKETS: ${{ vars.EAE_WORKERS_EXTERNAL_BUCKETS }}
+  EAE_WORKERS_DEPARTER_BUCKET: ${{ vars.EAE_WORKERS_DEPARTER_BUCKET }}
+  EAE_WORKERS_STORAGE_URL: ${{ vars.EAE_WORKERS_STORAGE_URL }}
+
 jobs:
   tickets:
     runs-on: ubuntu-latest
@@ -30,23 +73,67 @@ jobs:
               output.write(f"tickets={json.dumps(tickets, separators=(',', ':'))}\n")
           PY
 
-  deploy:
+  # Which of each ticket's apps this push changes. A ticket's first deploy has
+  # no live tags at all, so it plans everything; later pushes skip what a
+  # deploy already left there.
+  plan:
     needs: tickets
     if: needs.tickets.outputs.tickets != '[]'
+    runs-on: ubuntu-latest
+    environment: feature-branch
+    outputs:
+      apps: ${{ steps.plan.outputs.apps }}
+      routers: ${{ steps.plan.outputs.routers }}
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      TICKETS: ${{ needs.tickets.outputs.tickets }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          token: ${{ secrets.WEBSITE_CHECKOUT_TOKEN || github.token }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Render environments/staging.json from repository variables
+        run: bash deploy/env-file.sh staging
+      - id: plan
+        run: |
+          apps='[]'
+          routers='[]'
+          for ticket in $(jq -r '.[]' <<<"$TICKETS"); do
+            decided=$(bash deploy/deploy.sh --plan "$ticket" all)
+            printf '%s: %s\n' "$ticket" "$decided"
+            apps=$(jq -c --arg ticket "$ticket" --argjson decided "$decided" '
+              . + [$decided.deploy[]
+                | select(. as $app
+                  | ["workers", "common", "login", "website", "tool", "admin"]
+                  | index($app))
+                | {ticket: $ticket, app: .}]' <<<"$apps")
+            routers=$(jq -c --arg ticket "$ticket" --argjson decided "$decided" '
+              if ($decided.deploy | index("router")) != null then . + [$ticket] else . end' <<<"$routers")
+          done
+          echo "apps=$apps" >> "$GITHUB_OUTPUT"
+          echo "routers=$routers" >> "$GITHUB_OUTPUT"
+
+  apps:
+    needs: [tickets, plan]
+    if: ${{ needs.tickets.outputs.tickets != '[]' && needs.plan.outputs.apps != '[]' }}
     runs-on: ubuntu-latest
     environment: feature-branch
     strategy:
       fail-fast: false
       matrix:
-        ticket: ${{ fromJSON(needs.tickets.outputs.tickets) }}
+        include: ${{ fromJSON(needs.plan.outputs.apps) }}
     concurrency:
       group: eae-feature-branch-${{ matrix.ticket }}
       cancel-in-progress: false
     env:
-      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-      TICKET: ${{ matrix.ticket }}
+      EAE_DEPS_CACHE: ${{ github.workspace }}/cache/deps
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,46 +143,56 @@ jobs:
           fetch-depth: 0
           submodules: recursive
       - uses: cachix/install-nix-action@v31
+      - uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'deploy/package-lock.json', 'deploy/nix/default.nix', 'nix/**/*.nix', 'common/nix/default.nix') }}-${{ matrix.app }}
+          restore-prefixes-first-match: |
+            nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'deploy/package-lock.json', 'deploy/nix/default.nix', 'nix/**/*.nix', 'common/nix/default.nix') }}-
+            nix-${{ runner.os }}-
+          gc-max-store-size-linux: 4G
+      # tool/bin/deps fetches dependencies.tsv into the build tree, which a
+      # deploy throws away; EAE_DEPS_CACHE keeps what was fetched.
+      - if: contains(fromJSON('["website", "tool", "admin"]'), matrix.app)
+        uses: actions/cache@v4
+        with:
+          path: cache/deps
+          key: deps-${{ runner.os }}-${{ matrix.app }}-${{ hashFiles('tool/dependencies.tsv', 'admin/dependencies.tsv', 'website/dependencies.tsv') }}
       - name: Render environments/staging.json from repository variables
-        env:
-          EAE_CLOUDFLARE_ACCOUNT_ID: ${{ vars.EAE_CLOUDFLARE_ACCOUNT_ID }}
-          EAE_CLOUDFLARE_NAME: ${{ vars.EAE_CLOUDFLARE_NAME }}
-          EAE_CLOUDFLARE_WORKERS_SUBDOMAIN: ${{ vars.EAE_CLOUDFLARE_WORKERS_SUBDOMAIN }}
-          EAE_CLOUDFLARE_WORKERS_DEV: ${{ vars.EAE_CLOUDFLARE_WORKERS_DEV }}
-          EAE_CLOUDFLARE_ROUTES: ${{ vars.EAE_CLOUDFLARE_ROUTES }}
-          EAE_ORIGIN: ${{ vars.EAE_ORIGIN }}
-          EAE_SUPABASE_ORGANIZATION: ${{ vars.EAE_SUPABASE_ORGANIZATION }}
-          EAE_SUPABASE_NAME: ${{ vars.EAE_SUPABASE_NAME }}
-          EAE_SUPABASE_REGION: ${{ vars.EAE_SUPABASE_REGION }}
-          EAE_SUPABASE_API_MAX_ROWS: ${{ vars.EAE_SUPABASE_API_MAX_ROWS }}
-          EAE_SUPABASE_API_SCHEMAS: ${{ vars.EAE_SUPABASE_API_SCHEMAS }}
-          EAE_SUPABASE_STORAGE_FILE_SIZE_LIMIT: ${{ vars.EAE_SUPABASE_STORAGE_FILE_SIZE_LIMIT }}
-          EAE_SUPABASE_BUCKETS: ${{ vars.EAE_SUPABASE_BUCKETS }}
-          EAE_AUTH_SITE_URL: ${{ vars.EAE_AUTH_SITE_URL }}
-          EAE_AUTH_REDIRECT_URLS: ${{ vars.EAE_AUTH_REDIRECT_URLS }}
-          EAE_LOGIN_WORLD: ${{ vars.EAE_LOGIN_WORLD }}
-          EAE_TOOL_ENV: ${{ vars.EAE_TOOL_ENV }}
-          EAE_TOOL_DEPLOYMENT: ${{ vars.EAE_TOOL_DEPLOYMENT }}
-          EAE_TOOL_DOMAIN: ${{ vars.EAE_TOOL_DOMAIN }}
-          EAE_TOOL_TITLE: ${{ vars.EAE_TOOL_TITLE }}
-          EAE_TOOL_WORLD: ${{ vars.EAE_TOOL_WORLD }}
-          EAE_TOOL_MAPBOX_TOKEN: ${{ vars.EAE_TOOL_MAPBOX_TOKEN }}
-          EAE_TOOL_MAPBOX_THEME: ${{ vars.EAE_TOOL_MAPBOX_THEME }}
-          EAE_ADMIN_UPLOAD: ${{ vars.EAE_ADMIN_UPLOAD }}
-          EAE_ADMIN_UPLOAD_BUCKET: ${{ vars.EAE_ADMIN_UPLOAD_BUCKET }}
-          EAE_ADMIN_UPLOAD_PREFIX: ${{ vars.EAE_ADMIN_UPLOAD_PREFIX }}
-          EAE_ADMIN_PAVER_ENDPOINT: ${{ vars.EAE_ADMIN_PAVER_ENDPOINT }}
-          EAE_ADMIN_DEPARTER_ENDPOINT: ${{ vars.EAE_ADMIN_DEPARTER_ENDPOINT }}
-          EAE_WORKERS_FLY_ORG: ${{ vars.EAE_WORKERS_FLY_ORG }}
-          EAE_WORKERS_FLY_APP: ${{ vars.EAE_WORKERS_FLY_APP }}
-          EAE_WORKERS_FLY_REGION: ${{ vars.EAE_WORKERS_FLY_REGION }}
-          EAE_WORKERS_FLY_VM_SIZE: ${{ vars.EAE_WORKERS_FLY_VM_SIZE }}
-          EAE_WORKERS_FLY_MEMORY: ${{ vars.EAE_WORKERS_FLY_MEMORY }}
-          EAE_WORKERS_IDLE: ${{ vars.EAE_WORKERS_IDLE }}
-          EAE_WORKERS_ORIGINS: ${{ vars.EAE_WORKERS_ORIGINS }}
-          EAE_WORKERS_PAVER_BUCKETS: ${{ vars.EAE_WORKERS_PAVER_BUCKETS }}
-          EAE_WORKERS_EXTERNAL_BUCKETS: ${{ vars.EAE_WORKERS_EXTERNAL_BUCKETS }}
-          EAE_WORKERS_DEPARTER_BUCKET: ${{ vars.EAE_WORKERS_DEPARTER_BUCKET }}
-          EAE_WORKERS_STORAGE_URL: ${{ vars.EAE_WORKERS_STORAGE_URL }}
         run: bash deploy/env-file.sh staging
-      - run: nix run .#deploy -- "$TICKET" all
+      - run: nix run ".#deploy-${{ matrix.app }}" -- "${{ matrix.ticket }}" "${{ matrix.app }}"
+
+  # Last, because it binds the ticket's app Workers by name.
+  router:
+    needs: [tickets, plan, apps]
+    if: ${{ always() && !cancelled() && !failure() && needs.tickets.outputs.tickets != '[]' && needs.plan.outputs.routers != '[]' }}
+    runs-on: ubuntu-latest
+    environment: feature-branch
+    strategy:
+      fail-fast: false
+      matrix:
+        ticket: ${{ fromJSON(needs.plan.outputs.routers) }}
+    concurrency:
+      group: eae-feature-branch-${{ matrix.ticket }}
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          token: ${{ secrets.WEBSITE_CHECKOUT_TOKEN || github.token }}
+          persist-credentials: false
+          fetch-depth: 0
+          submodules: recursive
+      - uses: cachix/install-nix-action@v31
+      - uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'deploy/package-lock.json', 'deploy/nix/default.nix', 'nix/**/*.nix', 'common/nix/default.nix') }}-router
+          restore-prefixes-first-match: |
+            nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'deploy/package-lock.json', 'deploy/nix/default.nix', 'nix/**/*.nix', 'common/nix/default.nix') }}-
+            nix-${{ runner.os }}-
+          gc-max-store-size-linux: 4G
+      - name: Render environments/staging.json from repository variables
+        run: bash deploy/env-file.sh staging
+      - run: nix run .#deploy-router -- "${{ matrix.ticket }}" router

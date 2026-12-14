@@ -1,11 +1,20 @@
 { pkgs, common, mail-templates, mail-templates-cli, supabase-project }:
 
 let
+  inherit (pkgs) lib;
+
   # wrangler and its dependencies (workerd, esbuild, ...) come from the pinned
   # nixpkgs and the committed deploy/package-lock.json: the same versions on a
-  # laptop and in CI.
+  # laptop and in CI. Only the lockfile and its package.json are inputs, so a
+  # change to the deploy script does not rebuild this tree, which nothing else
+  # can fetch.
   nodeModules = pkgs.importNpmLock.buildNodeModules {
-    npmRoot = ../.;
+    npmRoot = pkgs.lib.cleanSourceWith {
+      src = ../.;
+      filter = path: type:
+        type == "directory"
+        || builtins.elem (baseNameOf path) [ "package.json" "package-lock.json" ];
+    };
     nodejs = pkgs.nodejs;
   };
 
@@ -17,8 +26,15 @@ let
     '';
   };
 
-  # Every input a deploy needs, minus the tokens, which stay in the
-  # environment.
+  # The script every package below runs. The wrappers differ only in their
+  # PATH and the two build trees they name, so a plan and a deploy decide the
+  # same tags from the same functions.
+  script = ''
+    API_DOCS_JQ=${../api-docs.jq}
+  '' + builtins.readFile ../deploy.sh;
+
+  # Everything a deploy of any app reads. One entry point for a laptop, where
+  # fetching the whole closure once beats choosing per app.
   eae-deploy = pkgs.writeShellApplication {
     name = "eae-deploy";
     runtimeInputs = with pkgs; [
@@ -36,6 +52,7 @@ let
       rsync
       gnutar
       gnused
+      gnugrep
       coreutils
       git
       patch
@@ -45,8 +62,41 @@ let
     text = ''
       COMMON=${common}
       MAIL_TEMPLATES=${mail-templates}
-      API_DOCS_JQ=${../api-docs.jq}
-    '' + builtins.readFile ../deploy.sh;
+    '' + script;
+  };
+
+  # A job deploys one app, so it fetches that app's tools and no others: Go and
+  # its compiler are not in a Cloudflare job, and the Workers npm tree is not
+  # in a Supabase one. Keep in step with deploy.sh - a tool left out fails the
+  # job at once rather than silently.
+  core = with pkgs; [
+    coreutils
+    curl
+    jq
+  ];
+
+  # deploy.sh only reads trees, archives them and hashes files.
+  gitBin = [ pkgs.gitMinimal ];
+
+  appInputs = with pkgs; {
+    setup = [ ];
+    supabase = [ supabase-cli supabase-project ] ++ gitBin ++ [ gnutar findutils gnused gnugrep diffutils ];
+    auth = [ mail-templates-cli ] ++ gitBin;
+    workers = [ flyctl ] ++ gitBin ++ [ gnutar gnused ];
+    common = [ wrangler ] ++ gitBin ++ [ findutils diffutils ];
+    login = [ wrangler ] ++ gitBin ++ [ gnutar findutils ];
+    website = [ wrangler bmake go ] ++ gitBin ++ [ gnutar findutils rsync ];
+    tool = [ wrangler bmake go nodejs typescript ] ++ gitBin ++ [ gnutar findutils gnused ];
+    admin = [ wrangler bmake nodejs ] ++ gitBin ++ [ gnutar findutils rsync ];
+    router = [ wrangler ] ++ gitBin;
+  };
+
+  deployApp = app: pkgs.writeShellApplication {
+    name = "eae-deploy-${app}";
+    runtimeInputs = core ++ appInputs.${app};
+    text = lib.optionalString (app == "common") "COMMON=${common}\n"
+      + lib.optionalString (app == "auth") "MAIL_TEMPLATES=${mail-templates}\n"
+      + script;
   };
 
   feature-branch-gc = pkgs.writeShellApplication {
@@ -141,9 +191,15 @@ let
   templateEnv = pkgs.lib.concatStringsSep "\n" (pkgs.lib.mapAttrsToList
     (name: value: "export ${name}='${value}'")
     templateVariables);
+
+  packages = {
+    inherit wrangler eae-deploy feature-branch-gc;
+  } // lib.mapAttrs'
+    (app: _: lib.nameValuePair "deploy-${app}" (deployApp app))
+    appInputs;
 in
 {
-  packages = { inherit wrangler eae-deploy feature-branch-gc; };
+  inherit packages;
 
   checks.deploy-router = pkgs.runCommand "deploy-router-check" {
     nativeBuildInputs = [ pkgs.nodejs pkgs.jq pkgs.coreutils pkgs.findutils pkgs.gnugrep pkgs.diffutils ];
@@ -246,6 +302,13 @@ in
       echo 'feature-branch Supabase mutation was accepted' >&2
       exit 1
     fi
+
+    # Each per-app package runs its app's read-only path: the tools it needs
+    # are its own, and the build trees are named where they are used.
+    ${packages.deploy-setup}/bin/eae-deploy-setup --dry-run staging setup
+    ${packages.deploy-supabase}/bin/eae-deploy-supabase --dry-run staging supabase
+    ${packages.deploy-auth}/bin/eae-deploy-auth --dry-run staging auth |
+      grep -F 'would push'
 
     touch $out
   '';

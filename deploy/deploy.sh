@@ -2,15 +2,21 @@
 # website, tool and admin behind the Cloudflare router. Every input comes from environments/<environment>.json;
 # tokens come from the environment. See deploy/README.md.
 #
-# Nix prepends COMMON and MAIL_TEMPLATES: the built common assets and Auth emails.
+# Nix sets COMMON and MAIL_TEMPLATES, the built common assets and rendered Auth
+# emails, in the packages that use them; --plan needs neither.
 
 COMPAT_DATE="2026-12-01"
 API="https://api.cloudflare.com/client/v4"
 SUPABASE_API="https://api.supabase.com/v1"
+MACHINES_API="https://api.machines.dev/v1"
+COMMON=${COMMON:-}
+MAIL_TEMPLATES=${MAIL_TEMPLATES:-}
+API_DOCS_JQ=${API_DOCS_JQ:-"$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/api-docs.jq"}
+EAE_DEPS_CACHE=${EAE_DEPS_CACHE:-}
 
 usage() {
   cat >&2 <<'EOF'
-usage: eae-deploy [--dry-run | --check] [--force] <environment> <app>...
+usage: eae-deploy [--dry-run | --check | --plan] [--force] <environment> <app>...
        eae-deploy [--dry-run] down <environment> --yes=<environment>
 
   apps: setup supabase auth workers common login website tool admin router
@@ -25,8 +31,13 @@ usage: eae-deploy [--dry-run | --check] [--force] <environment> <app>...
              setup, no smoke checks.
   --check    read only: report what differs from the environment file and
              this tree; exit 3 when anything does. Starts nothing.
+  --plan     read only: print as JSON which of the requested apps need
+             deploying and why. Needs only bash, git, jq and curl.
   --force    build and deploy the Workers and the workers image even when what
              runs already carries this tree's tag.
+
+  Deploying an app whose live state already carries this tree's tag is
+  skipped; --force deploys it anyway.
 
   The workers image is built and pushed by Fly's remote builders from
   workers/Dockerfile and the committed tree, so nothing is built here.
@@ -61,9 +72,12 @@ curl_user() {
 
 DRY_RUN=0
 CHECK=0
+PLAN=0
 FORCE=0
 DOWN=0
 DRIFT=0
+DRIFT_LABEL="drift: "
+DRIFT_NOTES=()
 YES=""
 case "${1:-}:${2:-}" in
   down:*) DOWN=1; shift ;;
@@ -74,6 +88,7 @@ for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
     --check) CHECK=1 ;;
+    --plan) PLAN=1 ;;
     --force) FORCE=1 ;;
     --yes=*) YES=${arg#--yes=} ;;
     -h | --help) usage ;;
@@ -82,7 +97,8 @@ for arg in "$@"; do
   esac
 done
 
-[ "$((DRY_RUN + CHECK))" -le 1 ] || usage
+[ "$((DRY_RUN + CHECK + PLAN))" -le 1 ] || usage
+[ "$PLAN" -eq 0 ] || DRIFT_LABEL="plan: "
 ENV_NAME="${ARGV[0]:-}"
 FEATURE_BRANCH=0
 FEATURE_BRANCH_UPDATED=""
@@ -257,16 +273,20 @@ assets_config() {
 }
 
 # A hash of what a deploy is built from: its source and the part of the
-# environment it reads. Every deploy carries it, so --check can tell a stale
-# deploy without rebuilding or waking anything.
+# environment it reads. Every deploy carries it, so a deploy, a check and a
+# plan can tell a stale deploy without building or waking anything.
+#
+# The common assets are a Nix derivation over these trees; hashing the
+# derivation's inputs keeps the tag computable without Nix.
 inputs_tag() {
-  local app=$1 source settings
+  local app=$1 source settings project
   case $app in
     router) source="$(git hash-object deploy/router/index.js)
 $(declare -f do_router deploy)" ;;
     workers) source="$(workers_source)
 $(declare -f do_workers push_workers_image workers_source)" ;;
-    common) source="${COMMON}
+    common) source="$(git ls-tree -r HEAD -- common/assets common/UPSTREAMS.tsv common/licenses common/nix/default.nix)
+$(git hash-object flake.lock)
 $(declare -f do_common assets_config prefixed_root deploy)" ;;
     *)
       source="$(git rev-parse "HEAD:$app")
@@ -283,8 +303,14 @@ $(declare -f "do_${app}" extract assets_config prefixed_root deploy)"
     router) settings='{cloudflare, origin}' ;;
     workers) settings='{workers}' ;;
   esac
+  # Neither static tree is built against the project.
+  case $app in
+    common | router) project="" ;;
+    *) project="${SUPABASE_URL}
+${SUPABASE_ANON_KEY}" ;;
+  esac
   {
-    printf '%s\n' "$app" "$source" "$SUPABASE_URL" "$SUPABASE_ANON_KEY" "$COMPAT_DATE"
+    printf '%s\n' "$app" "$source" "$project" "$COMPAT_DATE"
     jq -S -c "$settings" "$ENV_FILE"
   } | sha256sum | cut -c1-16
 }
@@ -321,6 +347,10 @@ cloudflare() {
 
 cloudflare_scripts() {
   local page=1 pages=1 body result scripts='[]'
+  if [ -s "$WORK/scripts.json" ]; then
+    cat "$WORK/scripts.json"
+    return 0
+  fi
   while [ "$page" -le "$pages" ]; do
     body=$(cloudflare_response "/accounts/${CF_ACCOUNT}/workers/scripts?page=${page}&per_page=100") || return 1
     result=$(jq -c .result <<<"$body")
@@ -329,6 +359,7 @@ cloudflare_scripts() {
     case $pages in '' | *[!0-9]*) return 1 ;; esac
     page=$((page + 1))
   done
+  printf '%s' "$scripts" >"$WORK/scripts.json"
   printf '%s' "$scripts"
 }
 
@@ -347,6 +378,14 @@ cloudflare_mutation() {
   jq -c .result <<<"$body"
 }
 
+worker_name() {
+  if [ "$1" = router ]; then
+    printf '%s' "$CF_NAME"
+  else
+    printf '%s' "${CF_NAME}-$1"
+  fi
+}
+
 # The inputs tag of the Worker's live version; empty when the Worker is
 # missing.
 worker_tag() {
@@ -362,8 +401,7 @@ worker_tag() {
 
 check_worker() {
   local app=$1 name want have
-  name=$CF_NAME
-  [ "$app" = router ] || name="${CF_NAME}-${app}"
+  name=$(worker_name "$app")
   want=$(inputs_tag "$app")
   have=$(worker_tag "$name")
   case $have in
@@ -420,14 +458,14 @@ deployed() {
 }
 
 # A built app whose Worker already runs this tree's tag is not built again.
-# The router is not built, deploys in seconds and converges its routes, so it
-# always deploys.
+# The router converges nothing the tag does not cover: its bindings, routes and
+# workers.dev switch are all in it.
 unchanged() {
   local app=$1 name want have
-  [ "$FORCE" -eq 0 ] && [ "$DRY_RUN" -eq 0 ] && [ "$CHECK" -eq 0 ] || return 1
-  case $app in common | login | website | tool | admin) ;; *) return 1 ;; esac
+  [ "$FORCE" -eq 0 ] && [ "$DRY_RUN" -eq 0 ] && [ "$CHECK" -eq 0 ] && [ "$PLAN" -eq 0 ] || return 1
+  case $app in common | login | website | tool | admin | router) ;; *) return 1 ;; esac
   project
-  name="${CF_NAME}-${app}"
+  name=$(worker_name "$app")
   want=$(inputs_tag "$app")
   have=$(worker_tag "$name")
   [ "$have" = "$want" ] || return 1
@@ -448,6 +486,20 @@ staged() {
     "$(find "$STAGE/$1" -type f | wc -l | tr -d ' ')"
 }
 
+# tool/bin/deps fetches dependencies.tsv into the build tree, which a deploy
+# throws away; EAE_DEPS_CACHE keeps what was fetched for the next build.
+deps_restore() {
+  [ -n "$EAE_DEPS_CACHE" ] || return 0
+  mkdir -p "$EAE_DEPS_CACHE/$1" "$2"
+  cp -R "$EAE_DEPS_CACHE/$1/." "$2/" 2>/dev/null || true
+}
+
+deps_keep() {
+  [ -n "$EAE_DEPS_CACHE" ] || return 0
+  mkdir -p "$EAE_DEPS_CACHE/$1" "$2"
+  cp -R "$2/." "$EAE_DEPS_CACHE/$1/" 2>/dev/null || true
+}
+
 do_setup() {
   local want current response
   want=$(require .cloudflare.workers_subdomain)
@@ -455,7 +507,7 @@ do_setup() {
     note "setup: would ensure the workers.dev subdomain is '${want}'"
     return
   fi
-  if [ "$CHECK" -eq 1 ]; then
+  if [ "$CHECK" -eq 1 ] || [ "$PLAN" -eq 1 ]; then
     [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || die "setup: CLOUDFLARE_API_TOKEN is not set"
     current=$(cloudflare "/accounts/${CF_ACCOUNT}/workers/subdomain" 2>/dev/null |
       jq -r '.subdomain // empty' || true)
@@ -538,6 +590,7 @@ do_website() {
   extract website
   printf '# SUPABASE_URL and SUPABASE_ANON_KEY come from the environment.\n' \
     >"$src/.env"
+  deps_restore website "$src/assets/lib"
   # The makefile requires WEBSITE_DEST at parse time, for its rsync target.
   (
     cd "$src" || exit
@@ -545,6 +598,7 @@ do_website() {
       SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
       bmake WEBSITE_DEST= build
   ) || die "website: build failed"
+  deps_keep website "$src/assets/lib"
   mkdir -p "$STAGE/website"
   cp -R "$src/dist/." "$STAGE/website/"
   staged website
@@ -568,7 +622,9 @@ do_tool() {
     printf 'MAPBOX_THEME = "%s"\n' "$(require .tool.mapbox_theme)"
     printf 'DEPLOYMENT = "%s"\n' "$(require .tool.deployment)"
   } >"$src/.env"
+  deps_restore tool "$src/dist/lib"
   (cd "$src" && bmake deps reconfig build "env=${env_name}") || die "tool: build failed"
+  deps_keep tool "$src/dist/lib"
   mkdir -p "$STAGE/tool"
   cp -R "$src/dist/." "$STAGE/tool/"
   chmod -R u+w "$STAGE/tool"
@@ -596,6 +652,7 @@ do_admin() {
     printf 'PAVER_ENDPOINT = "%s"\n' "$(require .admin.paver_endpoint)"
     printf 'DEPARTER_ENDPOINT = "%s"\n' "$(require .admin.departer_endpoint)"
   } >"$src/deploy.mk"
+  deps_restore admin "$src/dist/lib"
   # Explicit makefile paths: upfind walks parent directories, which a sandbox
   # build directory cannot do.
   (
@@ -604,6 +661,7 @@ do_admin() {
       SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
       bmake env=deploy DEFAULTMK=./default.mk ENVMK=./deploy.mk build
   ) || die "admin: build failed"
+  deps_keep admin "$src/dist/lib"
   mkdir -p "$STAGE/admin"
   cp -R "$src/dist/." "$STAGE/admin/"
   staged admin
@@ -658,11 +716,67 @@ storage() {
   esac
 }
 
-# Reports a difference; under --check it is only counted.
+# The project as the Management API reports it, which is what
+# `supabase-project show` prints: the plan runs without that CLI. Exit 3 when
+# the organization has no project of that name.
+project_show() {
+  local org name ref project pooler anon
+  org=$(require .supabase.organization)
+  name=$(require .supabase.name)
+  ref=$(management GET "/organizations/${org}/projects?search=${name}" |
+    jq -er --arg n "$name" '[.projects[] | select(.name == $n)]
+      | if length > 1 then error("several projects are named \($n)") else (first.ref // "") end') ||
+    return 1
+  [ -n "$ref" ] || return 3
+  project=$(management GET "/projects/${ref}") || return 1
+  pooler=$(management GET "/projects/${ref}/config/database/pooler" 2>/dev/null |
+    jq -r '[.[] | select(.database_type == "PRIMARY")] | first |
+      if . == null then empty else "\(.db_host):\(.db_port)" end' || true)
+  anon=$(management GET "/projects/${ref}/api-keys" 2>/dev/null |
+    jq -r '(map(select(.name == "anon")) + map(select(.type == "publishable")))
+      | map(.api_key // empty) | first // empty' || true)
+  jq -c --arg pooler "$pooler" --arg anon "$anon" \
+    '{ref: .ref, url: "https://\(.ref).supabase.co", region, status,
+      pooler: ($pooler | select(. != "")), anon_key: ($anon | select(. != ""))}' <<<"$project"
+}
+
+# What a deploy applied, read back from the project. Three steps own state no
+# API reports in a comparable form - the seed hashes the Supabase CLI keeps in
+# its own schema, the rendered Auth emails, the values of Fly's secrets - so
+# each records the hash it applied and --plan compares against that.
+STATE_PATH="deploy-state"
+
+# The recorded state of app $1, as JSON; empty when nothing is recorded.
+state_get() {
+  secret_key
+  storage GET "/object/authenticated/docs/${STATE_PATH}/$1.json" 2>/dev/null | jq -c . 2>/dev/null
+}
+
+# Records app $1's state. A deploy that cannot record it still deployed, and
+# the next plan deploys it again rather than guessing.
+state_put() {
+  local app=$1 body=$2 status
+  secret_key
+  status=$(printf '%s' "$body" | curl -sS -o "$WORK/state.out" -w '%{http_code}' \
+    -X POST -H @<(key_headers "$SUPABASE_SECRET_KEY") \
+    -H 'Content-Type: application/json' -H 'x-upsert: true' \
+    --data-binary @- \
+    "${SUPABASE_URL}/storage/v1/object/docs/${STATE_PATH}/${app}.json") || status=000
+  if [ "$status" = 200 ]; then
+    return 0
+  fi
+  printf 'eae-deploy: warning: could not record the deploy state of %s (HTTP %s)\n' \
+    "$app" "$status" >&2
+  return 1
+}
+
+# Reports a difference; under --check and --plan it is only reported and
+# counted, so nothing after it runs.
 drift() {
-  if [ "$CHECK" -eq 1 ]; then
-    printf 'eae-deploy: drift: %s\n' "$*"
+  if [ "$CHECK" -eq 1 ] || [ "$PLAN" -eq 1 ]; then
+    printf 'eae-deploy: %s%s\n' "$DRIFT_LABEL" "$*"
     DRIFT=1
+    DRIFT_NOTES+=("$*")
     return 1
   fi
   note "$*"
@@ -678,7 +792,11 @@ project() {
   [ "$PROJECT_MISSING" -eq 0 ] || return 1
   name=$(require .supabase.name)
   if [ -n "${SUPABASE_ACCESS_TOKEN:-}" ]; then
-    info=$(supabase-project "$mode" "$ENV_SOURCE") || status=$?
+    if [ "$mode" = ensure ]; then
+      info=$(supabase-project ensure "$ENV_SOURCE") || status=$?
+    else
+      info=$(project_show) || status=$?
+    fi
   elif [ "$DRY_RUN" -eq 1 ]; then
     status=3
   else
@@ -784,12 +902,17 @@ pending_seeds() {
 }
 
 # Pending migrations are those of the committed database tree the project's
-# history lacks; pending seeds those the CLI has no record of in their current
-# content.
+# history lacks. Pending seeds are those a `db push --dry-run` names, or, under
+# --plan, whose recorded hash differs: the CLI keeps that record in its own
+# schema, out of reach of the Management API.
+seeds_tag() {
+  git ls-tree -r HEAD -- database/supabase/seeds | sha256sum | cut -c1-16
+}
+
 supabase_migrations() {
   local src="$WORK/src/database" here applied unknown pending seeds
-  [ -n "${SUPABASE_DB_PASSWORD:-}" ] || die "supabase: SUPABASE_DB_PASSWORD is not set"
-  [ -n "$SUPABASE_POOLER" ] || die "supabase: ${SUPABASE_REF} reports no pooler"
+  [ -n "$SUPABASE_POOLER" ] || [ "$PLAN" -eq 1 ] ||
+    die "supabase: ${SUPABASE_REF} reports no pooler"
   extract database
   here=$(find "$src/supabase/migrations" -maxdepth 1 -name '*.sql' -exec basename {} \; |
     sed -n 's/^\([0-9][0-9]*\)_.*\.sql$/\1/p' | sort)
@@ -799,13 +922,19 @@ supabase_migrations() {
   [ -z "$unknown" ] ||
     die "supabase: the project has migrations database/ lacks: $(printf '%s' "$unknown" | tr '\n' ' ')"
   pending=$(comm -23 <(printf '%s\n' "$here") <(printf '%s\n' "$applied") | grep . || true)
+  [ -z "$pending" ] || drift "supabase: migrations pending: $(printf '%s' "$pending" | tr '\n' ' ')" || true
+  if [ "$PLAN" -eq 1 ]; then
+    [ "$(state_get supabase | jq -r '.seeds // empty')" = "$(seeds_tag)" ] ||
+      drift "supabase: seeds differ from the last deploy ($(seeds_tag))" || true
+    return 0
+  fi
+  [ -n "${SUPABASE_DB_PASSWORD:-}" ] || die "supabase: SUPABASE_DB_PASSWORD is not set"
   seeds=$(pending_seeds) || die "supabase: could not compare the seeds"
+  [ -z "$seeds" ] || drift "supabase: seeds pending: $(printf '%s' "$seeds" | tr '\n' ' ')" || true
   if [ -z "$pending$seeds" ]; then
     note "supabase: migrations and seeds up to date ($(printf '%s\n' "$applied" | grep -c .) migrations applied)"
-    return
+    return 0
   fi
-  [ -z "$pending" ] || drift "supabase: migrations pending: $(printf '%s' "$pending" | tr '\n' ' ')" || true
-  [ -z "$seeds" ] || drift "supabase: seeds pending: $(printf '%s' "$seeds" | tr '\n' ' ')" || true
   [ "$CHECK" -eq 0 ] || return 0
 
   db_push >&2 || die "supabase: db push failed"
@@ -813,6 +942,7 @@ supabase_migrations() {
   [ -z "$(comm -23 <(printf '%s\n' "$here") <(printf '%s\n' "$applied") | grep . || true)" ] ||
     die "supabase: migrations still pending after db push"
   [ -z "$(pending_seeds)" ] || die "supabase: seeds still pending after db push"
+  state_put supabase "$(jq -cn --arg seeds "$(seeds_tag)" '{seeds: $seeds}')" || true
   note "supabase: migrations and seeds applied"
 }
 
@@ -890,7 +1020,7 @@ do_supabase() {
     return
   fi
 
-  if [ "$CHECK" -eq 1 ]; then
+  if [ "$CHECK" -eq 1 ] || [ "$PLAN" -eq 1 ]; then
     project || return 0
   else
     project ensure
@@ -899,6 +1029,13 @@ do_supabase() {
   supabase_migrations
   supabase_buckets
   supabase_api_docs
+}
+
+# The rendered Auth emails are a Go build over these sources, so --plan hashes
+# the sources rather than the rendered templates.
+auth_tag() {
+  git ls-tree -r HEAD -- nix/supabase/mail-templates nix/supabase/mail-templates.go \
+    nix/supabase/mail-templates.nix | sha256sum | cut -c1-16
 }
 
 do_auth() {
@@ -916,7 +1053,13 @@ do_auth() {
     fi
     return
   fi
+  if [ "$PLAN" -eq 1 ]; then
+    [ "$(state_get auth | jq -r '.templates // empty')" = "$(auth_tag)" ] ||
+      drift "auth: email templates differ from the last deploy ($(auth_tag))" || true
+    return
+  fi
   mail-templates push "$SUPABASE_REF"
+  state_put auth "$(jq -cn --arg templates "$(auth_tag)" '{templates: $templates}')" || true
 }
 
 # Sets WORKERS_CTX, once: the committed tree the workers image is built from,
@@ -966,6 +1109,14 @@ push_workers_image() {
     die "workers: could not build and push registry.fly.io/${app}:${tag}"
 }
 
+# The Machines of app $1 as the Machines API reports them; none of them is
+# started or listed through flyctl.
+fly_machines() {
+  local body
+  body=$(curl -sS -H @<(bearer "$FLY_API_TOKEN") "${MACHINES_API}/apps/$1/machines") || return 1
+  jq -c 'if type == "array" then . else .machines end' <<<"$body"
+}
+
 # What differs between app $1's Machines and tag $2, one line each: nothing
 # when its one Machine runs the tag with the declared region and size.
 workers_differences() {
@@ -973,7 +1124,7 @@ workers_differences() {
   region=$(require .workers.fly.region)
   size=$(require .workers.fly.vm_size)
   memory=$(require .workers.fly.memory)
-  machines=$(flyctl machines list --app "$app" --json) || die "workers: could not list the Machines of ${app}"
+  machines=$(fly_machines "$app") || die "workers: could not list the Machines of ${app}"
   jq -r --arg region "$region" --arg size "$size" --arg memory "$memory" --arg want "$want" \
     --arg updated "$FEATURE_BRANCH_UPDATED" --argjson feature_branch "$FEATURE_BRANCH" --argjson check "$CHECK" '
     def mb: ascii_downcase | capture("^(?<n>[0-9]+)(?<u>gb|mb)$")
@@ -992,11 +1143,12 @@ workers_differences() {
       ] | .[] end' <<<"$machines" || die "workers: could not read the Machines of ${app}"
 }
 
+# Whether app $1 exists in the org's account, without listing them all.
 fly_app_exists() {
-  local app=$1 org=$2 apps
-  apps=$(flyctl apps list --org "$org" --json) || die "workers: could not list Fly apps in ${org}"
-  jq -e 'type == "array"' <<<"$apps" >/dev/null || die "workers: invalid Fly app list for ${org}"
-  jq -e --arg a "$app" 'any(.[]; .Name == $a)' <<<"$apps" >/dev/null
+  local status
+  status=$(curl -sS -o /dev/null -w '%{http_code}' -H @<(bearer "$FLY_API_TOKEN") \
+    "${MACHINES_API}/apps/$1") || return 1
+  [ "$status" = 200 ]
 }
 
 # Names and digests of app $1's secrets; a digest changes with its value.
@@ -1051,7 +1203,8 @@ fly_secret() {
 }
 
 # workers.external_buckets with their credentials, as paver's buckets file
-# takes them. Under a dry run the credentials are left out.
+# takes them. Under a dry run the credentials are left out, and under --plan
+# the bucket is not tried: the plan only needs the values to hash them.
 external_buckets() {
   local bucket name var key_var secret_var all="[]"
   while read -r bucket; do
@@ -1064,7 +1217,7 @@ external_buckets() {
     [ -n "${!key_var:-}" ] && [ -n "${!secret_var:-}" ] ||
       die "workers: bucket ${name} needs ${key_var} and ${secret_var}"
     # stdout is the JSON this returns.
-    verify_external_bucket "$bucket" "${!key_var}" "${!secret_var}" >&2
+    [ "$PLAN" -eq 1 ] || verify_external_bucket "$bucket" "${!key_var}" "${!secret_var}" >&2
     # jq reads them from its environment, and its errors could echo them.
     all=$(BUCKET_KEY=${!key_var} BUCKET_SECRET=${!secret_var} jq -c --argjson b "$bucket" \
       '. + [$b | del(.geography) + {key: $ENV.BUCKET_KEY, secret: $ENV.BUCKET_SECRET}]' \
@@ -1073,16 +1226,29 @@ external_buckets() {
   printf '%s' "$all"
 }
 
+# The secrets a workers deploy imports, as the lines flyctl reads on stdin.
+workers_secret_lines() {
+  local external
+  external=$(external_buckets)
+  fly_secret SUPABASE_SECRET_KEY "$SUPABASE_SECRET_KEY" &&
+    fly_secret PAVER_EXTERNAL_BUCKETS "$external"
+}
+
+# Fly keeps secret values out of the Machines API's reach, so a deploy records
+# a hash of what it imported and --plan and --check compare that.
+workers_secrets_tag() {
+  printf '%s' "$1" | sha256sum | cut -c1-16
+}
+
 # Machine state from the Fly API; the Machine is not started.
 check_workers() {
-  local app org want differences difference bucket name var key_var secret_var
+  local app want tag differences difference bucket name var key_var secret_var recorded
   [ -n "${FLY_API_TOKEN:-}" ] || die "workers: FLY_API_TOKEN is not set"
   project || return 0
   app=$(require .workers.fly.app)
-  org=$(require .workers.fly.org)
   want=$(inputs_tag workers)
 
-  if ! fly_app_exists "$app" "$org"; then
+  if ! fly_app_exists "$app"; then
     drift "workers: Fly app ${app} is missing" || true
     return 0
   fi
@@ -1094,8 +1260,14 @@ check_workers() {
     [ -z "$difference" ] || drift "workers: ${app}: ${difference}" || true
   done <<<"$differences"
 
-  while read -r bucket; do
-    name=$(jq -r .name <<<"$bucket")
+  secret_key
+  tag=$(workers_secrets_tag "$(workers_secret_lines)")
+  recorded=$(state_get workers | jq -r '.secrets // empty')
+  [ "$recorded" = "$tag" ] ||
+    drift "workers: ${app}: secrets differ from the last deploy (${tag}) recorded ${recorded:-nothing}" || true
+
+  [ "$PLAN" -eq 0 ] || return 0
+  while read -r bucket; do    name=$(jq -r .name <<<"$bucket")
     read -r var key_var secret_var <<<"$(bucket_credentials "$name")"
     if [ -n "${!key_var:-}" ] && [ -n "${!secret_var:-}" ]; then
       verify_external_bucket "$bucket" "${!key_var}" "${!secret_var}"
@@ -1106,7 +1278,7 @@ check_workers() {
 }
 
 do_workers() {
-  local app org region want config differences external secrets before after
+  local app org region want config differences external secrets secret_tag before after
   project
   app=$(require .workers.fly.app)
   org=$(require .workers.fly.org)
@@ -1153,7 +1325,7 @@ do_workers() {
   [ -n "${FLY_API_TOKEN:-}" ] || die "workers: FLY_API_TOKEN is not set"
   [ -n "${SUPABASE_ACCESS_TOKEN:-}" ] || die "workers: SUPABASE_ACCESS_TOKEN is not set"
 
-  if ! fly_app_exists "$app" "$org"; then
+  if ! fly_app_exists "$app"; then
     flyctl apps create "$app" --org "$org" >/dev/null || die "workers: could not create Fly app ${app}"
     note "workers: created the Fly app ${app}"
   fi
@@ -1170,9 +1342,9 @@ do_workers() {
   # PAVER_EXTERNAL_BUCKETS is the whole list, so a bucket dropped from the
   # file loses its credentials too.
   note "workers: setting Fly secrets on ${app}"
-  secrets=$(fly_secret SUPABASE_SECRET_KEY "$SUPABASE_SECRET_KEY" &&
-    fly_secret PAVER_EXTERNAL_BUCKETS "$external") ||
+  secrets=$(workers_secret_lines) ||
     die "workers: a secret has a form Fly's import would alter"
+  secret_tag=$(workers_secrets_tag "$secrets")
   external=""
   before=$(fly_digests "$app") || die "workers: could not list Fly's secrets"
   # Staged secrets are not applied reliably when a new app's first deploy
@@ -1204,6 +1376,8 @@ do_workers() {
   else
     note "workers: ${app} already runs ${want} with these secrets; not built again"
   fi
+  state_put workers "$(jq -cn --arg tag "$want" --arg secrets "$secret_tag" \
+    '{tag: $tag, secrets: $secrets}')" || true
 }
 
 down_external_buckets() {
@@ -1257,10 +1431,9 @@ down_cloudflare() {
 }
 
 down_fly() {
-  local app org
+  local app
   app=$(require .workers.fly.app)
-  org=$(require .workers.fly.org)
-  if fly_app_exists "$app" "$org"; then
+  if fly_app_exists "$app"; then
     flyctl apps destroy "$app" --yes >/dev/null || die "down: could not delete Fly app ${app}"
     note "down: deleted Fly app ${app}"
   else
@@ -1398,6 +1571,44 @@ smoke() {
 if [ "$DOWN" -eq 1 ]; then
   do_down
   note "down: finished (${ENV_NAME})"
+  exit 0
+fi
+
+# Which of the requested apps a deploy would change, decided app by app from
+# what is live: every step that owns state reads it and reports what differs.
+plan() {
+  local app reason deploy='[]' reasons='{}' missing=""
+  project || missing="the Supabase project $(require .supabase.name) is missing"
+  for app in "${APPS[@]}"; do
+    DRIFT=0
+    DRIFT_NOTES=()
+    if [ -n "$missing" ]; then
+      drift "$missing" || true
+    else
+      case "$app" in
+        setup | supabase | auth) "do_${app}" || true ;;
+        workers) check_workers || true ;;
+        *) check_worker "$app" || true ;;
+      esac
+    fi
+    if [ "$DRIFT" -eq 0 ]; then
+      note "plan: ${app}: up to date"
+      continue
+    fi
+    reason=$(printf '%s; ' "${DRIFT_NOTES[@]}")
+    deploy=$(jq -c --arg a "$app" '. + [$a]' <<<"$deploy")
+    reasons=$(jq -c --arg a "$app" --arg r "${reason%; }" '. + {($a): $r}' <<<"$reasons")
+  done
+  note "plan: $(jq -r 'length' <<<"$deploy") of ${#APPS[@]} apps need deploying"
+  jq -n --argjson deploy "$deploy" --argjson reasons "$reasons" \
+    '{deploy: $deploy, reasons: $reasons}' >&3
+}
+
+if [ "$PLAN" -eq 1 ]; then
+  # Everything the plan prints is a note to the reader except its answer, which
+  # plan writes to the stdout saved here as fd 3.
+  exec 3>&1 1>&2
+  plan
   exit 0
 fi
 

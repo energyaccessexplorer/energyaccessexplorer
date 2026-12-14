@@ -149,12 +149,14 @@ keys in pass as `eae/s3/india-key` and `eae/s3/india-secret`; staging points
 ```sh
 nix run .#deploy -- --dry-run staging all     # build and stage, no token, no upload
 nix run .#deploy -- --check staging all       # read only: what differs, non-zero on drift
+bash deploy/deploy.sh --plan staging all      # read only: which apps a deploy would change
 nix run .#deploy -- staging all               # Supabase, Auth, workers and Cloudflare apps
 nix run .#deploy -- staging supabase          # only the Supabase project
 nix run .#deploy -- staging auth              # only Auth email templates
 nix run .#deploy -- staging tool              # one app
 nix run .#deploy -- staging workers           # paver and departer on Fly
 nix run .#deploy -- eae-520 all               # one feature-branch deployment
+nix run .#deploy-tool -- staging tool         # one app, its own tools only
 ```
 
 `setup` makes sure the account has the environment's workers.dev subdomain.
@@ -179,6 +181,55 @@ tree would deploy. It also compares the workers.dev subdomain, the router's
 workers.dev switch and custom domains, the Machine's region, size and memory,
 and whether external bucket keys sign. A change to the build logic alone does
 not change a hash.
+
+## Deploying only what changed
+
+A deploy skips an app whose live state already carries what this tree would
+put there, and `--plan` says which apps that leaves, as JSON on stdout with
+the reasons on stderr:
+
+```sh
+bash deploy/deploy.sh --plan staging all
+# {"deploy":["tool"],"reasons":{"tool":"tool: eae-staging-tool runs 0122669513f2dcb1, this tree builds c31a50316822f0ba"}}
+```
+
+It exits 0 whether or not anything needs deploying, and runs with bash, git,
+jq, curl and coreutils only: the API reads and the tags are the deploy's own,
+so a plan and a deploy never disagree. `--force` deploys what it was asked
+for anyway.
+
+| App | Decided by |
+|---|---|
+| `common` `login` `website` `tool` `admin` `router` | the inputs tag against the live Worker's tag |
+| `workers` | the tag in the Machine's `EAE_INPUTS`, its region, size and memory, plus the secrets hash below |
+| `setup` | the account's workers.dev subdomain |
+| `supabase` | pending migrations and the API, Storage, Auth and bucket settings as the Management and Storage APIs report them |
+| `auth` | the rendered templates' hash below |
+
+`common`'s tag hashes the trees `common/nix/default.nix` packages, so it needs
+no Nix to compute it.
+
+A tag covers the functions that build the app, and a shell prints those its own
+way: bash 5.2 and 5.3 agree, bash 3.2 (macOS `/bin/bash`) does not. Run
+`--plan` from the nix shell when comparing against what CI computed.
+
+Three pieces of state no API reports in comparable form: the seed hashes the
+Supabase CLI keeps in its own schema, the rendered Auth emails, and the values
+of Fly's secrets. A deploy records the hash it applied of each in the project's
+`docs` bucket under `deploy-state/`, and a plan compares against that. A
+missing record reads as "cannot tell" and deploys. Fly's secrets are compared
+against the record rather than read back (that needs `flyctl`), so a secret
+changed outside a deploy is not detected; a rotated key or a changed bucket
+list is, because the record covers the values a deploy would import.
+
+`EAE_DEPS_CACHE` names a directory where the files `tool/bin/deps` fetches
+(`dependencies.tsv`) are kept between builds; a build copies what it finds
+there and copies back what it fetched. CI sets it, a laptop does not.
+
+`bash deploy/plan-fixture.sh` runs the plan against stubbed APIs, from a
+checkout with a rendered `environments/staging.json` and no tokens: the first
+run must plan every app, and a second run against the state the first one's
+reasons describe must plan nothing.
 A real deploy ends with smoke checks: `/common/manifest.json`
 must equal the build's, `/`, `/tool/s/` and `/admin/` must answer 200, and both
 workers must report the commits being deployed.
@@ -230,15 +281,37 @@ and validates it and any rendered file present, rejecting pinned project URLs.
 A push to `main` deploys staging. Production deploys when someone runs the
 `Deploy production` workflow from `main`, which is the approval step: the
 `production` environment also only accepts deployments from `main` through its
-branch policy, and its required-reviewer rule would apply on a plan that
-supports it. Staging and production have independent, non-cancelling
+branch policy, and its required-reviewer rule applies to every job that
+references it. Staging and production have independent, non-cancelling
 concurrency locks.
+
+Each workflow starts with a `plan` job that renders the environment file and
+runs `--plan`: no Nix, so a push that changes nothing holds the lock for a
+checkout and a few API calls and stops there. What the plan asks for then runs
+in order — `setup`, `supabase`, `auth` in one job, then `workers`, `common`,
+`login`, `website`, `tool` and `admin` as one job each, in parallel — and the
+router last, because it binds the app Workers by name. Each job runs
+`nix run .#deploy-<app> -- <environment> <app>`, a package whose runtime inputs
+are that app's tools: a Cloudflare job does not fetch Go or `flyctl`, and a
+Supabase job does not fetch the Workers npm tree. `nix run .#deploy` still
+carries all of them for a laptop.
+
+Nix itself comes from `cachix/install-nix-action` (the installer the other
+workflows already use) and the store is kept in the repository's GitHub
+Actions cache by `nix-community/cache-nix-action`, keyed on `flake.lock`,
+`deploy/package-lock.json` and the nix files, with restore prefixes for a
+changed lock and for an older run. What `cache.nixos.org` does not serve — the
+wrangler npm tree, this repository's own derivations — is what the cache is
+for. The files `tool/bin/deps` fetches are cached separately, keyed on the
+`dependencies.tsv` files.
 
 A push to any other branch whose head commit contains `[Tests EAE-520]`
 deploys `eae-520`. Every distinct ticket tag in the message gets its own
-deployment. CI checks out exactly the pushed commit, including the website
-submodule; it does not merge `main` first. A ticket has its own origin and
-compute endpoints:
+deployment, planned the same way: a ticket's first deploy has no live tags to
+match, so it deploys everything, and later pushes skip what already carries
+their tree's tag. CI checks out exactly the pushed commit, including the
+website submodule; it does not merge `main` first. A ticket has its own origin
+and compute endpoints:
 
 ```text
 https://eae-520.energyaccessexplorer.workers.dev
