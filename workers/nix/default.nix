@@ -1,5 +1,5 @@
-# paver and departer for local development and checks. The image that runs
-# them is workers/Dockerfile, built by Fly's builders.
+# paver for local development and checks. The image that runs it is
+# workers/Dockerfile, built by Fly's builders.
 { pkgs, src }:
 
 let

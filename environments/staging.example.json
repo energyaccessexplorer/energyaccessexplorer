@@ -52,7 +52,6 @@
     "idle": "${EAE_WORKERS_IDLE}",
     "origins": ${EAE_WORKERS_ORIGINS},
     "paver_buckets": ${EAE_WORKERS_PAVER_BUCKETS},
-    "departer_bucket": "${EAE_WORKERS_DEPARTER_BUCKET}",
     "storage_url": "${EAE_WORKERS_STORAGE_URL}"
   }
 }

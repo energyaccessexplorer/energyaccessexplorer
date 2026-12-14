@@ -35,13 +35,4 @@ else
   echo "Paver is not running" | sed 's/.*/\x1b[36m&\x1b[0m/'
 fi
 
-if pgrep -f "/departer/departer -script" > /dev/null; then
-  echo "Stopping Departer..." | sed 's/.*/\x1b[32m&\x1b[0m/'
-  pkill -f "/departer/departer -script" || true
-  rm -f /tmp/departer-server.sock
-  echo "Departer stopped successfully" | sed 's/.*/\x1b[32m&\x1b[0m/'
-else
-  echo "Departer is not running" | sed 's/.*/\x1b[32m&\x1b[0m/'
-fi
-
 echo "All services stopped"

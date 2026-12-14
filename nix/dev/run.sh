@@ -28,12 +28,6 @@ DEV_SERVER_PID=$!
 PIDS="$PIDS $DEV_SERVER_PID"
 sleep 2
 
-echo "Starting Departer service..."
-{ "$RUN_DEPARTER" 2>&1 1>&3 | sed 's/.*/\x1b[31mDEPARTER: &\x1b[0m/' >&2; } 3>&1 | sed 's/.*/\x1b[32mDEPARTER: &\x1b[0m/' &
-DEPARTER_PID=$!
-PIDS="$PIDS $DEPARTER_PID"
-sleep 2
-
 cleanup() {
   echo ""
   echo "Stopping all services..."
@@ -76,19 +70,17 @@ wait_for_socket() {
   done
   echo "  ✓ $name ready ($sock)"
 }
-wait_for_socket "Departer" /tmp/departer-server.sock 30 || true
 wait_for_socket "Paver" /tmp/paver-server.sock 180 || true
 
 echo ""
 echo "All services started successfully!"
 echo "- PostgreSQL: Database server running"
 echo "- Paver: Geoprocessing service (/tmp/paver-server.sock)"
-echo "- Departer: Offline-build service (/tmp/departer-server.sock)"
 echo "- Dev Server: http://eae.localhost:80"
 echo "  * Live CSS reload enabled"
 echo "  * Auto-rebuild on file changes (tool/src, tool/stylesheets, tool/views, admin/src)"
 echo "  * Routes: / → website, /tool/ → tool, /admin/ → admin, /api/ → Supabase"
-echo "  *         /paver/ → Paver, /departer/ → Departer"
+echo "  *         /paver/ → Paver"
 echo ""
 echo "Services running with PIDs: $PIDS"
 echo "Press Ctrl+C to stop all services."

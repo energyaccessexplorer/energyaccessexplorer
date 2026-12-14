@@ -1,5 +1,5 @@
 # workmux project config: one worktree + tmux window per parallel agent.
-# Postgres/PostgREST/Paver/Departer are shared with the main checkout
+# Postgres/PostgREST/Paver are shared with the main checkout
 # (fixed /tmp unix sockets); each worktree runs only its own dev-server,
 # reachable at http://<name>.eae.localhost via the main dev-server's
 # subdomain router (dnsmasq resolves *.eae.localhost to 127.0.0.1).

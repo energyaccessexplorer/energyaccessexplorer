@@ -19,6 +19,7 @@ build: check-supabase deps
 	@mkdir -p ${DIST}/lib
 	@mkdir -p ${DIST}/lib/fonts
 	@cp ./src/duck-tape.js ${DIST}/lib/dt.js
+	@cp ./src/sw.js ${DIST}/sw.js
 	@cp ./src/style.css ${DIST}/lib/dt-style.css
 	@cp ./src/lib/fonts/bootstrap-icons.* ${DIST}/lib/fonts/
 
@@ -32,13 +33,15 @@ build: check-supabase deps
 		| jq '.base = ${DT_BASE}' \
 		| jq '.project = ${DT_PROJECT}' \
 		| jq '.paver_endpoint = ${PAVER_ENDPOINT}' \
-		| jq '.departer_endpoint = ${DEPARTER_ENDPOINT}' \
+		| jq '.offline_kit = ${OFFLINE_KIT}' \
+		| jq '.world = ${DT_WORLD}' \
 		| jq '.status = ${STATUS_ENDPOINT}' \
 		| jq '.upload_bucket = ${UPLOAD_BUCKET}' \
 		| jq '.upload_buckets = ${UPLOAD_BUCKETS}' \
 		| jq '.upload_bucket_default = ${UPLOAD_BUCKET_DEFAULT}' \
 		| jq '.upload_bucket_geographies = ${UPLOAD_BUCKET_GEOGRAPHIES}' \
 		| jq '.upload_prefix = ${UPLOAD_PREFIX}' \
+		| jq '.offroad_storage = ${OFFROAD_STORAGE}' \
 		| jq '.email_reset = ${EMAIL_RESET}' \
 		> tmpconfig
 

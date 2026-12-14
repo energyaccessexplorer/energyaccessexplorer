@@ -10,9 +10,9 @@ const MOVED = {
   "/email-confirmation": "/login/email-confirmation/",
 };
 
-// paver and departer run on Fly, a different origin, and nothing there answers
-// CORS. The router is the site's only origin, so it carries them.
-const PROXIED = ["/paver", "/departer"];
+// paver runs on Fly, a different origin, and nothing there answers CORS. The
+// router is the site's only origin, so it carries it.
+const PROXIED = ["/paver"];
 
 const owns = (pathname, prefix) => pathname === prefix || pathname.startsWith(prefix + "/");
 

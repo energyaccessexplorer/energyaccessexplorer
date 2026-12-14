@@ -1,24 +1,24 @@
 --- a/src/right-panel.js
 +++ b/src/right-panel.js
-@@ -94,6 +94,7 @@ export function init() {
- 		if (snapshot())
- 			qs('span', snap).innerText = "Update Analysis";
+@@ -198,6 +198,7 @@
+ 
+ 		snapshot(share_url);
  	};
 +	snap.remove();
  
- 	const suid = maybe(SNAPSHOT, 'user_id');
+ 	const download = qs('#export-button');
+ 	download.onclick = _ => {
+@@ -208,6 +209,7 @@
  
-@@ -114,6 +115,7 @@ export function init() {
- 		if (snapshot(share_url))
- 			qs('span', snap).innerText = "Update Analysis";
+ 		show_export_modal();
  	};
 +	share.remove();
  
- 	const download = qs('#tiff-download');
- 	download.onclick = async _ => {
+ 	graphs_init();
+ 
 --- a/src/s.js
 +++ b/src/s.js
-@@ -29,11 +29,7 @@ function preload_boundaries(id) {
+@@ -84,11 +84,7 @@
  };
  
  async function geography(c) {
@@ -31,11 +31,32 @@
  
  	if (c.datasets_count > 2) coll.unshift(c); // 2 datasets: outline and admin-tiers
  
-@@ -231,15 +227,11 @@ export async function init() {
+@@ -269,18 +265,6 @@
  
- 			const _name = co.name.replace(new RegExp("\\ ?\\(?(" + ENV.join('|') + ")\\)?", "i"), '');
+ 	const playground = qs('#playground');
  
--			fetch(`${EAE['settings'].world}/countries?select=flag&or=(names->>official.eq."${_name}",name.eq."${_name}")`)
+-	function hextostring(hex) {
+-		let s = "";
+-
+-		//             /--------------- careful there
+-		//            /
+-		//           V
+-		for (let i = 2; i < hex.length; i += 2)
+-			s += String.fromCharCode(parseInt(hex.substr(i, 2), 16));
+-
+-		return s;
+-	};
+-
+ 	function list(geographies) {
+ 		for (const co of geographies) {
+ 			const d = ce('div', ce('h2', co.name, { "class": 'country-name' }), { "class": 'country-item', "ripple": "" });
+@@ -306,17 +290,11 @@
+ 				};
+ 			}
+ 
+-			const _name = co.name.replace(new RegExp("\\ ?\\(?(" + ENV.join('|') + ")\\)?", "i"), '');
+-
+-			fetch(`${EAE['settings'].world}/countries?select=flag&or=(names->>official.eq."${_name}",name.eq."${_name}")`, { "headers": { "apikey": EAE['settings'].supabase_anon_key } })
 -				.then(r => r.json())
 +			fetch(EAE['settings'].database + `/flags?name=eq.${co.name}`)
 +				.then(r => r.text())

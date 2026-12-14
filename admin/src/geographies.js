@@ -22,6 +22,10 @@ import * as datasets_module from './datasets.js';
 
 import deployment_options from './deployment-options.js';
 
+import { export_entries, make_zip } from './offroad-export.js';
+
+import { is_abort, save_stream } from './offroad-sink.js';
+
 let ADM = 0;
 
 const FLASH = dt.FLASH;
@@ -39,241 +43,144 @@ export async function init() {
 	const d = 'body main header .actions-drawer';
 	const t = await remote_tmpl("geographies/offroad-form.html");
 
-	// Follow a build through the departer's /status/<id> endpoint and surface
-	// the result in the modal: progress while running, a download link when
-	// done, an error otherwise. The endpoint is the same one the build POST
-	// went to, so this works for production and per-ticket departers alike.
-	async function poll_build(c, id) {
-		const endpoint = dt.config.departer_endpoint;
-		const token = localStorage.getItem('token');
+	function format_bytes(n) {
+		if (n < 1024) return `${n} B`;
+		if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+		if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
+		return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
+	}
 
-		const progress = qs('#offroad-progress', c);
-		const download = qs('#offroad-download', c);
+	async function export_offroad(m, form, options) {
+		const c = m.content;
 		const error = qs('#offroad-error', c);
-		const link = qs('#download', c);
+		const done = qs('#offroad-done', c);
+		const progress = qs('#offroad-progress', c);
+		const progress_text = qs('#offroad-progress-text', c);
+		const bar = qs('#offroad-progress-bar', c);
+		const cancel = qs('#offroad-cancel', c);
+		const submit = qs('button[type="submit"]', form);
 
-		// A newer Submit on the same modal supersedes this poll.
-		c.dataset.poll = (parseInt(c.dataset.poll || "0", 10) + 1).toString();
-		const mine = c.dataset.poll;
+		const ids = options.filter(o => o.selected).map(o => o.value);
+		const os = qs('[name="os"]', form).value;
+		const depth = +qs('[name="depth"]', form).value;
 
-		progress.textContent = "Build starting…";
-		progress.style.display = "";
-		download.style.display = "none";
-		error.style.display = "none";
+		error.style.display = 'none';
+		done.style.display = 'none';
+		progress.style.display = 'none';
 
-		const started = Date.now();
-		const timeout = 15 * 60 * 1000;
-
-		while (true) {
-			if (c.dataset.poll !== mine || !c.isConnected) return;
-
-			let state = "running", zip = null, detail = "";
-
-			try {
-				const r = await fetch(`${endpoint}/status/${id}`, {
-					"headers": { "Authorization": `Bearer ${token}` },
-				});
-
-				if (r.status === 404) {
-					state = "error";
-					detail = "the build was not found";
-				} else {
-					const j = await r.json();
-					state = j.state;
-					zip = j.zip;
-					detail = j.detail || "";
-				}
-			} catch (e) {
-				detail = "waiting for the build to start…";
-			}
-
-			if (state === "done" && zip) {
-				link.href = zip_href(endpoint, zip);
-				progress.style.display = "none";
-				download.style.display = "";
-				return;
-			}
-
-			if (state === "error") {
-				progress.style.display = "none";
-				error.textContent = detail ?
-					`The build failed: ${detail}. See the log for details.` :
-					"The build failed. See the log for details.";
-				error.style.display = "";
-				return;
-			}
-
-			// Running: elapsed time plus the log's last line as progress.
-			const elapsed = Math.round((Date.now() - started) / 1000);
-			let line = detail;
-
-			if (!line) {
-				try {
-					const lr = await fetch(`${endpoint}/builds/${id}.log`, {
-						"headers": { "Range": "bytes=-256" },
-					});
-					if (lr.ok) line = (await lr.text()).trim().split("\n").pop() || "";
-				} catch (e) {
-					// Log tail not reachable yet; keep the previous progress line.
-				}
-			}
-
-			progress.textContent = `Building… (${elapsed}s) ${line}`;
-
-			if (Date.now() - started > timeout) {
-				progress.textContent = "The build is taking a long time — follow it in the log.";
-				return;
-			}
-
-			await new Promise(res => setTimeout(res, 4000));
-		}
-	}
-
-	// The zip comes back from /status as a full URL (build script with a
-	// public base), an absolute path (without one), or a relative path.
-	function zip_href(endpoint, zip) {
-		return zip.startsWith("http") ? zip :
-			zip.startsWith("/") ? new URL(endpoint).origin + zip :
-				`${endpoint}/${zip}`;
-	}
-
-	// Recent builds, remembered per-browser so a closed tab doesn't lose the
-	// artifact: the id alone is enough to re-ask the departer for status and
-	// the download link (it answers from the log even after restarts).
-	const RECENTS_KEY = 'offroad-builds';
-	const RECENTS_MAX = 10;
-
-	function offroad_recents() {
-		try { return JSON.parse(localStorage.getItem(RECENTS_KEY)) || []; }
-		catch (e) { return []; }
-	}
-
-	function remember_build(id, label) {
-		const r = offroad_recents().filter(b => b.id !== id);
-		r.unshift({ "id": id, "ts": Date.now(), "label": label });
-		localStorage.setItem(RECENTS_KEY, JSON.stringify(r.slice(0, RECENTS_MAX)));
-	}
-
-	function render_recents(c) {
-		const recents = offroad_recents();
-		if (!recents.length) return;
-
-		const box = qs('#offroad-recents', c);
-		const list = qs('#offroad-recents-list', c);
-
-		// A template cached from before this feature existed has neither
-		// element; degrade to no recents instead of breaking the modal.
-		if (!box || !list) return;
-
-		const endpoint = dt.config.departer_endpoint;
-		const token = localStorage.getItem('token');
-
-		for (const b of recents) {
-			const status = ce('span', 'checking…');
-			const dl = ce('a', 'download', { "href": '#', "download": true, "style": 'display: none; margin-left: 0.4em;' });
-			const log = ce('a', 'log', { "href": `${endpoint}/builds/${b.id}.log`, "target": '_blank' });
-
-			const row = ce('div', null, { "style": 'margin-bottom: 0.35em;' });
-			row.append(
-				ce('span', `${human_time(b.ts)} — ${b.label} — `),
-				status, ce('span', ' ('), log, ce('span', ')'),
-				dl,
-			);
-			list.append(row);
-
-			poll_recent(row, status, dl, b, endpoint, token);
+		if (!ids.length) {
+			error.textContent = "Select at least one geography.";
+			error.style.display = '';
+			return;
 		}
 
-		box.style.display = '';
-	}
+		const kit = dt.config.offline_kit;
+		if (!kit) {
+			error.textContent = "The offline kit is not available in this deployment.";
+			error.style.display = '';
+			return;
+		}
 
-	async function poll_recent(row, status, dl, b, endpoint, token) {
-		while (row.isConnected) {
-			let state = null, zip = null;
+		const controller = new AbortController();
+		cancel.style.display = '';
+		cancel.onclick = _ => controller.abort();
+		submit.disabled = true;
 
-			try {
-				const r = await fetch(`${endpoint}/status/${b.id}`, {
-					"headers": { "Authorization": `Bearer ${token}` },
-				});
+		let render_at = 0;
+		const warnings = [];
 
-				if (r.status === 404) state = "gone";
-				else ({ state, zip } = await r.json());
-			} catch (e) {
-				await new Promise(res => setTimeout(res, 4000));
-				continue;
-			}
+		function show_progress(p) {
+			const now = Date.now();
+			if (now - render_at < 100) return;
+			render_at = now;
 
-			if (state === "done" && zip) {
-				dl.href = zip_href(endpoint, zip);
-				dl.style.display = "";
-				status.textContent = "done";
-				return;
-			}
+			const total = Math.max(p.total_bytes, p.bytes);
+			bar.max = 100;
+			bar.value = total ? Math.min(100, Math.round(100 * p.bytes / total)) : 0;
+			progress_text.textContent =
+				`${p.done}/${Math.max(p.planned, p.done)} files · ${format_bytes(p.bytes)}` +
+				`${total > p.bytes ? ` of ${format_bytes(total)}` : ''}` +
+				(p.file ? ` — ${p.file}` : '');
+		}
 
-			if (state === "error") {
-				status.textContent = "failed";
-				return;
-			}
+		try {
+			progress.style.display = '';
+			progress_text.textContent = "Loading the offline kit…";
+			bar.value = 0;
 
-			if (state === "gone") {
-				status.textContent = "no longer available";
-				localStorage.setItem(RECENTS_KEY, JSON.stringify(offroad_recents().filter(x => x.id !== b.id)));
-				return;
-			}
+			const manifest_response = await fetch(`${kit}/manifest.json`, { "signal": controller.signal });
+			if (!manifest_response.ok)
+				throw new Error(`Could not load the offline kit (${manifest_response.status})`);
+			const manifest = await manifest_response.json();
 
-			status.textContent = "running…";
-			await new Promise(res => setTimeout(res, 4000));
+			const entries = export_entries({
+				"api":       dt.config.api,
+				"storage":   dt.config.offroad_storage,
+				"world":     dt.config.world,
+				"token":     localStorage.getItem('token'),
+				"apikey":    dt.config.supabase_anon_key,
+				ids,
+				// The select ids are adm 0 unless the list was narrowed; descendants
+				// extend them down to the requested ADM level.
+				"depth":     Number.isFinite(depth) ? depth : 0,
+				os,
+				"kit_base":  kit,
+				manifest,
+				"signal":    controller.signal,
+				"progress":  show_progress,
+				"warn":      w => warnings.push(w),
+			});
+
+			const filename = `energyaccessexplorer-${os}.zip`;
+			const sink = await save_stream(make_zip(entries), filename, {
+				"base":   dt.config.base,
+				"signal": controller.signal,
+			});
+
+			progress.style.display = 'none';
+			done.textContent = `Saved ${filename}` +
+				(sink === 'service-worker' ? " (streamed download)" : "") +
+				". Unzip it and run runme from the unzipped folder." +
+				(warnings.length ? ` Warning: ${warnings.join('; ')}` : "");
+			done.style.display = '';
+		} catch (e) {
+			progress.style.display = 'none';
+			error.textContent = is_abort(e) || e?.name === 'AbortError' ?
+				"Export cancelled." :
+				`Export failed: ${e?.message || e}`;
+			error.style.display = '';
+		} finally {
+			submit.disabled = false;
+			cancel.style.display = 'none';
 		}
 	}
 
 	function offroad() {
 		const content = t.cloneNode(true);
+		const form = qs('form', content);
 
 		const arr = dt.collections.geographies.objects.slice(0)
 			.sort((a,b) => a.data.name > b.data.name ? 1 : -1)
 			.map(g => ce('option', g.data.name, { "value": g.data.id }));
 
-		qs('select[name="ids"]', content).append(...arr);
-		const form = qs('form', content);
+		qs('select[name="ids"]', form).append(...arr);
 
 		const depth = qs('[name="depth"]', form);
 		depth.value = ADM;
 		depth.setAttribute('min', ADM);
 
+		const os = qs('[name="os"]', form);
+		const ua = navigator.userAgent || "";
+		os.value = ua.match(/Windows/) ? "windows" : ua.match(/Mac/) ? "darwin" : "linux";
+
 		const m = new modal({
-			"header": ce('h3', "Offroad build"),
+			"header": ce('h3', "Offroad export"),
 			content,
 		});
 
-		render_recents(m.content);
-
 		form.onsubmit = function(e) {
 			e.preventDefault();
-
-			fetch(`${dt.config.departer_endpoint}/build`, {
-				"method":  'POST',
-				"headers": {
-					"Authorization": `Bearer ${localStorage.getItem('token')}`,
-				},
-				"body": JSON.stringify({
-					"os":    qs('[name="os"]', form).value,
-					"ids":   arr.filter(o => o.selected).map(o => o.value),
-					"depth": +depth.value,
-				}),
-			})
-				.then(r => r.json())
-				.then(r => {
-					const c = m.content;
-
-					qs('#offroad-info', c).style.display = "";
-					qs('#log', c).href = `${dt.config.departer_endpoint}/builds/${r.id}.log`;
-
-					const label = arr.filter(o => o.selected).map(o => o.textContent.trim()).join(', ')
-						+ ` (${qs('[name="os"]', form).value}, adm ${depth.value})`;
-					remember_build(r.id, label);
-
-					poll_build(c, r.id);
-				});
+			export_offroad(m, form, arr);
 		};
 
 		m.show();
