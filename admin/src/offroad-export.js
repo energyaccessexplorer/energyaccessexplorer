@@ -97,13 +97,52 @@ export function endpoint_basename(endpoint) {
 	return name;
 }
 
-// The two substitutions fetch.sh applied to a dataset before zipping it,
-// with the storage prefix first so a prefix that itself contains
-// /paver-outputs/ is removed whole.
-export function rewrite_dataset(text, storage_url) {
-	let out = String(text);
-	if (storage_url) out = out.replaceAll(storage_url, "");
-	return out.replaceAll("/paver-outputs/", "/");
+// Downloaded files are written as data/files/<basename> and the offline API
+// serves them by that basename, so their dataset endpoints must be the same
+// sanitized basename. Non-downloaded source files keep their remote endpoints.
+function rewrite_file_entry(entry) {
+	if (!entry || typeof entry !== "object" || Array.isArray(entry))
+		return entry;
+	if (!entry.endpoint || entry.endpoint === "null") return entry;
+	return { ...entry, "endpoint": endpoint_basename(entry.endpoint) };
+}
+
+function strip_storage_prefix(value, storage_url) {
+	if (!storage_url) return value;
+	if (typeof value === "string") return value.replaceAll(storage_url, "");
+	if (Array.isArray(value))
+		return value.map(v => strip_storage_prefix(v, storage_url));
+	if (value && typeof value === "object") {
+		const out = {};
+		for (const [key, item] of Object.entries(value))
+			out[key] = strip_storage_prefix(item, storage_url);
+		return out;
+	}
+	return value;
+}
+
+function rewrite_dataset_one(dataset, storage_url) {
+	if (!dataset || typeof dataset !== "object" || Array.isArray(dataset))
+		return strip_storage_prefix(dataset, storage_url);
+
+	const out = {};
+	for (const [key, value] of Object.entries(dataset)) {
+		if (key === "processed_files" && Array.isArray(value)) {
+			out[key] = value.map(entry => rewrite_file_entry(entry));
+		} else if (key === "source_files" && Array.isArray(value)) {
+			out[key] = value.map(entry =>
+				entry && entry.func === "csv" ? rewrite_file_entry(entry) : entry);
+		} else {
+			out[key] = strip_storage_prefix(value, storage_url);
+		}
+	}
+	return out;
+}
+
+export function rewrite_dataset(dataset, storage_url) {
+	if (Array.isArray(dataset))
+		return dataset.map(d => rewrite_dataset_one(d, storage_url));
+	return rewrite_dataset_one(dataset, storage_url);
 }
 
 // countries.flag is bytea: hex digits, occasionally led by \x.
@@ -409,7 +448,7 @@ export async function* export_entries({
 		const divisions = await get_json(division_url, { "auth": true });
 
 		for (const e of yield_bytes(`data/datasets/${row.id}`,
-			rewrite_dataset(JSON.stringify(collection), storage)))
+			JSON.stringify(rewrite_dataset(collection, storage))))
 			yield e;
 
 		for (const d of divisions) {
@@ -417,7 +456,7 @@ export async function* export_entries({
 			const d_url = `${join_url(api, "datasets")}?select=${DATASET_SELECT}&id=eq.${d_id}`;
 			const division = await get_json(d_url, { "auth": true, "object": true });
 			for (const e of yield_bytes(`data/datasets/${d_id}`,
-				rewrite_dataset(JSON.stringify(division), storage)))
+				JSON.stringify(rewrite_dataset(division, storage))))
 				yield e;
 		}
 

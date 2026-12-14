@@ -99,17 +99,95 @@ test("endpoint_basename rejects unsafe and malformed endpoints", () => {
 	}
 });
 
-test("rewrite_dataset strips storage and /paver-outputs/ prefixes", () => {
+test("rewrite_dataset rewrites legacy S3 and CSV endpoints to local basenames", () => {
 	const storage = "https://p.supabase.co/storage/v1/object/public/paver-outputs/EnergyAccess/";
-	const json = JSON.stringify({
-		"endpoint": `${storage}abc`,
-		"other":    "https://s3/EnergyAccess/paver-outputs/KEN/data.csv",
-	});
-	const out = rewrite_dataset(json, storage);
-	assert.equal(out.includes("supabase.co"), false);
-	assert.equal(out.includes("/paver-outputs/"), false);
-	assert.match(out, /"endpoint":"abc"/);
-	assert.match(out, /"other":"https:\/\/s3\/EnergyAccess\/KEN\/data.csv"/);
+	const outline = "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/389b1cbe-8b15-4dae-a38b-1780a87c6382";
+	const collection = [
+		{
+			"id":              "outline",
+			"processed_files": [
+				{ "func": "vectors", "endpoint": outline },
+				{ "func": "raster", "endpoint": `${storage}ras-uuid` },
+				{ "func": "csv", "endpoint": "null" },
+			],
+			"source_files": [
+				{ "func": "csv", "endpoint": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/KEN/data.csv?x=1#y" },
+				{ "func": "raster", "endpoint": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/KEN/raw.tif" },
+				{ "func": "vectors", "endpoint": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/KEN/raw.geojson" },
+			],
+			"legacy":          `${storage}legacy/file`,
+		},
+		{
+			"id":              "duplicate-basename",
+			"processed_files": [
+				{ "func": "vectors", "endpoint": "https://other.example/paver-outputs/389b1cbe-8b15-4dae-a38b-1780a87c6382" },
+			],
+			"source_files":    [],
+		},
+	];
+
+	const out = rewrite_dataset(collection, storage);
+	assert.equal(Array.isArray(out), true);
+	assert.equal(out[0].processed_files[0].endpoint, "389b1cbe-8b15-4dae-a38b-1780a87c6382");
+	assert.equal(out[0].processed_files[1].endpoint, "ras-uuid");
+	assert.equal(out[0].processed_files[2].endpoint, "null");
+	assert.equal(out[1].processed_files[0].endpoint, "389b1cbe-8b15-4dae-a38b-1780a87c6382");
+	assert.equal(out[0].source_files[0].endpoint, "data.csv");
+	assert.equal(out[0].source_files[1].endpoint,
+		"https://wri-public-data.s3.amazonaws.com/EnergyAccess/KEN/raw.tif");
+	assert.equal(out[0].source_files[2].endpoint,
+		"https://wri-public-data.s3.amazonaws.com/EnergyAccess/KEN/raw.geojson");
+	assert.equal(out[0].legacy, "legacy/file");
+
+	assert.equal(collection[0].processed_files[0].endpoint, outline);
+	assert.equal(collection[0].source_files[0].endpoint,
+		"https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/KEN/data.csv?x=1#y");
+});
+
+test("rewrite_dataset handles Supabase endpoints and single division datasets", () => {
+	const storage = "https://p.supabase.co/storage/v1/object/public/paver-outputs/EnergyAccess/";
+	const division = {
+		"id":              "div-outline",
+		"processed_files": [
+			{ "func": "vectors", "endpoint": `${storage}abc` },
+			{ "func": "raster", "endpoint": "https://s3.example/EnergyAccess/paver-outputs/def" },
+		],
+		"source_files": [
+			{ "func": "csv", "endpoint": `${storage}sub/rows.csv` },
+			{ "func": "raster", "endpoint": `${storage}KEN/raw.tif` },
+		],
+	};
+
+	const out = rewrite_dataset(division, storage);
+	assert.equal(Array.isArray(out), false);
+	assert.equal(out.processed_files[0].endpoint, "abc");
+	assert.equal(out.processed_files[1].endpoint, "def");
+	assert.equal(out.source_files[0].endpoint, "rows.csv");
+	assert.equal(out.source_files[1].endpoint, `${storage}KEN/raw.tif`);
+	assert.equal(division.processed_files[0].endpoint, `${storage}abc`);
+});
+
+test("rewrite_dataset rejects unsafe downloaded basenames", () => {
+	for (const bad of [
+		"https://x/", "https://x/..", "https://x/.", "https://x/a\\b",
+		"https://x/a\u0000b", "/etc/passwd", "C:\\x", "https://x/%2e%2e",
+		"https://x/%2fetc", "https://x/%5c", "https://x/%00", "https://x/%zz",
+	]) {
+		assert.throws(() => rewrite_dataset({
+			"processed_files": [{ "func": "vectors", "endpoint": bad }],
+		}, STORAGE), /Unsafe zip/);
+		assert.throws(() => rewrite_dataset({
+			"source_files": [{ "func": "csv", "endpoint": bad }],
+		}, STORAGE), /Unsafe zip/);
+		assert.throws(() => rewrite_dataset([{
+			"processed_files": [{ "func": "raster", "endpoint": bad }],
+		}], STORAGE), /Unsafe zip/);
+	}
+
+	const out = rewrite_dataset({
+		"source_files": [{ "func": "raster", "endpoint": "https://x/%2e%2e" }],
+	}, STORAGE);
+	assert.equal(out.source_files[0].endpoint, "https://x/%2e%2e");
 });
 
 test("flag_bytes decodes PostgREST bytea hex", () => {
@@ -174,6 +252,7 @@ function fake_fetcher({
 			"source_files": [
 				{ "func": "csv", "endpoint": "https://files.example/EnergyAccess/paver-outputs/KEN/data.csv" },
 				{ "func": "raster", "endpoint": "null" },
+				{ "func": "raster", "endpoint": "https://files.example/EnergyAccess/paver-outputs/KEN/raw.tif" },
 			],
 		},
 		{
@@ -291,10 +370,16 @@ test("export_entries assembles the same requests and files as fetch.sh", async (
 
 	const collection = JSON.parse(decoder.decode(by_name[`data/datasets/${root.id}`].bytes));
 	assert.equal(collection[0].processed_files[0].endpoint, "vec-uuid");
-	assert.equal(collection[0].source_files[0].endpoint, "https://files.example/EnergyAccess/KEN/data.csv");
+	assert.equal(collection[0].processed_files[1].endpoint, "ras-uuid");
+	assert.equal(collection[0].source_files[0].endpoint, "data.csv");
+	assert.equal(collection[0].source_files[1].endpoint, "null");
+	assert.equal(collection[0].source_files[2].endpoint,
+		"https://files.example/EnergyAccess/paver-outputs/KEN/raw.tif");
+	assert.equal(collection[1].processed_files[0].endpoint, "vec-uuid");
 
 	const division = JSON.parse(decoder.decode(by_name["data/datasets/div-outline"].bytes));
 	assert.equal(division.processed_files[1].endpoint, "ras-uuid");
+	assert.equal(division.source_files[0].endpoint, "data.csv");
 	assert.equal(decoder.decode(by_name["data/files/Costa Rica-flag.svg"].bytes), "<svg/>");
 
 	const urls = calls.map(c => c.url);
@@ -326,6 +411,34 @@ test("export_entries assembles the same requests and files as fetch.sh", async (
 function STStorage(storage, path) {
 	return `${storage}${path}`;
 }
+
+test("rewritten endpoints resolve through tool storage_url and offroad /files/", () => {
+	const dataset = rewrite_dataset([{
+		"processed_files": [
+			{ "func": "vectors", "endpoint": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/389b1cbe-8b15-4dae-a38b-1780a87c6382" },
+		],
+		"source_files": [
+			{ "func": "csv", "endpoint": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/KEN/79685f2e.csv" },
+		],
+	}], STORAGE)[0];
+
+	// tool/src/parse.js storage_url prefixes relative endpoints.
+	const storage_prefix = "http://localhost:6789/files/";
+	const resolve = (endpoint) => {
+		const requested = endpoint.match(/^(blob:)?http/) ? endpoint : storage_prefix + endpoint;
+		// offroad/api.go files() drops everything before the basename and send()
+		// opens data/files/<basename>.
+		const parts = requested.split("/");
+		return requested.startsWith(storage_prefix) ?
+			`data/files/${parts[parts.length - 1]}` :
+			requested;
+	};
+
+	assert.equal(resolve(dataset.processed_files[0].endpoint),
+		"data/files/389b1cbe-8b15-4dae-a38b-1780a87c6382");
+	assert.equal(resolve(dataset.source_files[0].endpoint),
+		"data/files/79685f2e.csv");
+});
 
 test("descendants extend the export down to depth and embed subgeographies", async () => {
 	const child = {
