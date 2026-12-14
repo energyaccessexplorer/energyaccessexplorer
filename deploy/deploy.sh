@@ -801,7 +801,7 @@ do_admin() {
   tag=$(inputs_tag admin)
   {
     printf 'DT_BASE = "/admin"\n'
-    printf 'DT_LOGO = "/admin/lib/images/eae-logo.svg"\n'
+    printf 'DT_LOGO = "/common/assets/images/EAE Logo_Emblem.svg"\n'
     printf 'DT_API = "%s/rest/v1"\n' "$SUPABASE_URL"
     printf 'SUPABASE_URL = "%s"\n' "$SUPABASE_URL"
     printf 'SUPABASE_ANON_KEY = "%s"\n' "$SUPABASE_ANON_KEY"

@@ -4,7 +4,7 @@ import {
 
 import bubblemessage from '../lib/bubblemessage.js';
 
-import modal from '../lib/modal.js';
+import modal from '/common/assets/lib/modal.js';
 
 import {
 	coords_search_pois as mapbox_coords_search_pois,

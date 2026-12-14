@@ -9,11 +9,11 @@ import {
 	self,
 } from './utils.js';
 
-import modal from '../lib/modal.js';
+import modal from '/common/assets/lib/modal.js';
 
 import bubblemessage from '../lib/bubblemessage.js';
 
-import selectlist from '../lib/selectlist.js';
+import selectlist from '/common/assets/lib/selectlist.js';
 
 import {
 	and,

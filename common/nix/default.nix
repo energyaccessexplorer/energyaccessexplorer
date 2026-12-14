@@ -9,6 +9,7 @@ let
   src = ../.;
 
   assets = [
+    "assets/images/EAE Logo_Compact White.svg"
     "assets/images/EAE Logo_Emblem.svg"
     "assets/images/EAE Logo_Horizontal White.svg"
     "assets/images/nav-watermark.png"

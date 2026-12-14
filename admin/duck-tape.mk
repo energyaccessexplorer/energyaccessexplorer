@@ -17,11 +17,9 @@ build: check-supabase deps
 	@rsync -r views/ ${DIST}
 
 	@mkdir -p ${DIST}/lib
-	@mkdir -p ${DIST}/lib/fonts
 	@cp ./src/duck-tape.js ${DIST}/lib/dt.js
 	@cp ./src/sw.js ${DIST}/sw.js
 	@cp ./src/style.css ${DIST}/lib/dt-style.css
-	@cp ./src/lib/fonts/bootstrap-icons.* ${DIST}/lib/fonts/
 
 	@echo '{}' \
 		| jq --arg supabase_url "${SUPABASE_URL}" --arg supabase_anon_key "${SUPABASE_ANON_KEY}" \

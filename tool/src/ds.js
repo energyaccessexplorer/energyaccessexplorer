@@ -10,7 +10,7 @@ import {
 	uniform_split,
 } from './utils.js';
 
-import modal from '../lib/modal.js';
+import modal from '/common/assets/lib/modal.js';
 
 import bind from '../lib/bind.js';
 

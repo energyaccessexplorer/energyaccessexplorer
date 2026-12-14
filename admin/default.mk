@@ -1,7 +1,7 @@
 # Default configuration values
 DT_BASE = "/admin"
 DT_PRODUCTION = false
-DT_LOGO = "/admin/lib/images/eae-logo.svg"
+DT_LOGO = "/common/assets/images/EAE Logo_Emblem.svg"
 DT_UPLOAD = "s3"
 DT_SRC = "development"
 DT_PROJECT = "eae"

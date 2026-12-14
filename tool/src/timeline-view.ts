@@ -15,7 +15,7 @@ import { t, translateNode, translateUnit } from './translate.js';
 
 import { format_value_unit as formatValueUnit, raster_reverse_crosswalk, even_label_indices as axisLabelIndices } from './utils.js';
 
-import modal from '../lib/modal.js';
+import modal from '/common/assets/lib/modal.js';
 
 import { setup_about_button } from './right-panel-graphs.js';
 

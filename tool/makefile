@@ -82,7 +82,6 @@ lint:
 	@ ${BIN}/lint-ts ${SRC}
 
 deps:
-	@ mkdir -p ${LIB}/fonts
 	DEST=${LIB} ${BIN}/deps
 
 	@ # Checked in rather than fetched: the API client carries the token

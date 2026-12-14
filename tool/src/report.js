@@ -223,7 +223,7 @@ function footer($) {
 
 	$.addImage(Object.assign(
 		{ "x": 0.5, "y": (a4(100, 'y') - h) + 0.075, "w": 0.62, "h": 0.35 },
-		FOOTER_LOGO ? { "data": FOOTER_LOGO } : { "path": `${window.BASE}/images/EAE%20Logo_Compact%20White.svg` },
+		FOOTER_LOGO ? { "data": FOOTER_LOGO } : { "path": `/common/assets/images/EAE%20Logo_Compact%20White.svg` },
 	));
 };
 
@@ -277,7 +277,7 @@ async function front() {
 		"y":    0.5,
 		"w":    3.2,
 		"h":    0.75,
-		"data": await logo_bitmap(`${window.BASE}/images/EAE%20Logo_Horizontal%20White.svg`, 3.2, 0.75),
+		"data": await logo_bitmap(`/common/assets/images/EAE%20Logo_Horizontal%20White.svg`, 3.2, 0.75),
 	});
 
 	$.addText(
@@ -1452,7 +1452,7 @@ export async function pptx(opts = {}) {
 	p.defineLayout({ "name": "A4", "width": a4(100, 'x'), "height": a4(100, 'y') });
 	p.layout = 'A4';
 
-	FOOTER_LOGO = await logo_bitmap(`${window.BASE}/images/EAE%20Logo_Compact%20White.svg`, 0.62, 0.35);
+	FOOTER_LOGO = await logo_bitmap(`/common/assets/images/EAE%20Logo_Compact%20White.svg`, 0.62, 0.35);
 
 	await front.call(p);
 

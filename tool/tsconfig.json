@@ -3,6 +3,10 @@
     "target": "es2022",
     "module": "esnext",
     "moduleResolution": "bundler",
+    "baseUrl": ".",
+    "paths": {
+      "/common/assets/lib/modal.js": ["./src/common-modal.d.ts"]
+    },
     "allowJs": true,
     "checkJs": false,
     "strict": true,

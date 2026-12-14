@@ -1,6 +1,6 @@
 import bind from '../lib/bind.js';
 
-import modal from '../lib/modal.js';
+import modal from '/common/assets/lib/modal.js';
 
 import {
 	ce,
