@@ -74,8 +74,9 @@ let
         REPAVE_BUCKET = "paver-outputs";
         REPAVE_SKIP_COUNTRIES = [ ];
         REPAVE_FORCE = false;
-        # Re-encoding keeps every cell; rebuilding is new paver output.
-        REPAVE_REBUILD = false;
+        # Crop-rasters with confirmed parameters are rebuilt with the current
+        # paver; every other raster is re-encoded, which keeps every cell.
+        REPAVE_REBUILD = true;
         REPAVE_JOBS = 4;
         REPAVE_LINK_HOSTS = "amazonaws\\.com";
         REPAVE_ASSETS = [
