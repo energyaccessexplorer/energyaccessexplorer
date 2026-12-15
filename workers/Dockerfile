@@ -62,6 +62,7 @@ RUN apk add --no-cache \
     gdal-driver-hdf5 \
     bash \
     ca-certificates \
+    curl \
     jq
 
 COPY --from=paver-build /out/paver /usr/local/bin/paver
@@ -75,13 +76,14 @@ COPY --from=gdal-tools \
 
 COPY workers/start.sh /usr/local/bin/eae-workers-start
 COPY workers/run-paver.sh /usr/local/bin/run-paver
+COPY workers/repave-run.sh /usr/local/bin/repave-run
 
 RUN set -eu; chmod 0755 /usr/local/bin/*; mkdir -p /tmp; chmod 1777 /tmp
 
 # What the Machine needs from this image: the commands the scripts start, the
 # CLIs paver shells out to, and the formats it reads and writes.
 RUN set -eu; \
-    for command in env eae-workers paver run-paver; do \
+    for command in env eae-workers paver run-paver repave-run; do \
       command -v "$command" >/dev/null; \
     done; \
     gdal_translate --version; \

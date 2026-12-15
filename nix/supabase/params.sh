@@ -42,10 +42,15 @@ TARGET_DB_PASSWORD=${TARGET_DB_PASSWORD:-}
 REPO=${REPO:-$PWD}
 JOBS=${PARAMS_JOBS:?}
 DIR=${MIGRATE_DIR:?}
-PAVER=${MIGRATE_PAVER:?}
+PAVER=${MIGRATE_PAVER:-}
 ONLY=${PARAMS_ONLY:-}
+RUNNER=${MIGRATE_RUNNER:-local}
+case $RUNNER in local | fly) ;; *) echo "unknown MIGRATE_RUNNER: $RUNNER" >&2; exit 2 ;; esac
 
 mkdir -p "$DIR/tmp"
+if [ "$RUNNER" = fly ]; then
+	migrate-fly pull-manifests params
+fi
 touch "$DIR/params.jsonl"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -68,7 +73,9 @@ have=$({ echo "select 1 from information_schema.columns
 [ "$have" = 1 ] ||
 	{ echo "public.datasets.paver_params is missing: apply the migrations (nix run .#deploy -- <environment> supabase)" >&2; exit 1; }
 
-[ -x "$PAVER" ] || { echo "no paver binary at $PAVER (migrate-data builds one)" >&2; exit 1; }
+if [ "$RUNNER" = local ]; then
+	[ -x "$PAVER" ] || { echo "no paver binary at $PAVER (migrate-data builds one)" >&2; exit 1; }
+fi
 
 # Repave leaves the kept buckets' files as they are: nothing to rebuild there.
 KEPT=$(jq -nc --arg s "${REPAVE_KEEP_PREFIXES:-}" '$s | split(",") | map(select(. != ""))')
@@ -83,11 +90,23 @@ total=$(lines "$DIR/params-jobs.jsonl")
 step "$total datasets to infer, $JOBS at a time (a resumed run reruns only what changed)."
 
 if [ -s "$DIR/params-jobs.jsonl" ]; then
-	repoints=()
-	[ ! -s "$DIR/repoints.jsonl" ] || repoints=(-repoints "$DIR/repoints.jsonl")
+	if [ "$RUNNER" = fly ]; then
+		repoints=()
+		[ ! -s "$DIR/repoints.jsonl" ] || repoints=("$DIR/repoints.jsonl")
+		run_infer() {
+			migrate-fly run-infer "$DIR/params-jobs.jsonl" "$DIR/params.jsonl" "$JOBS" \
+				${repoints[@]+"${repoints[@]}"}
+		}
+	else
+		repoints=()
+		[ ! -s "$DIR/repoints.jsonl" ] || repoints=(-repoints "$DIR/repoints.jsonl")
+		run_infer() {
+			"$PAVER" infer -j "$JOBS" -tmpdir "$DIR/tmp" -list "$DIR/params-jobs.jsonl" \
+				-manifest "$DIR/params.jsonl" "${repoints[@]}"
+		}
+	fi
 
-	"$PAVER" infer -j "$JOBS" -tmpdir "$DIR/tmp" -list "$DIR/params-jobs.jsonl" \
-		-manifest "$DIR/params.jsonl" "${repoints[@]}" 2>&1 |
+	run_infer 2>&1 |
 		awk -v total="$total" '
 			{ for (i = 1; i <= 3; i++) if ($i ~ /^(reproduced|equivalent|matched|differs|failed|unusable|unchecked)$/) {
 				n++; printf "         [%d/%d] %s\n", n, total, $0; fflush(); next }
@@ -175,3 +194,7 @@ jq -s -r '
 	"$WORK/entries"
 jq -r 'select(.check.status == "differs" or .check.status == "failed" or .check.status == "unusable")
 	| "         \(.check.status) \(.routine) \(.dataset) \(.check.note // "")"' "$WORK/entries"
+
+if [ "$RUNNER" = fly ]; then
+	migrate-fly push-manifests params
+fi

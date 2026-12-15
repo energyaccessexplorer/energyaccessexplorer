@@ -174,6 +174,28 @@ same pass entries, under the same `$PAVER_BUCKET_INDIA_KEY`/`_SECRET` names the
 workers are given (`paver/README.md`, Buckets), so an external bucket can be
 tried locally without its keys on disk.
 
+## Migrating legacy data
+
+`migrate-data <target> <step>` moves the legacy database and files onto a
+Supabase project (see `nix/supabase/migrate-data.sh`). Its `params`, `repave`
+and `originals` steps run paver locally by default; `MIGRATE_RUNNER=fly` runs
+each paver invocation on temporary Machines in a dedicated Fly app derived
+from the environment (`<cloudflare.name>-repave`, overridable with
+`REPAVE_FLY_APP`, `REPAVE_FLY_ORG`, `REPAVE_FLY_REGION` and
+`REPAVE_FLY_WORKERS_APP`). The Machine uses the image the workers app currently
+runs, the workers app's org and region, `REPAVE_FLY_VM_SIZE` (default
+`performance-4x`), `REPAVE_FLY_MEMORY` (default `8192`) and `REPAVE_JOBS`
+(default `8` under fly).
+
+Job lists and manifests go to the project's private `repave` Storage bucket
+(`REPAVE_FLY_BUCKET`); canonical manifests stay at `manifests/<file>.jsonl`
+in it and resume any checkout. The Storage key and `PAVER_BUCKETS_JSON` are
+Fly app secrets on the repave app, never machine arguments or files, and the
+database password stays on the operator's machine. Ctrl-C destroys the
+Machine; machines auto-destroy when they finish, and preview environments
+(`eae-<number>`) are refused. `bash nix/supabase/fly-fixture.sh` exercises
+the runner against stubbed Fly, Storage and Postgres APIs.
+
 ## Running it
 
 ```sh

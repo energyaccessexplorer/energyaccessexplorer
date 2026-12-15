@@ -20,17 +20,24 @@ let
     text = builtins.readFile ../supabase/load.sh;
   };
 
+  # Runs the paver invocations on a temporary Fly Machine when MIGRATE_RUNNER=fly.
+  migrate-fly = pkgs.writeShellApplication {
+    name = "migrate-fly";
+    runtimeInputs = [ pkgs.flyctl pkgs.jq pkgs.curl pkgs.coreutils pkgs.findutils pkgs.gawk pkgs.gnused pkgs.gnugrep ];
+    text = builtins.readFile ../supabase/fly.sh;
+  };
+
   # migrate-data passes the paver it built as MIGRATE_PAVER.
   supabase-repave = pkgs.writeShellApplication {
     name = "supabase-repave";
-    runtimeInputs = [ pkgs.postgresql_18 pkgs.jq pkgs.curl pkgs.coreutils pkgs.findutils pkgs.gawk pkgs.gdal ];
+    runtimeInputs = [ migrate-fly pkgs.postgresql_18 pkgs.jq pkgs.curl pkgs.coreutils pkgs.findutils pkgs.gawk pkgs.gdal ];
     text = builtins.readFile ../supabase/repave.sh;
   };
 
   # Reruns each dataset's routine until its output reproduces the published file.
   supabase-params = pkgs.writeShellApplication {
     name = "supabase-params";
-    runtimeInputs = [ pkgs.postgresql_18 pkgs.jq pkgs.curl pkgs.coreutils pkgs.findutils pkgs.gawk pkgs.gdal ];
+    runtimeInputs = [ migrate-fly pkgs.postgresql_18 pkgs.jq pkgs.curl pkgs.coreutils pkgs.findutils pkgs.gawk pkgs.gdal ];
     text = builtins.readFile ../supabase/params.sh;
   };
 
@@ -52,10 +59,18 @@ let
         SOURCE_SSH = "eae-prod";
         SOURCE_TUNNEL_PORT = 15450;
         MIGRATE_DIR_ROOT = "data/repave";
-        # Empty builds the flake's paver binary.
+        # Empty builds the flake's paver binary; local or fly.
         MIGRATE_PAVER = "";
+        MIGRATE_RUNNER = "local";
         MIGRATE_CONFIRM = false;
         PARAMS_JOBS = 2;
+        REPAVE_FLY_APP = "";
+        REPAVE_FLY_ORG = "";
+        REPAVE_FLY_REGION = "";
+        REPAVE_FLY_WORKERS_APP = "";
+        REPAVE_FLY_VM_SIZE = "performance-4x";
+        REPAVE_FLY_MEMORY = "8192";
+        REPAVE_FLY_BUCKET = "repave";
         REPAVE_BUCKET = "paver-outputs";
         REPAVE_SKIP_COUNTRIES = [ ];
         REPAVE_FORCE = false;
@@ -95,7 +110,7 @@ let
 
   migrate-data = pkgs.writeShellApplication {
     name = "migrate-data";
-    runtimeInputs = [ supabase-project supabase-load supabase-params supabase-repave supabase-schema-guard pkgs.postgresql_18 pkgs.coreutils pkgs.findutils pkgs.gnused pkgs.jq ];
+    runtimeInputs = [ supabase-project supabase-load supabase-params supabase-repave supabase-schema-guard migrate-fly pkgs.postgresql_18 pkgs.coreutils pkgs.findutils pkgs.gnused pkgs.jq ];
     text = ''
       export MIGRATE_TARGETS=''${MIGRATE_TARGETS:-${migrate-targets}}
     '' + builtins.readFile ../supabase/migrate-data.sh;
@@ -111,6 +126,6 @@ let
   };
 in
 {
-  packages = { inherit migrate-data migrate-targets supabase-params provision supabase-schema-guard; };
+  packages = { inherit migrate-data migrate-fly migrate-targets supabase-params provision supabase-schema-guard; };
   shell = [ migrate-data ];
 }

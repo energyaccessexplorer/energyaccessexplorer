@@ -6,12 +6,14 @@ set -euo pipefail
 
 usage() {
   cat >&2 <<'EOF'
-usage: deploy/env-query.sh <environment> <paver-buckets|keep-prefixes>
+usage: deploy/env-query.sh <environment> <paver-buckets|keep-prefixes|repave-fly>
 
   paver-buckets  <country id>=<bucket>,… for the countries that have a paver
                  bucket of their own; empty when every file goes to REPAVE_BUCKET
   keep-prefixes  URL prefixes, comma-separated, of the environment's external
                  buckets, the files migrate-data leaves where they are
+  repave-fly     JSON {name, org, region, workers_app} for migrate-data's Fly
+                 repave runner: cloudflare.name and workers.fly.*
 EOF
   exit 2
 }
@@ -28,7 +30,7 @@ case $environment in
   *[!a-z0-9-]* | "") die "environment names are lower-case letters, digits and dashes: '$environment'" ;;
 esac
 case $what in
-  paver-buckets | keep-prefixes) ;;
+  paver-buckets | keep-prefixes | repave-fly) ;;
   *) usage ;;
 esac
 
@@ -41,6 +43,10 @@ case $what in
   paver-buckets)
     jq -r '[.workers.paver_buckets[] | select(.geography) | "\(.geography)=\(.bucket)"]
       | join(",")' "$file"
+    ;;
+  repave-fly)
+    jq -c '{name: .cloudflare.name, org: .workers.fly.org,
+      region: .workers.fly.region, workers_app: .workers.fly.app}' "$file"
     ;;
   keep-prefixes)
     # Every host style AWS serves an external bucket's files under.

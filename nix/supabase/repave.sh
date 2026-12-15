@@ -78,9 +78,11 @@ SKIP_URLS=${REPAVE_SKIP_URLS:-}
 FORCE=${REPAVE_FORCE:-}
 PUBLIC="$TARGET_URL/storage/v1/object/public"
 MODE=${1:-repave}
+RUNNER=${MIGRATE_RUNNER:-local}
 TEXT_COLUMNS="metadata name_long_translations description_translations cautions_translations sources_translations license_translations suggested_citation_translations"
 
 case $MODE in repave | originals | rollback | check) ;; *) echo "usage: supabase-repave [repave|originals|rollback|check]" >&2; exit 2 ;; esac
+case $RUNNER in local | fly) ;; *) echo "unknown MIGRATE_RUNNER: $RUNNER" >&2; exit 2 ;; esac
 
 COUNTRY_BUCKETS=$(jq -nc --arg s "${REPAVE_COUNTRY_BUCKETS:-}" \
 	'$s | split(",") | map(select(. != "") | split("=") | {key: .[0], value: .[1]}) | from_entries')
@@ -97,6 +99,9 @@ outside_buckets() {
 }
 
 mkdir -p "$DIR/tmp"
+if [ "$RUNNER" = fly ] && { [ "$MODE" = repave ] || [ "$MODE" = originals ]; }; then
+	migrate-fly pull-manifests "$MODE"
+fi
 touch "$DIR/repoints.jsonl"
 if [ -n "$FORCE" ]; then
 	: >"$DIR/manifest.jsonl"
@@ -297,7 +302,9 @@ if [ "$MODE" = rollback ]; then
 	exit 0
 fi
 
-[ -x "$PAVER" ] || { echo "no paver binary at $PAVER (migrate-data builds one)" >&2; exit 1; }
+if [ "$RUNNER" = local ]; then
+	[ -x "$PAVER" ] || { echo "no paver binary at $PAVER (migrate-data builds one)" >&2; exit 1; }
+fi
 
 for b in $(jq -r 'keys[]' <<<"$HOMES"); do
 	status=$(storage -X POST -d "{\"id\": \"$b\", \"name\": \"$b\", \"public\": true}" "$TARGET_URL/storage/v1/bucket")
@@ -334,14 +341,22 @@ list() {
 
 # Runs paver over the job list $1 into each job's bucket, recording in the
 # manifest $2, $3 at a time.
+run_paver_list() { # bucket, list, manifest, jobs
+	if [ "$RUNNER" = fly ]; then
+		migrate-fly run-repave "$MODE" "$2" "$3" "$1" "$4"
+	else
+		"$PAVER" repave -bucket "$1" -apply -move -j "$4" \
+			-tmpdir "$DIR/tmp" -list "$2" -manifest "$3"
+	fi
+}
+
 run_paver() {
 	local total b
 	for b in $(jq -r .bucket "$1" | sort -u); do
 		jq -c --arg b "$b" 'select(.bucket == $b)' "$1" >"$WORK/list"
 		total=$(lines "$WORK/list")
 		step "    $total into $b..."
-		"$PAVER" repave -bucket "$b" -apply -move -j "$3" \
-			-tmpdir "$DIR/tmp" -list "$WORK/list" -manifest "$2" 2>&1 |
+		run_paver_list "$b" "$WORK/list" "$2" "$3" 2>&1 |
 			awk -v total="$total" '
 				$3 ~ /^(done|unchanged|mismatch|skipped|failed|unusable)$/ { n++; printf "         [%d/%d] %s\n", n, total, $0; fflush(); next }
 				$3 == "remove" { next }
@@ -547,3 +562,7 @@ cat "$WORK/rasters" "$WORK/copies" | jq -rn --rawfile outside "$WORK/outside" --
 	  (map(select(.e.status == "unusable")) | listed("unusable, irrecoverable"; ": gone, forbidden or not the file they claim; they stay where they are")),
 	  (map(select(.e and (.e.status | IN("failed", "unusable") | not))) | listed("left as they are"; "")),
 	  (map(select(.e | not)) | if length > 0 then "         \(length) not listed in this run (REPAVE_ONLY, REPAVE_SKIP_COUNTRIES, REPAVE_SKIP_URLS)" else empty end)'
+
+if [ "$RUNNER" = fly ]; then
+	migrate-fly push-manifests "$MODE"
+fi

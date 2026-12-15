@@ -60,6 +60,21 @@
 # override what the environment file routes and keeps: the latter names the
 # environment whose external buckets are kept, its own by default. Paths are
 # from the repo root, where this runs.
+#
+# MIGRATE_RUNNER selects where paver runs. local (the default) builds and runs
+# the flake's paver on this host. fly runs each paver invocation on a temporary
+# Machine in a dedicated Fly app, REPAVE_FLY_APP (default
+# <cloudflare.name>-repave), in the workers app's org and region (REPAVE_FLY_ORG,
+# REPAVE_FLY_REGION), using the image that environment's workers app currently
+# runs (REPAVE_FLY_WORKERS_APP). Inputs and the canonical manifests live in the
+# project's private Storage bucket REPAVE_FLY_BUCKET (repave by default), under
+# <step>/<run-id>/ and manifests/<file>.jsonl. The Storage key and
+# PAVER_BUCKETS_JSON are Fly app secrets on the repave app, never on disk, in
+# the machine's arguments or in the logs; the database password never leaves
+# this host. REPAVE_FLY_VM_SIZE, REPAVE_FLY_MEMORY and REPAVE_JOBS size the
+# Machine (REPAVE_JOBS and PARAMS_JOBS default to 8 under fly, and copies
+# still run twice as many). Ctrl-C destroys the Machine; its periodic manifest
+# uploads resume the run. Preview environments named eae-<number> are refused.
 
 set -euo pipefail
 
@@ -102,7 +117,18 @@ export REPO=$PWD
 [ -f "$REPO/database/scripts/dedupe-users.sql" ] || die "run from the EAE repo root"
 export MIGRATE_TARGET=$TARGET
 
+MIGRATE_RUNNER=${MIGRATE_RUNNER:-$(jq -r --arg t "$TARGET" '.defaults + .[$t] | .MIGRATE_RUNNER // "local"' "$MIGRATE_TARGETS")}
+case $MIGRATE_RUNNER in local | fly) ;; *) die "unknown MIGRATE_RUNNER: $MIGRATE_RUNNER (local or fly)" ;; esac
+export MIGRATE_RUNNER
+
 while IFS=$'\t' read -r name value; do
+	# A Fly Machine is sized for 8 jobs at once unless the target says otherwise.
+	case $name in REPAVE_JOBS | PARAMS_JOBS)
+		[ "$MIGRATE_RUNNER" != fly ] ||
+			[ "$(jq -r --arg t "$TARGET" --arg n "$name" '.[$t] | has($n)' "$MIGRATE_TARGETS")" = true ] ||
+			value=8
+		;;
+	esac
 	[ -n "${!name+set}" ] || printf -v "$name" '%s' "$value"
 	export "${name?}"
 done < <(jq -r --arg t "$TARGET" '.defaults + .[$t] | to_entries[] | "\(.key)\t\(.value | tostring)"' "$MIGRATE_TARGETS")
@@ -122,6 +148,36 @@ if [ -n "${TARGET_ENVIRONMENT:-}" ]; then
 			"${REPAVE_KEEP_PREFIXES_FROM:-$ENVIRONMENT}" keep-prefixes)
 	fi
 	export REPAVE_COUNTRY_BUCKETS REPAVE_KEEP_PREFIXES
+fi
+
+if [ "$MIGRATE_RUNNER" = fly ]; then
+	fly_env_name=
+	fly_info=
+	if [ -n "${TARGET_ENVIRONMENT:-}" ]; then
+		fly_env_name=$(basename "$TARGET_ENVIRONMENT" .json)
+		fly_info=$(bash "$REPO/deploy/env-query.sh" "$fly_env_name" repave-fly) ||
+			die "$TARGET: cannot read the Fly settings from $TARGET_ENVIRONMENT"
+		if [ -z "${REPAVE_FLY_APP:-}" ]; then
+			REPAVE_FLY_APP="$(jq -r .name <<<"$fly_info")-repave"
+		fi
+		[ -n "${REPAVE_FLY_ORG:-}" ] || REPAVE_FLY_ORG=$(jq -r .org <<<"$fly_info")
+		[ -n "${REPAVE_FLY_REGION:-}" ] || REPAVE_FLY_REGION=$(jq -r .region <<<"$fly_info")
+		[ -n "${REPAVE_FLY_WORKERS_APP:-}" ] || REPAVE_FLY_WORKERS_APP=$(jq -r .workers_app <<<"$fly_info")
+	fi
+	if [ -n "$fly_env_name" ] && [[ $fly_env_name =~ ^eae-[0-9]+$ ]]; then
+		die "refusing MIGRATE_RUNNER=fly for preview environment $fly_env_name"
+	fi
+	if [ -n "$fly_info" ] && [[ $(jq -r .name <<<"$fly_info") =~ ^eae-[0-9]+$ ]]; then
+		die "refusing MIGRATE_RUNNER=fly for preview environment $TARGET_ENVIRONMENT"
+	fi
+	if [[ ${REPAVE_FLY_APP:-} =~ ^eae-[0-9]+$ ]] || [[ ${REPAVE_FLY_APP:-} =~ ^eae-[0-9]+- ]]; then
+		die "refusing MIGRATE_RUNNER=fly for preview app ${REPAVE_FLY_APP}"
+	fi
+	[ -n "${REPAVE_FLY_APP:-}" ] || die "$TARGET: REPAVE_FLY_APP needs TARGET_ENVIRONMENT or an explicit value"
+	[ -n "${REPAVE_FLY_ORG:-}" ] || die "$TARGET: REPAVE_FLY_ORG needs TARGET_ENVIRONMENT or an explicit value"
+	[ -n "${REPAVE_FLY_REGION:-}" ] || die "$TARGET: REPAVE_FLY_REGION needs TARGET_ENVIRONMENT or an explicit value"
+	[ -n "${REPAVE_FLY_WORKERS_APP:-}" ] || die "$TARGET: REPAVE_FLY_WORKERS_APP needs TARGET_ENVIRONMENT or an explicit value"
+	export REPAVE_FLY_APP REPAVE_FLY_ORG REPAVE_FLY_REGION REPAVE_FLY_WORKERS_APP
 fi
 
 if [ -n "${TARGET_ENVIRONMENT:-}" ] && [ -z "${TARGET_PROJECT:-}" ]; then
@@ -178,6 +234,9 @@ esac
 # The flake's paver, the build the workers image runs, from this checkout's
 # paver/; Nix rebuilds it only when its sources change.
 ensure_paver() {
+	if [ "$MIGRATE_RUNNER" = fly ]; then
+		return
+	fi
 	if [ -n "${MIGRATE_PAVER:-}" ]; then
 		[ -x "$MIGRATE_PAVER" ] || die "no paver binary at $MIGRATE_PAVER"
 		return
