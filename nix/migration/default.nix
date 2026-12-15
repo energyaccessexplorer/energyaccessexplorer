@@ -10,8 +10,8 @@ let
     text = builtins.readFile ../../database/scripts/schema-guard.sh;
   };
 
-  # Replaces eae_supabase's public data with a legacy database's, consolidates
-  # case-variant users, and creates matching Auth accounts.
+  # Incrementally syncs a legacy database, consolidates case-variant users,
+  # protects target edits and repoints, and maintains matching Auth accounts.
   # ssh comes from the caller's PATH: the sandbox's is a gate shim.
   # pg_dump must be at least production's major version.
   supabase-load = pkgs.writeShellApplication {

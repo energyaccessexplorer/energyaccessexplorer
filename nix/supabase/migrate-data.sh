@@ -6,8 +6,10 @@
 #
 #   migrate-data <target> <db|params|repave|originals|check|all|rollback|cutover>
 #
-#   db         the legacy database's data, checked table by table, with an
-#              Auth account for every user (nix/supabase/load.sh)
+#   db         incrementally apply the legacy database's changes, preserve
+#              repointed files and target-only Auth users, refuse unexplained
+#              target edits unless LOAD_OVERWRITE_TARGET_EDITS=1, and maintain
+#              Auth accounts (nix/supabase/load.sh)
 #   params     the parameters every dataset's paver outputs were made with,
 #              inferred by rerunning the routine until its output reproduces
 #              the published one (nix/supabase/params.sh)
@@ -21,9 +23,8 @@
 #              repave writes, listing the datasets still to repave; the stored
 #              type of every file the datasets name; what is still outside the
 #              buckets
-#   all        db, params, repave, originals, check: a reload puts the legacy
-#              endpoints back, and the manifests repoint them and restore the
-#              parameters without redoing the work
+#   all        db, params, repave, originals, check: db keeps active repoints
+#              and paver parameters, and the manifests avoid redoing the work
 #   rollback   point the datasets back at what they named before repave and
 #              originals
 #   cutover    record that the project no longer takes data from legacy, once
@@ -74,7 +75,7 @@ usage() {
 	cat >&2 <<EOF
 usage: migrate-data <$targets> <db|params|repave|originals|check|all|rollback|cutover>
 
-  db         copy the legacy database, with an Auth account for every user
+  db         sync legacy changes, preserving repoints and target-only users
   params     record the parameters each dataset's paver outputs were made with
   repave     move the processed files into the project's Storage
   originals  move the unpaved originals (source files, links in the text)

@@ -2,6 +2,12 @@
 -- address. Winner precedence: role, then an existing Auth account, then id;
 -- losers fill gaps in the winner's metadata and their rows move to it.
 -- Run as a superuser (touches auth.users, bypasses RLS). Idempotent.
+-- Merged ids accumulate in the session's dedupe_merges table.
+
+create temp table if not exists dedupe_merges (
+	loser_id uuid primary key,
+	winner_id uuid not null
+);
 
 do $$
 declare
@@ -59,6 +65,8 @@ begin
 
 			delete from auth.users where id = los.id;
 			delete from public.users where id = los.id;
+			insert into dedupe_merges values (los.id, win.id)
+			on conflict (loser_id) do update set winner_id = excluded.winner_id;
 
 			merged := merged + 1;
 			raise notice 'merged % (%) into % (%)',
