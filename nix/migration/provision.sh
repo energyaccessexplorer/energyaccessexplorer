@@ -1,13 +1,13 @@
 # provision — bring an environment up and, until it takes over from legacy,
-# migrate the legacy data into it: the deploy, then migrate-infra.
+# migrate the legacy data into it: the deploy, then migrate-data.
 #
 #   provision [--check | --deploy | --migrate] [--yes] <environment> [migrate step]
 #
-#   (none)     the deploy (every step), then migrate-infra all
-#   --check    read only: the deploy's drift, then migrate-infra check
+#   (none)     the deploy (every step), then migrate-data all
+#   --check    read only: the deploy's drift, then migrate-data check
 #   --deploy   the deploy only: what CI runs
-#   --migrate  migrate-infra only; [migrate step] picks one (default all)
-#   --yes      answer migrate-infra's confirmation for a protected target
+#   --migrate  migrate-data only; [migrate step] picks one (default all)
+#   --yes      answer migrate-data's confirmation for a protected target
 #
 # Every secret comes from the environment when set, as in CI, and otherwise
 # from pass on this machine. Nothing is printed or written to disk. Runs in
@@ -24,11 +24,11 @@ usage() {
 	cat >&2 <<'EOF'
 usage: provision [--check | --deploy | --migrate] [--yes] <environment> [migrate step]
 
-  (none)     the deploy, then migrate-infra all
-  --check    read only: the deploy's drift, then migrate-infra check
+  (none)     the deploy, then migrate-data all
+  --check    read only: the deploy's drift, then migrate-data check
   --deploy   the deploy only (what CI runs)
-  --migrate  migrate-infra only; [migrate step] picks one (default all)
-  --yes      answer migrate-infra's confirmation for a protected target
+  --migrate  migrate-data only; [migrate step] picks one (default all)
+  --yes      answer migrate-data's confirmation for a protected target
 EOF
 	exit 2
 }
@@ -89,12 +89,12 @@ heading() {
 	printf '\n=== provision %s: %s\n' "$ENV_NAME" "$1"
 }
 
-# migrate-infra's db step reads legacy through ssh.
+# migrate-data's db step reads legacy through ssh.
 legacy_reachable() {
 	local host
 	host=$(jq -r --arg t "$ENV_NAME" '(.defaults + .[$t]) | if (.SOURCE_DB_URL // "") == "" then .SOURCE_SSH else "" end' "$MIGRATE_TARGETS")
 	[ -z "$host" ] || ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" true ||
-		die "cannot reach the legacy host $host over ssh (needed by migrate-infra db)"
+		die "cannot reach the legacy host $host over ssh (needed by migrate-data db)"
 }
 
 case $MODE in
@@ -102,8 +102,8 @@ case $MODE in
 		heading "deploy --check"
 		status=0
 		eae-deploy --check "$ENV_NAME" all || status=$?
-		heading "migrate-infra check"
-		migrate-infra "$ENV_NAME" check || status=$?
+		heading "migrate-data check"
+		migrate-data "$ENV_NAME" check || status=$?
 		exit "$status"
 		;;
 	deploy)
@@ -112,14 +112,14 @@ case $MODE in
 		;;
 	migrate)
 		case $STEP in all | db) legacy_reachable ;; esac
-		heading "migrate-infra $STEP"
-		migrate-infra "$ENV_NAME" "$STEP"
+		heading "migrate-data $STEP"
+		migrate-data "$ENV_NAME" "$STEP"
 		;;
 	all)
 		legacy_reachable
 		heading deploy
 		eae-deploy "$ENV_NAME" all
-		heading "migrate-infra all"
-		migrate-infra "$ENV_NAME" all
+		heading "migrate-data all"
+		migrate-data "$ENV_NAME" all
 		;;
 esac

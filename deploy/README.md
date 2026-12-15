@@ -55,7 +55,7 @@ deleted.
 
 - `environments/<environment>.json` at the repository root: every setting,
   rendered from `environments/<environment>.example.json` by
-  `deploy/env-file.sh`, shared with `migrate-infra`. The Supabase project is
+  `deploy/env-file.sh`, shared with `migrate-data`. The Supabase project is
   named by `supabase.organization`, `supabase.name` and `supabase.region`; its
   ref, URL, keys and pooler are looked up at run time, never pinned. Where a
   frontend or workers setting needs the project URL it writes
@@ -158,7 +158,7 @@ a Supabase bucket in the project, and its `geography` — the id of the country'
 root geography — sends that country's files there when repaving; admin uploads
 into it directly, as it does for the default bucket. An entry in
 `workers.external_buckets` is a bucket outside Supabase instead, which paver
-signs uploads for. `migrate-infra` leaves the files in it where they are and
+signs uploads for. `migrate-data` leaves the files in it where they are and
 never writes to it. Production keeps India in AWS S3 `energyaccess-storage` in
 `ap-south-1`, for Indian jurisdiction, with its keys in pass as
 `eae/s3/india-key` and `eae/s3/india-secret`; staging points `india` at

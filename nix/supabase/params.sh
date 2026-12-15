@@ -1,5 +1,5 @@
 # supabase-params — record the parameters each dataset's paver outputs were
-# made with; the params step of migrate-infra.
+# made with; the params step of migrate-data.
 #
 #   supabase-params
 #
@@ -32,7 +32,7 @@
 #   REPAVE_KEEP_PREFIXES   datasets whose outputs are all under these URL
 #                          prefixes (kept buckets) are left out
 #
-# migrate-infra sets all but TARGET_DB_PASSWORD, TARGET_SECRET_KEY and
+# migrate-data sets all but TARGET_DB_PASSWORD, TARGET_SECRET_KEY and
 # PARAMS_ONLY from the flake's migrate-targets.
 
 set -euo pipefail
@@ -68,7 +68,7 @@ have=$({ echo "select 1 from information_schema.columns
 [ "$have" = 1 ] ||
 	{ echo "public.datasets.paver_params is missing: apply the migrations (nix run .#deploy -- <environment> supabase)" >&2; exit 1; }
 
-[ -x "$PAVER" ] || { echo "no paver binary at $PAVER (migrate-infra builds one)" >&2; exit 1; }
+[ -x "$PAVER" ] || { echo "no paver binary at $PAVER (migrate-data builds one)" >&2; exit 1; }
 
 # Repave leaves the kept buckets' files as they are: nothing to rebuild there.
 KEPT=$(jq -nc --arg s "${REPAVE_KEEP_PREFIXES:-}" '$s | split(",") | map(select(. != ""))')

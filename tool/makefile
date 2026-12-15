@@ -29,7 +29,7 @@ SUPABASE_URL := ${SUPABASE_URL:S/"//g}
 SUPABASE_ANON_KEY := ${SUPABASE_ANON_KEY:S/"//g}
 
 # The project's API, and its Storage for what the tool loads by path
-# (presets.csv), which migrate-infra's originals step copies there.
+# (presets.csv), which migrate-data's originals step copies there.
 API_URL ?= "${SUPABASE_URL:S/"//g}/rest/v1"
 STORAGE_URL ?= "${SUPABASE_URL:S/"//g}/storage/v1/object/public/paver-outputs/EnergyAccess/"
 

@@ -1,10 +1,10 @@
 # shellcheck shell=bash
 #
-# migrate-infra — move EAE's legacy database and files onto a Supabase
+# migrate-data — move EAE's legacy database and files onto a Supabase
 # project, as often as needed until the project takes over: every step is
 # rerun safely, and a rerun reloads what changed in legacy and resumes the files.
 #
-#   migrate-infra <target> <db|params|repave|originals|check|all|rollback|cutover>
+#   migrate-data <target> <db|params|repave|originals|check|all|rollback|cutover>
 #
 #   db         the legacy database's data, checked table by table, with an
 #              Auth account for every user (nix/supabase/load.sh)
@@ -63,7 +63,7 @@
 set -euo pipefail
 
 die() {
-	echo "migrate-infra: $*" >&2
+	echo "migrate-data: $*" >&2
 	exit 1
 }
 
@@ -72,7 +72,7 @@ targets=$(jq -r 'keys - ["defaults"] | join("|")' "$MIGRATE_TARGETS")
 
 usage() {
 	cat >&2 <<EOF
-usage: migrate-infra <$targets> <db|params|repave|originals|check|all|rollback|cutover>
+usage: migrate-data <$targets> <db|params|repave|originals|check|all|rollback|cutover>
 
   db         copy the legacy database, with an Auth account for every user
   params     record the parameters each dataset's paver outputs were made with
@@ -168,8 +168,8 @@ case $cutover_at in
 	missing) die "$TARGET: private.legacy_cutover is missing; apply the database migrations first" ;;
 	"") ;;
 	*)
-		[ "$STEP" = check ] || die "$TARGET took over from legacy at $cutover_at; migrate-infra writes nothing there any more"
-		echo "migrate-infra: $TARGET took over from legacy at $cutover_at" >&2
+		[ "$STEP" = check ] || die "$TARGET took over from legacy at $cutover_at; migrate-data writes nothing there any more"
+		echo "migrate-data: $TARGET took over from legacy at $cutover_at" >&2
 		;;
 esac
 
@@ -190,7 +190,7 @@ ensure_paver() {
 }
 
 heading() {
-	printf '\n== migrate-infra %s %s\n' "$TARGET" "$1"
+	printf '\n== migrate-data %s %s\n' "$TARGET" "$1"
 }
 
 if [ "$STEP" != check ]; then
@@ -199,7 +199,7 @@ if [ "$STEP" != check ]; then
 fi
 
 if { [ -n "${MIGRATE_CONFIRM:-}" ] || [ "$STEP" = cutover ]; } && [ -z "${MIGRATE_YES:-}" ] && [ "$STEP" != check ]; then
-	printf 'migrate-infra %s writes to %s (database %s).\nType "%s" to continue: ' \
+	printf 'migrate-data %s writes to %s (database %s).\nType "%s" to continue: ' \
 		"$STEP" "$TARGET_URL" "${TARGET_DB_URL#*@}" "$TARGET" >&2
 	answer=
 	read -r answer || true
@@ -232,7 +232,7 @@ cutover() {
 	files check || die "$TARGET: check must pass before cutover"
 	heading cutover
 	target_sql -c "insert into private.legacy_cutover default values"
-	echo "migrate-infra: $TARGET no longer takes data from legacy"
+	echo "migrate-data: $TARGET no longer takes data from legacy"
 }
 
 case $STEP in

@@ -1,5 +1,5 @@
 # supabase-repave — move the files a Supabase project's datasets name into
-# its Storage; the repave and originals steps of migrate-infra.
+# its Storage; the repave and originals steps of migrate-data.
 #
 #   supabase-repave repave     processed files: published rasters re-encoded,
 #                              or rebuilt with REPAVE_REBUILD (paver/repave.sql), under
@@ -57,9 +57,9 @@
 #                           Storage rejects [ and ], which become ( and )
 #   MIGRATE_DIR             manifests, repoints and scratch space
 #   MIGRATE_PAVER           the paver binary
-#   MIGRATE_TARGET          the migrate-infra target, for the undo hint
+#   MIGRATE_TARGET          the migrate-data target, for the undo hint
 #
-# migrate-infra sets all but TARGET_DB_PASSWORD, TARGET_SECRET_KEY and
+# migrate-data sets all but TARGET_DB_PASSWORD, TARGET_SECRET_KEY and
 # REPAVE_ONLY from the flake's migrate-targets.
 
 set -euo pipefail
@@ -297,7 +297,7 @@ if [ "$MODE" = rollback ]; then
 	exit 0
 fi
 
-[ -x "$PAVER" ] || { echo "no paver binary at $PAVER (migrate-infra builds one)" >&2; exit 1; }
+[ -x "$PAVER" ] || { echo "no paver binary at $PAVER (migrate-data builds one)" >&2; exit 1; }
 
 for b in $(jq -r 'keys[]' <<<"$HOMES"); do
 	status=$(storage -X POST -d "{\"id\": \"$b\", \"name\": \"$b\", \"public\": true}" "$TARGET_URL/storage/v1/bucket")
@@ -517,7 +517,7 @@ SQL
 } | target -At -F $'\t' >"$WORK/repointed"
 step "Repointing $(lines "$WORK/repointed") references..."
 repoint applied
-step "Repointed $(lines "$WORK/repoints") (logged in $DIR/repoints.jsonl; undo with: migrate-infra ${MIGRATE_TARGET:-<target>} rollback)."
+step "Repointed $(lines "$WORK/repoints") (logged in $DIR/repoints.jsonl; undo with: migrate-data ${MIGRATE_TARGET:-<target>} rollback)."
 
 # What this step leaves outside the buckets, with what its last attempt says.
 if [ "$MODE" = repave ]; then

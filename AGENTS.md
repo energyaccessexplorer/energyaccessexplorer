@@ -61,7 +61,7 @@ so no bucket file holds a secret. `paver/paver-buckets.json`, an override for
 checkouts without the stack, must name its credentials too — a plaintext one is
 refused, with `nix run .#paver-buckets-migrate` to move it into pass.
 
-- `migrate-infra staging|production …` copies a project's data into its Storage
+- `migrate-data staging|production …` copies a project's data into its Storage
   and database: `db`, `params`, `repave`, `originals`, `check`, `all`,
   `rollback`, `cutover`. Locally there is no legacy copy to copy from, so only
   `repave`, `originals`, `check` apply — a fresh `eae_supabase` is created

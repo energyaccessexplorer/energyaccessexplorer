@@ -1,5 +1,5 @@
 # supabase-load — copy the legacy database into a Supabase project; the db
-# step of migrate-infra.
+# step of migrate-data.
 #
 # Dumps the legacy tables from production (through an ssh tunnel to
 # SOURCE_SSH) or SOURCE_DB_URL, loads them into TARGET_DB_URL, checks every
@@ -12,7 +12,7 @@
 # replaces what a project holds, and a project behind the tree has no columns
 # to replace it with.
 #
-# Run through migrate-infra, which sets these from the flake's migrate-targets:
+# Run through migrate-data, which sets these from the flake's migrate-targets:
 #
 #   TARGET_DB_URL       postgresql://postgres.<ref>@<pooler>:<port>/postgres
 #   TARGET_DB_PASSWORD  its password, if it takes one (kept out of the URL: it needs no encoding)

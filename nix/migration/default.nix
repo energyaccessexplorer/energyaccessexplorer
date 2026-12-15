@@ -20,7 +20,7 @@ let
     text = builtins.readFile ../supabase/load.sh;
   };
 
-  # migrate-infra passes the paver it built as MIGRATE_PAVER.
+  # migrate-data passes the paver it built as MIGRATE_PAVER.
   supabase-repave = pkgs.writeShellApplication {
     name = "supabase-repave";
     runtimeInputs = [ pkgs.postgresql_18 pkgs.jq pkgs.curl pkgs.coreutils pkgs.findutils pkgs.gawk pkgs.gdal ];
@@ -36,7 +36,7 @@ let
 
   # Per-target values; environment variables override them for one run. What an
   # environment file decides -- its paver buckets and the external buckets kept
-  # -- migrate-infra asks deploy/env-query.sh at run time, the file being a
+  # -- migrate-data asks deploy/env-query.sh at run time, the file being a
   # deployment input the flake cannot read.
   migrate-targets =
     let
@@ -93,24 +93,24 @@ let
       };
     }));
 
-  migrate-infra = pkgs.writeShellApplication {
-    name = "migrate-infra";
+  migrate-data = pkgs.writeShellApplication {
+    name = "migrate-data";
     runtimeInputs = [ supabase-project supabase-load supabase-params supabase-repave supabase-schema-guard pkgs.postgresql_18 pkgs.coreutils pkgs.findutils pkgs.gnused pkgs.jq ];
     text = ''
       export MIGRATE_TARGETS=''${MIGRATE_TARGETS:-${migrate-targets}}
-    '' + builtins.readFile ../supabase/migrate-infra.sh;
+    '' + builtins.readFile ../supabase/migrate-data.sh;
   };
 
   # pass comes from the caller's PATH: it is their store and keyring.
   provision = pkgs.writeShellApplication {
     name = "provision";
-    runtimeInputs = [ eae-deploy migrate-infra pkgs.jq pkgs.openssh pkgs.coreutils ];
+    runtimeInputs = [ eae-deploy migrate-data pkgs.jq pkgs.openssh pkgs.coreutils ];
     text = ''
       export MIGRATE_TARGETS=''${MIGRATE_TARGETS:-${migrate-targets}}
     '' + builtins.readFile ./provision.sh;
   };
 in
 {
-  packages = { inherit migrate-infra migrate-targets supabase-params provision supabase-schema-guard; };
-  shell = [ migrate-infra ];
+  packages = { inherit migrate-data migrate-targets supabase-params provision supabase-schema-guard; };
+  shell = [ migrate-data ];
 }

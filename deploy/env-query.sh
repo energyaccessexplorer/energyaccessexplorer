@@ -11,7 +11,7 @@ usage: deploy/env-query.sh <environment> <paver-buckets|keep-prefixes>
   paver-buckets  <country id>=<bucket>,… for the countries that have a paver
                  bucket of their own; empty when every file goes to REPAVE_BUCKET
   keep-prefixes  URL prefixes, comma-separated, of the environment's external
-                 buckets, the files migrate-infra leaves where they are
+                 buckets, the files migrate-data leaves where they are
 EOF
   exit 2
 }
