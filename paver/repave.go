@@ -138,6 +138,8 @@ type repave_entry struct {
 	NewBands  int    `json:"new_bands,omitempty"`
 	Predictor string `json:"predictor,omitempty"`
 	Error     string `json:"error,omitempty"`
+
+	job_metrics
 }
 
 const (
@@ -159,6 +161,7 @@ func repave_main(args []string) error {
 	apply := fs.Bool("apply", false, "Allow writing to a bucket that is not marked scratch")
 	move := fs.Bool("move", false, "Move every raster into -bucket: accept sources stored elsewhere, and copy as they are those re-encoding cannot improve")
 	jobs := fs.Int("j", 2, "Jobs run at once")
+	isolate := fs.Bool("isolate", false, "Run each job in its own child process for exact per-job resource metrics")
 	api := fs.String("api", "", "PostgREST URL: repoint datasets at what -bucket received; the token is read from "+api_token_env)
 	rollback := fs.String("rollback", "", "Repoints file to roll back through -api; without -api, only list")
 	geography := fs.String("geography", "", "Roll back only this geography")
@@ -230,6 +233,9 @@ func repave_main(args []string) error {
 	}
 	defer out.Close()
 
+	stop_metrics := metrics_run()
+	defer stop_metrics()
+
 	var mu sync.Mutex
 	record := func(e repave_entry) {
 		mu.Lock()
@@ -239,7 +245,7 @@ func repave_main(args []string) error {
 		out.Write(append(j, '\n'))
 		previous[e.ref()] = e
 
-		logger.Printf("%-9s %-11s %s %d -> %d %s", e.Status, e.Routine, e.Old, e.OldBytes, e.NewBytes, e.Error)
+		logger.Printf("%-9s %-11s %s %d -> %d %s %s", e.Status, e.Routine, e.Old, e.OldBytes, e.NewBytes, e.Error, e.job_metrics.line())
 	}
 
 	queue := make(chan repave_job)
@@ -251,6 +257,9 @@ func repave_main(args []string) error {
 			defer wg.Done()
 			for job := range queue {
 				var e repave_entry
+				tr := metrics_track_start()
+				accum := job_metrics{}
+				ran_isolated := false
 
 				for attempt := 1; ; attempt++ {
 					key, err := repave_key(job)
@@ -267,7 +276,13 @@ func repave_main(args []string) error {
 							break
 						}
 
-						e = repave_one(job, key, target, *move)
+						if *isolate {
+							e = repave_isolated_one(job, key, target, *move, tmpdir, buckets)
+							accum.add(e.job_metrics)
+							ran_isolated = true
+						} else {
+							e = repave_one(job, key, target, *move)
+						}
 					}
 
 					if e.Status != repave_failed || !transient(e.Error) || attempt == failure_attempts {
@@ -278,8 +293,14 @@ func repave_main(args []string) error {
 					time.Sleep(failure_pause(attempt))
 				}
 
+				proc_metrics := tr.finish()
 				if e.Status == "" {
 					continue
+				}
+				if *isolate && ran_isolated {
+					e.job_metrics = accum
+				} else {
+					e.job_metrics = proc_metrics
 				}
 				if e.Status == repave_failed && !transient(e.Error) {
 					e.Status = repave_unusable

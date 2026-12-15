@@ -16,7 +16,7 @@ var transient_failure = regexp.MustCompile(`(?i)` +
 	`Recv failure|Send failure|Could not resolve|upload failed|` +
 	`HTTP response code: (429|5\d\d)|\b(429|5\d\d) [A-Z][a-z]|` +
 	// GDAL opening a URL whose HEAD has just answered.
-	`dataset 'https?://[^']*' open(Ex)? error`)
+	`dataset 'https?://[^']*' open(Ex)? error|isolated job`)
 
 // transient says the failure may not recur.
 func transient(msg string) bool {

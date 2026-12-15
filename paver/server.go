@@ -62,6 +62,8 @@ func serve() {
 }
 
 func server_setup() {
+	metrics_start()
+
 	if err := auth_setup(pubkeyfile, jwksfile); err != nil {
 		logger.Fatal("auth_setup: ", err.Error())
 	}
@@ -261,7 +263,7 @@ func _routines(w http.ResponseWriter, r *http.Request) {
 	}
 
 	key := idempotency_key(q, p)
-	fn := routine_reply(q, rtn.fn)
+	fn := routine_metrics(q, routine_reply(q, rtn.fn))
 
 	if r.URL.Query().Has("async") {
 		j, started := job_get_or_start(key, q, sw(sid), p, fn)
@@ -291,6 +293,26 @@ func _routines(w http.ResponseWriter, r *http.Request) {
 	routine_respond(w, jsonstr, err)
 
 	defer socket_destroy(sid, socket_get(sid), websocket.StatusNormalClosure, "routine finished")
+}
+
+func routine_metrics(name string, fn routine) routine {
+	return func(w reporter, p routine_params) (string, error) {
+		tr := metrics_track_start()
+		jsonstr, err := fn(w, p)
+		m := tr.finish()
+
+		status := "ok"
+		if err != nil {
+			status = "failed"
+		}
+
+		cpu := m.ProcCPUUserS + m.ProcCPUSysS
+		logger.Printf("[ROUTINE] routine=%s dataset=%s wall=%.1fs cpu=%.1fs peak_rss=%s concurrent=%d status=%s",
+			name, p.Dataset, m.WallS, cpu, format_bytes(m.ProcPeakRSSBytes), m.Concurrent, status)
+		metrics_record_routine(name, err != nil, m.WallS, cpu, m.ProcPeakRSSBytes, m.Concurrent)
+
+		return jsonstr, err
+	}
 }
 
 // routine_reply adds to a routine's reply what made its outputs, for admin to

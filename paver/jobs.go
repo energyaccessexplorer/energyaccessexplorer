@@ -210,6 +210,7 @@ func _status(w http.ResponseWriter, r *http.Request) {
 		"slots_in_use":   len(routine_slots),
 		"queue_capacity": cap(routine_slots),
 		"jobs":           views,
+		"metrics":        metrics_status(),
 	})
 
 	w.Header().Set("Content-Type", "application/json")

@@ -137,6 +137,8 @@ type infer_entry struct {
 	At        string         `json:"at"`
 	Key       string         `json:"key,omitempty"`
 	Error     string         `json:"error,omitempty"`
+
+	job_metrics
 }
 
 type infer_vectors_configuration struct {
@@ -162,6 +164,7 @@ func infer_main(args []string) error {
 	manifest := fs.String("manifest", "", "JSON-lines manifest; appended to, and read to resume")
 	repoints := fs.String("repoints", "", "Repoints file: compare against the endpoints the datasets named before repave moved them")
 	jobs := fs.Int("j", 2, "Jobs run at once")
+	isolate := fs.Bool("isolate", false, "Run each job in its own child process for exact per-job resource metrics")
 	fs.StringVar(&infer_keep, "keep", "", "Keep each job's inputs, published outputs and best rebuild in DIR/<dataset>")
 	fs.BoolVar(&infer_explain, "explain", false, "Log every candidate's verdict, not only the one settled on")
 
@@ -171,17 +174,7 @@ func infer_main(args []string) error {
 
 	logger = log.New(os.Stderr, "", log.LstdFlags)
 
-	// Comparing a published raster reads it whole, and a job runs beside
-	// another: GDAL's block cache is bounded so both fit.
-	if os.Getenv("GDAL_CACHEMAX") == "" {
-		os.Setenv("GDAL_CACHEMAX", "192")
-	}
-	if os.Getenv("GDAL_NUM_THREADS") == "" {
-		os.Setenv("GDAL_NUM_THREADS", "ALL_CPUS")
-	}
-
-	// Statistics GDAL would save beside every file it measures.
-	os.Setenv("GDAL_PAM_ENABLED", "NO")
+	infer_env_setup()
 
 	if *list == "" || *manifest == "" {
 		return errors.New("infer needs -list and -manifest")
@@ -218,6 +211,9 @@ func infer_main(args []string) error {
 	}
 	defer out.Close()
 
+	stop_metrics := metrics_run()
+	defer stop_metrics()
+
 	var mu sync.Mutex
 	record := func(e infer_entry) {
 		mu.Lock()
@@ -234,7 +230,7 @@ func infer_main(args []string) error {
 		out.Write(append(j, '\n'))
 		previous[e.Dataset] = e
 
-		logger.Printf("%-11s %-16s %s %s", e.Check.Status, e.Routine, e.Dataset, e.Check.Note)
+		logger.Printf("%-11s %-16s %s %s %s", e.Check.Status, e.Routine, e.Dataset, e.Check.Note, e.job_metrics.line())
 	}
 
 	queue := make(chan infer_job)
@@ -245,6 +241,8 @@ func infer_main(args []string) error {
 		go func() {
 			defer wg.Done()
 			for job := range queue {
+				tr := metrics_track_start()
+
 				var key string
 				var err error
 				for attempt := 1; ; attempt++ {
@@ -263,11 +261,14 @@ func infer_main(args []string) error {
 					// failure clears it.
 					if known && !(job.Routine == "crop-raster" && prev.Check.Rules != grid_rules) {
 						logger.Printf("%-11s %-16s %s %s (the previous verdict stands)", infer_failed, job.Routine, job.Dataset, err)
+						tr.finish()
 						continue
 					}
 
-					record(infer_entry{Dataset: job.Dataset, Routine: job.Routine, Origin: infer_origin(job), Error: err.Error(),
-						Check: infer_check{Status: infer_failed, Note: err.Error(), At: infer_now()}})
+					e := infer_entry{Dataset: job.Dataset, Routine: job.Routine, Origin: infer_origin(job), Error: err.Error(),
+						Check: infer_check{Status: infer_failed, Note: err.Error(), At: infer_now()}}
+					e.job_metrics = tr.finish()
+					record(e)
 					continue
 				}
 
@@ -277,17 +278,32 @@ func infer_main(args []string) error {
 
 				if ok && infer_settled(prev, key) {
 					logger.Printf("%-11s %-16s %s (settled %s, not run again)", prev.Check.Status, job.Routine, job.Dataset, prev.Check.At)
+					tr.finish()
 					continue
 				}
 
 				var e infer_entry
+				accum := job_metrics{}
+				ran_isolated := false
 				for attempt := 1; ; attempt++ {
-					e = infer_one(job, key)
+					if *isolate {
+						e = infer_isolated_one(job, key, tmpdir, infer_keep, infer_explain)
+						accum.add(e.job_metrics)
+						ran_isolated = true
+					} else {
+						e = infer_one(job, key)
+					}
 					if e.Check.Status != infer_failed || !transient(e.Check.Note) || attempt == failure_attempts {
 						break
 					}
 					logger.Printf("%-11s %-16s %s (attempt %d of %d) %s", "retrying", job.Routine, job.Dataset, attempt+1, failure_attempts, e.Check.Note)
 					time.Sleep(failure_pause(attempt))
+				}
+				proc_metrics := tr.finish()
+				if *isolate && ran_isolated {
+					e.job_metrics = accum
+				} else {
+					e.job_metrics = proc_metrics
 				}
 				record(e)
 			}
@@ -303,6 +319,20 @@ func infer_main(args []string) error {
 	infer_summary(previous)
 
 	return nil
+}
+
+func infer_env_setup() {
+	// Comparing a published raster reads it whole, and a job runs beside
+	// another: GDAL's block cache is bounded so both fit.
+	if os.Getenv("GDAL_CACHEMAX") == "" {
+		os.Setenv("GDAL_CACHEMAX", "192")
+	}
+	if os.Getenv("GDAL_NUM_THREADS") == "" {
+		os.Setenv("GDAL_NUM_THREADS", "ALL_CPUS")
+	}
+
+	// Statistics GDAL would save beside every file it measures.
+	os.Setenv("GDAL_PAM_ENABLED", "NO")
 }
 
 func infer_now() string {

@@ -49,12 +49,17 @@ func main() {
 
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
-		case "repave", "infer":
+		case "repave", "infer", "_repave-job", "_infer-job":
 			var err error
-			if os.Args[1] == "repave" {
+			switch os.Args[1] {
+			case "repave":
 				err = repave_main(os.Args[2:])
-			} else {
+			case "infer":
 				err = infer_main(os.Args[2:])
+			case "_repave-job":
+				err = repave_child_main()
+			case "_infer-job":
+				err = infer_child_main()
 			}
 			if err != nil {
 				fmt.Fprintln(os.Stderr, err)
