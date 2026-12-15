@@ -145,7 +145,9 @@ if [ -n "${TARGET_KEYS_FILE:-}" ]; then
 else
 	: "${TARGET_PROJECT:?$TARGET names neither TARGET_PROJECT nor TARGET_KEYS_FILE}" "${TARGET_POOLER:?}"
 	export TARGET_URL=${TARGET_URL:-https://$TARGET_PROJECT.supabase.co}
-	export TARGET_DB_URL=${TARGET_DB_URL:-postgresql://postgres.$TARGET_PROJECT@$TARGET_POOLER/postgres?sslmode=require}
+	# Session mode (5432): the transaction pooler shares backends, so session
+	# settings such as session_replication_role would not reach the next statement.
+	export TARGET_DB_URL=${TARGET_DB_URL:-postgresql://postgres.$TARGET_PROJECT@${TARGET_POOLER%:*}:5432/postgres?sslmode=require}
 	: "${TARGET_DB_PASSWORD:?the $TARGET database password}" "${TARGET_SECRET_KEY:?a secret API key of $TARGET}"
 fi
 export TARGET_DB_PASSWORD=${TARGET_DB_PASSWORD:-}

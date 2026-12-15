@@ -11,6 +11,8 @@
 #
 # The environment file names the project: supabase.organization (slug),
 # supabase.name, supabase.region and, optionally, supabase.instance_size.
+# A project already provisioned may also give supabase.ref, which skips the
+# organization lookup and needs no organization permission on the token.
 # SUPABASE_ACCESS_TOKEN needs Organization projects, Project settings, API
 # keys, API key secrets and Connection pooling.
 
@@ -50,6 +52,12 @@ field() {
 
 # The ref of the organization's project named in the file, empty when none.
 find_ref() {
+	local ref
+	ref=$(jq -r '.supabase.ref // empty' "$FILE")
+	if [ -n "$ref" ]; then
+		printf '%s' "$ref"
+		return
+	fi
 	call GET "/organizations/$ORG/projects?search=$NAME" |
 		jq -er --arg n "$NAME" '[.projects[] | select(.name == $n)]
 			| if length > 1 then error("several projects are named \($n)") else (first.ref // "") end' ||
@@ -59,6 +67,7 @@ find_ref() {
 show() {
 	local ref=$1 project pooler anon
 	project=$(call GET "/projects/$ref") || die "could not read project $ref"
+	[ "$(jq -r .name <<<"$project")" = "$NAME" ] || die "$ref is not named $NAME"
 	# The pooler host and its port differ per project; both come from the API.
 	pooler=$(call GET "/projects/$ref/config/database/pooler" 2>/dev/null |
 		jq -r '[.[] | select(.database_type == "PRIMARY")] | first |
@@ -95,10 +104,11 @@ ensure() {
 		printf 'supabase-project: created %s (%s) in %s\n' "$NAME" "$ref" "$region" >&2
 	fi
 
-	status=$(call GET "/projects/$ref" | jq -r '"\(.status) \(.region)"') || die "could not read project $ref"
-	[ "${status#* }" = "$region" ] ||
-		die "$NAME ($ref) is in ${status#* }, but $FILE declares $region; a project cannot move"
-	if [ "${status% *}" = INACTIVE ]; then
+	status=$(call GET "/projects/$ref") || die "could not read project $ref"
+	[ "$(jq -r .name <<<"$status")" = "$NAME" ] || die "$ref is not named $NAME"
+	[ "$(jq -r .region <<<"$status")" = "$region" ] ||
+		die "$NAME ($ref) is in $(jq -r .region <<<"$status"), but $FILE declares $region; a project cannot move"
+	if [ "$(jq -r .status <<<"$status")" = INACTIVE ]; then
 		call POST "/projects/$ref/restore" >/dev/null || die "could not restore the paused $NAME"
 		printf 'supabase-project: restoring the paused %s\n' "$NAME" >&2
 	fi
