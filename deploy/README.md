@@ -115,6 +115,8 @@ JSON, so `EAE_CLOUDFLARE_WORKERS_DEV=true` renders a boolean.
 | `EAE_SUPABASE_BUCKETS` | `supabase.buckets` | `[{"name":"paver-outputs","public":true}]` |
 | `EAE_AUTH_SITE_URL` | `auth.site_url` | `https://test.example.org` |
 | `EAE_AUTH_REDIRECT_URLS` | `auth.redirect_urls` | `["https://test.example.org/**"]` |
+| `EAE_AUTH_SMTP` | `auth.smtp` | `{"host":"smtp.resend.com","port":"465","user":"resend","admin_email":"noreply@example.org","sender_name":"EAE"}`, or `null` to leave Auth's mailer as it is |
+| `EAE_AUTH_RATE_LIMIT_EMAIL_SENT` | `auth.rate_limit_email_sent` | `30` (emails per hour), or `null` |
 | `EAE_LOGIN_WORLD` | `login.world` | `https://world.example.org` |
 | `EAE_TOOL_ENV` | `tool.env` | `test` |
 | `EAE_TOOL_DEPLOYMENT` | `tool.deployment` | `public,test` |

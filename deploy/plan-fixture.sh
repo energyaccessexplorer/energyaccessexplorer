@@ -134,7 +134,9 @@ case $url in
     ;;
   */config/auth)
     body=$(jq -c '{site_url: .auth.site_url,
-      uri_allow_list: ((.auth.redirect_urls + [.origin + "/**"]) | unique | join(","))}' "$env_file")
+      uri_allow_list: ((.auth.redirect_urls + [.origin + "/**"]) | unique | join(","))}
+      + (.auth.smtp // {} | with_entries(.key = "smtp_" + .key))
+      + (if .auth.rate_limit_email_sent then {rate_limit_email_sent: .auth.rate_limit_email_sent} else {} end)' "$env_file")
     ;;
   */database/migrations)
     body=$(git ls-tree -r --name-only HEAD:database |

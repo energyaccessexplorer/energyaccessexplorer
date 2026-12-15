@@ -1217,7 +1217,8 @@ supabase_settings() {
   converge "Auth config" "/projects/${SUPABASE_REF}/config/auth" "$(jq -c '
     {site_url: .auth.site_url,
      uri_allow_list: (.auth.redirect_urls + [.origin + "/**"] | unique | join(","))}
-    + (.auth.smtp // {} | with_entries(.key = "smtp_" + .key))' "$ENV_FILE")"
+    + (.auth.smtp // {} | with_entries(.key = "smtp_" + .key))
+    + (if .auth.rate_limit_email_sent then {rate_limit_email_sent: .auth.rate_limit_email_sent} else {} end)' "$ENV_FILE")"
 }
 
 # Migrations and seeds of the committed database tree, through the pooler in
@@ -1361,7 +1362,7 @@ do_supabase() {
     note "supabase: would converge $(require .supabase.name) (${SUPABASE_REF}) in $(require .supabase.region):"
     jq '{api: .supabase.api, storage: .supabase.storage, buckets: .supabase.buckets,
          auth: {site_url: .auth.site_url, redirect_urls: (.auth.redirect_urls + [.origin + "/**"] | unique),
-                smtp: (.auth.smtp // null)}}' "$ENV_FILE"
+                smtp: (.auth.smtp // null), rate_limit_email_sent: (.auth.rate_limit_email_sent // null)}}' "$ENV_FILE"
     note "supabase: would apply pending migrations and seeds, and publish docs/rest-api.json"
     return
   fi

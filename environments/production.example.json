@@ -22,7 +22,9 @@
   },
   "auth": {
     "site_url": "${EAE_AUTH_SITE_URL}",
-    "redirect_urls": ${EAE_AUTH_REDIRECT_URLS}
+    "redirect_urls": ${EAE_AUTH_REDIRECT_URLS},
+    "smtp": ${EAE_AUTH_SMTP},
+    "rate_limit_email_sent": ${EAE_AUTH_RATE_LIMIT_EMAIL_SENT}
   },
   "login": {
     "world": "${EAE_LOGIN_WORLD}"

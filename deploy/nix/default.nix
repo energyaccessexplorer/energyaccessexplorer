@@ -158,6 +158,8 @@ let
     EAE_SUPABASE_BUCKETS = ''[{"name": "dummy", "public": true}]'';
     EAE_AUTH_SITE_URL = "https://dummy.example";
     EAE_AUTH_REDIRECT_URLS = ''["https://dummy.example/**"]'';
+    EAE_AUTH_SMTP = "null";
+    EAE_AUTH_RATE_LIMIT_EMAIL_SENT = "null";
     EAE_LOGIN_WORLD = "https://dummy.example";
     EAE_TOOL_ENV = "dummy";
     EAE_TOOL_DEPLOYMENT = "dummy";
