@@ -3,6 +3,10 @@ import {
 } from './extras.js';
 
 import {
+	t,
+} from './i18n.js';
+
+import {
 	and,
 	ce,
 	fake_blob_download,
@@ -17,10 +21,20 @@ window.human_time = human_time;
 
 export const base = 'categories';
 
-export const header = "Categories";
+export const header = () => t('admin.categories_ui.header', {}, 'Categories');
 
 export const model = {
 	"main": "name",
+
+	"translations": {
+		"name_long":   "name_long_translations",
+		"description": "description_translations",
+	},
+
+	"path_translations": {
+		"path":         "controls.path",
+		"translations": "controls.path_translations",
+	},
 
 	"schema": {
 		"name_long": {
@@ -349,6 +363,7 @@ export const model = {
 		"controls": {
 			"type":     "object",
 			"nullable": true,
+			"compare":  "json",
 			"validate": controls_validate,
 			"schema":   {
 				"range": {
@@ -379,6 +394,29 @@ export const model = {
 						"type":     "string",
 						"pattern":  "^[a-z][a-z0-9\\-]+[^\\-]$",
 						"required": true,
+					},
+				},
+				"path_translations": {
+					"type":      "array",
+					"label":     "Path labels",
+					"collapsed": false,
+					"schema":    {
+						"type":  "object",
+						"main":  "slug",
+						"schema": {
+							"slug": {
+								"type":     "hidden",
+								"editable": false,
+							},
+							"original_slug": {
+								"type":     "hidden",
+								"editable": false,
+							},
+							"label": {
+								"type":  "string",
+								"label": "Label",
+							},
+						},
 					},
 				},
 			},
@@ -479,7 +517,7 @@ const FLASH = dt.FLASH;
 
 export function init() {
 	function dump_table() {
-		const a = ce('button', ce('i', null, { "class": 'bi-download', "title": 'Dump Table' }));
+		const a = ce('button', ce('i', null, { "class": 'bi-download', "title": t('admin.categories_ui.dump_table', {}, 'Dump Table') }));
 
 		a.onclick = _ => dt.API.get('categories', {
 			"select": [
@@ -539,8 +577,8 @@ function analysis_intervals_validate(newdata) {
 
 	if (r.length !== 6) {
 		err(
-			"Analysis configuration error",
-			"analysis->intervals should have length 6 to match EAE's analysis colour scheme.",
+			t('admin.categories_ui.analysis_config_error', {}, 'Analysis configuration error'),
+			t('admin.categories_ui.analysis_intervals_length', {}, "analysis->intervals should have length 6 to match EAE's analysis colour scheme."),
 		);
 
 		return false;
@@ -568,8 +606,8 @@ function domain_init_slope_validate(newdata) {
 	)) return true;
 
 	err(
-		"Paver configuration error",
-		"Domain and domain init must be both strictly decreasing or both strictly increasing",
+		t('admin.categories_ui.paver_config_error', {}, 'Paver configuration error'),
+		t('admin.categories_ui.domain_init_slope', {}, 'Domain and domain init must be both strictly decreasing or both strictly increasing'),
 	);
 
 	return false;
@@ -584,8 +622,8 @@ function domain_init_containment_validate(newdata) {
 	if (within(i,d)) return true;
 
 	err(
-		"Paver configuration error",
-		"Domain init values must be within domain values",
+		t('admin.categories_ui.paver_config_error', {}, 'Paver configuration error'),
+		t('admin.categories_ui.domain_init_within', {}, 'Domain init values must be within domain values'),
 	);
 
 	return false;
@@ -603,25 +641,25 @@ function raster_validate() {
 
 function raster_exists_validate(newdata, data) {
 	const r = newdata['raster'];
-	const t = data.datatype;
-	const x = ['mutant', 'table'].includes(t);
+	const datatype = data.datatype;
+	const x = ['mutant', 'table'].includes(datatype);
 
-	if (!t) {
+	if (!datatype) {
 		console.warn("Undecided datatype for this category. Is it new? Then OK.", data);
 		return true;
 	}
 
 	if (and(r,x)) {
 		err(
-			"Configuration error",
-			`${t} categories should not have raster configuration`,
+			t('admin.categories_ui.config_error', {}, 'Configuration error'),
+			t('admin.categories_ui.raster_forbidden', { "datatype": datatype }, '{{datatype}} categories should not have raster configuration'),
 		);
 
 		return false;
 	} else if (and(!r, !x)) {
 		err(
-			"Configuration error",
-			`${t} categories require a raster configuration`,
+			t('admin.categories_ui.config_error', {}, 'Configuration error'),
+			t('admin.categories_ui.raster_required', { "datatype": datatype }, '{{datatype}} categories require a raster configuration'),
 		);
 
 		return false;
@@ -629,8 +667,8 @@ function raster_exists_validate(newdata, data) {
 
 	if (and(r, !newdata['domain'])) {
 		err(
-			"Configuration error",
-			`raster categories require a domain`,
+			t('admin.categories_ui.config_error', {}, 'Configuration error'),
+			t('admin.categories_ui.raster_domain_required', {}, 'raster categories require a domain'),
 		);
 
 		return false;
@@ -640,20 +678,20 @@ function raster_exists_validate(newdata, data) {
 };
 
 function raster_paver_validate(newdata, data) {
-	const t = data.datatype;
+	const datatype = data.datatype;
 	const p = maybe(newdata, 'raster', 'paver');
 
-	if (!t) {
+	if (!datatype) {
 		console.warn("Undecided datatype for this category. Is it new? Then OK.", data);
 		return true;
 	}
 
-	if (and(t.match('-timeline'), p)) ;
+	if (and(datatype.match('-timeline'), p)) ;
 
 	else if (and(newdata['vectors'], p)) {
 		err(
-			"Paver configuration error",
-			"Vector categories do not require raster->paver",
+			t('admin.categories_ui.paver_config_error', {}, 'Paver configuration error'),
+			t('admin.categories_ui.vectors_no_paver', {}, 'Vector categories do not require raster->paver'),
 		);
 
 		return false;
@@ -669,8 +707,8 @@ function raster_proximity_validate(newdata) {
 	        or(maybe(r, 'intervals'),
 	           maybe(r, 'paver')))) {
 		err(
-			"Raster configuration error",
-			"If raster->proximity is set to 'true', no other raster configuration should be set",
+			t('admin.categories_ui.raster_config_error', {}, 'Raster configuration error'),
+			t('admin.categories_ui.raster_proximity_exclusive', {}, "If raster->proximity is set to 'true', no other raster configuration should be set"),
 		);
 
 		return false;
@@ -683,21 +721,21 @@ function raster_intervals_validate(newdata) {
 	const r = maybe(newdata, 'raster', 'intervals');
 	if (!r) return true;
 
-	const t = maybe(newdata, 'raster', 'paver', 'numbertype');
+	const numbertype = maybe(newdata, 'raster', 'paver', 'numbertype');
 
-	if (r.some(v => t === "Byte" && or(parseInt(v) !== v, v < 0, v > 255))) {
+	if (r.some(v => numbertype === "Byte" && or(parseInt(v) !== v, v < 0, v > 255))) {
 		err(
-			"Raster configuration error",
-			"Raster->invervals should match the Raster->paver->numbertype (Byte)",
+			t('admin.categories_ui.raster_config_error', {}, 'Raster configuration error'),
+			t('admin.categories_ui.raster_intervals_byte', {}, 'Raster->invervals should match the Raster->paver->numbertype (Byte)'),
 		);
 
 		return false;
 	}
 
-	if (r.some(v => t.match(/Int/) && parseInt(v) !== v)) {
+	if (r.some(v => numbertype.match(/Int/) && parseInt(v) !== v)) {
 		err(
-			"Raster configuration error",
-			"Raster->invervals should match the Raster->paver->numbertype (Int)",
+			t('admin.categories_ui.raster_config_error', {}, 'Raster configuration error'),
+			t('admin.categories_ui.raster_intervals_int', {}, 'Raster->invervals should match the Raster->paver->numbertype (Int)'),
 		);
 
 		return false;
@@ -708,8 +746,8 @@ function raster_intervals_validate(newdata) {
 		r.every((v,i,a) => !i || a[i-1] < v),
 	)) {
 		err(
-			"Raster configuration error",
-			"Raster->invervals should be strictly increasing or strictly decreasing",
+			t('admin.categories_ui.raster_config_error', {}, 'Raster configuration error'),
+			t('admin.categories_ui.raster_intervals_monotonic', {}, 'Raster->invervals should be strictly increasing or strictly decreasing'),
 		);
 
 		return false;
@@ -717,8 +755,8 @@ function raster_intervals_validate(newdata) {
 
 	if (!within(r, newdata['domain'])) {
 		err(
-			"Raster configuration error",
-			"Raster->invervals first and last values should be within the domain",
+			t('admin.categories_ui.raster_config_error', {}, 'Raster configuration error'),
+			t('admin.categories_ui.raster_intervals_domain', {}, 'Raster->invervals first and last values should be within the domain'),
 		);
 
 		return false;
@@ -739,8 +777,8 @@ function raster_colorstops_validate(newdata) {
 	if (and(-1 < diff, diff < 3)) return true;
 
 	err(
-		"Raster configuration error",
-		"Colorstops length must be greater or equal to the raster->intervals length and differ by less that 2",
+		t('admin.categories_ui.raster_config_error', {}, 'Raster configuration error'),
+		t('admin.categories_ui.colorstops_length', {}, 'Colorstops length must be greater or equal to the raster->intervals length and differ by less that 2'),
 	);
 
 	return false;
@@ -757,25 +795,25 @@ function vectors_shape_type_requirements_validate(newdata) {
 	const v = newdata['vectors'];
 	if (!v) return true;
 
-	const t = v['shape_type'];
+	const shape_type = v['shape_type'];
 
 	const base = ['shape_type', 'opacity', 'stroke'];
 	let n, m;
 
-	switch (t) {
+	switch (shape_type) {
 	case "points":
 		n = ['radius', 'fill'];
-		m = "Vectors of shape type 'points' must include radius and fill";
+		m = t('admin.categories_ui.vectors_points_requirements', {}, "Vectors of shape type 'points' must include radius and fill");
 		break;
 
 	case "polygons":
 		n = ['fill'];
-		m = "Vectors of shape type 'polygons' must include fill";
+		m = t('admin.categories_ui.vectors_polygons_requirements', {}, "Vectors of shape type 'polygons' must include fill");
 		break;
 
 	case "lines":
 		n = ['stroke-width'];
-		m = "Vectors of shape type 'lines' must include stroke and stroke-width";
+		m = t('admin.categories_ui.vectors_lines_requirements', {}, "Vectors of shape type 'lines' must include stroke and stroke-width");
 		break;
 
 	default:
@@ -789,7 +827,7 @@ function vectors_shape_type_requirements_validate(newdata) {
 	const keys = Object.keys(v);
 	if (n.every(x => keys.includes(x))) return true;
 
-	err("Vectors configuration error", m);
+	err(t('admin.categories_ui.vectors_config_error', {}, 'Vectors configuration error'), m);
 
 	return false;
 };
@@ -801,12 +839,12 @@ function vectors_paver_simplify_validate(newdata) {
 	const s = maybe(newdata, 'vectors', 'paver', 'simplify');
 	if (s === null || s === undefined) return true;
 
-	const t = v['shape_type'];
-	if (!['points'].includes(t)) return true;
+	const shape_type = v['shape_type'];
+	if (!['points'].includes(shape_type)) return true;
 
 	err(
-		"Vectors configuration error",
-		"vectors -> paver -> simplify is only required for polygons and lines",
+		t('admin.categories_ui.vectors_config_error', {}, 'Vectors configuration error'),
+		t('admin.categories_ui.vectors_simplify_only_lines', {}, 'vectors -> paver -> simplify is only required for polygons and lines'),
 	);
 
 	return false;
@@ -817,8 +855,8 @@ function mutant_validate(newdata) {
 	        or(newdata['raster'],
 	           newdata['vectors']))) {
 		err(
-			"Mutant configuration error",
-			"If mutant is set to 'true', no other (raster,vectors) configuration should be set",
+			t('admin.categories_ui.mutant_config_error', {}, 'Mutant configuration error'),
+			t('admin.categories_ui.mutant_exclusive', {}, "If mutant is set to 'true', no other (raster,vectors) configuration should be set"),
 		);
 
 		return false;
@@ -840,5 +878,5 @@ function controls_path_validate(newdata) {
 	if (or(path.length === 0, path.length === 2))
 		return true;
 
-	err("Controls configuration error", "Path length should be 0 or 2");
+	err(t('admin.categories_ui.controls_config_error', {}, 'Controls configuration error'), t('admin.categories_ui.controls_path_length', {}, 'Path length should be 0 or 2'));
 };

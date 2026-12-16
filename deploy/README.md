@@ -322,11 +322,11 @@ component from it.
 kit's components, each under a content key of its exact inputs: runme by the
 offroad tree, Go version and build flags; the site by the website and common
 trees and offroad's website files; the tool by the tool tree, offroad's
-`tool.mk` and the Go/Node/TypeScript versions. A cache hit is a byte-identical
-copy of the component a rebuild would produce; the tool's build timestamp is
-derived from its input key so a rebuild and a restore match. The admin tag still
-hashes every kit input and `deploy/offroad.sh`, so changed inputs deploy a new
-kit instead of keeping a stale one. CI gives each component its own
+`tool.mk`, the shared `locales` tree and the Go/Node/TypeScript versions. A
+cache hit is a byte-identical copy of the component a rebuild would produce; the
+tool's build timestamp is derived from its input key so a rebuild and a restore
+match. The admin tag still hashes every kit input and `deploy/offroad.sh`, so
+changed inputs deploy a new kit instead of keeping a stale one. CI gives each component its own
 `actions/cache` entry keyed by those exact sources, with separate keys for each
 feature ticket. `EAE_GO_CACHE` relocates the Go build and module caches out of
 the disposable deploy work directory so CI can cache them keyed on the go.mod,

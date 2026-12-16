@@ -1,4 +1,4 @@
-Type of the permission:
+<span data-t="admin.datasets_permissions.bulk_type">Type of the permission:</span>
 
 <select name="type"
         style="margin-left: 1em;">
@@ -10,22 +10,23 @@ Type of the permission:
 &nbsp;&nbsp;&nbsp;&nbsp;
 
 <button bind-listen="click"
-        bind-func="submit">Submit</button>
+        bind-func="submit"
+        data-t="admin.datasets_permissions.bulk_submit">Submit</button>
 
 <br><br>
 
-Users with an existing permission are omitted from the list below.
+<span data-t="admin.datasets_permissions.bulk_existing_omitted">Users with an existing permission are omitted from the list below.</span>
 
 <br><br>
 
-Select users to grant permission:
+<span data-t="admin.datasets_permissions.bulk_select_users">Select users to grant permission:</span>
 <br><br>
 <table>
   <thead>
     <tr>
       <th></th>
-      <th>email</th>
-      <th>role</th>
+      <th data-t="admin.datasets_permissions.col_email">email</th>
+      <th data-t="admin.datasets_permissions.col_role">role</th>
     </tr>
   </thead>
 
@@ -41,4 +42,5 @@ Select users to grant permission:
 <br><br>
 
 <button bind-listen="click"
-        bind-func="submit">Submit</button>
+        bind-func="submit"
+        data-t="admin.datasets_permissions.bulk_submit">Submit</button>

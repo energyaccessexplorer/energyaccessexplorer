@@ -10,6 +10,8 @@ import {
 	until,
 } from '../lib/helpers.js';
 
+import { t } from './i18n.js';
+
 const url = new URL(location);
 
 const user_id = url.searchParams.get('user_id');
@@ -102,8 +104,12 @@ async function bulk_insert(dataset) {
 		{ users, dataset, submit },
 	);
 
+	const label = dataset.name || dataset.category_name;
 	const m = new modal({
-		"header": ce('h4', `Bulk Insert permissions for ${dataset.geography_name} - ${dataset.name || dataset.category_name}`),
+		"header": ce('h4', t('admin.datasets_permissions.bulk_insert_header', {
+			"geography": dataset.geography_name,
+			"dataset":   label,
+		})),
 		content,
 	});
 
@@ -128,7 +134,7 @@ export async function init() {
 
 	until(_ => qs('body main header .actions-drawer'))
 		.then(_ => {
-			const a = ce('button', ce('i', null, { "class": "bi-list-check", "title": 'Bulk insert' }));
+			const a = ce('button', ce('i', null, { "class": "bi-list-check", "title": t('admin.datasets_permissions.bulk_insert_title') }));
 			a.onclick = _ => bulk_insert(dataset);
 			qs('body main header .actions-drawer').append(a);
 		});

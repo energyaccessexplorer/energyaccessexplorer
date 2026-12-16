@@ -1,4 +1,14 @@
 import { register_upload } from '../src/upload-verify.js';
+import { LOCALES, locale, localize_schema, set_locale, t, t_text, translate_node } from '../src/i18n.js';
+import {
+	align_path_entries,
+	fold,
+	project,
+	project_schema,
+	same,
+	translation_changes,
+	translation_columns,
+} from '../src/translations-form.js';
 
 var sortable=function(){"use strict";function d(e,t,n){if(void 0===n)return e&&e.h5s&&e.h5s.data&&e.h5s.data[t];e.h5s=e.h5s||{},e.h5s.data=e.h5s.data||{},e.h5s.data[t]=n;}function u(e,t){if(!(e instanceof NodeList||e instanceof HTMLCollection||e instanceof Array))throw new Error("You must provide a nodeList/HTMLCollection/Array of elements to be filtered.");return"string"!=typeof t?Array.from(e):Array.from(e).filter(function(e){return 1===e.nodeType&&e.matches(t);});}var p=new Map,t=function(){function e(){this._config=new Map,this._placeholder=void 0,this._data=new Map;}return Object.defineProperty(e.prototype,"config",{"get": function(){var n={};return this._config.forEach(function(e,t){n[t]=e;}),n;},"set": function(e){if("object"!=typeof e)throw new Error("You must provide a valid configuration object to the config setter.");var t=Object.assign({},e);this._config=new Map(Object.entries(t));},"enumerable": !0,"configurable": !0}),e.prototype.setConfig=function(e,t){if(!this._config.has(e))throw new Error("Trying to set invalid configuration item: "+e);this._config.set(e,t);},e.prototype.getConfig=function(e){if(!this._config.has(e))throw new Error("Invalid configuration item requested: "+e);return this._config.get(e);},Object.defineProperty(e.prototype,"placeholder",{"get": function(){return this._placeholder;},"set": function(e){if(!(e instanceof HTMLElement)&&null!==e)throw new Error("A placeholder must be an html element or null.");this._placeholder=e;},"enumerable": !0,"configurable": !0}),e.prototype.setData=function(e,t){if("string"!=typeof e)throw new Error("The key must be a string.");this._data.set(e,t);},e.prototype.getData=function(e){if("string"!=typeof e)throw new Error("The key must be a string.");return this._data.get(e);},e.prototype.deleteData=function(e){if("string"!=typeof e)throw new Error("The key must be a string.");return this._data.delete(e);},e;}();function m(e){if(!(e instanceof HTMLElement))throw new Error("Please provide a sortable to the store function.");return p.has(e)||p.set(e,new t),p.get(e);}function g(e,t,n){if(e instanceof Array)for(var r=0;r<e.length;++r)g(e[r],t,n);else e.addEventListener(t,n),m(e).setData("event"+t,n);}function l(e,t){if(e instanceof Array)for(var n=0;n<e.length;++n)l(e[n],t);else e.removeEventListener(t,m(e).getData("event"+t)),m(e).deleteData("event"+t);}function h(e,t,n){if(e instanceof Array)for(var r=0;r<e.length;++r)h(e[r],t,n);else e.setAttribute(t,n);}function s(e,t){if(e instanceof Array)for(var n=0;n<e.length;++n)s(e[n],t);else e.removeAttribute(t);}function v(e){if(!e.parentElement||0===e.getClientRects().length)throw new Error("target element must be part of the dom");var t=e.getClientRects()[0];return{"left": t.left+window.pageXOffset,"right": t.right+window.pageXOffset,"top": t.top+window.pageYOffset,"bottom": t.bottom+window.pageYOffset};}function y(e,t){if(!(e instanceof HTMLElement&&(t instanceof NodeList||t instanceof HTMLCollection||t instanceof Array)))throw new Error("You must provide an element and a list of elements.");return Array.from(t).indexOf(e);}function E(e){if(!(e instanceof HTMLElement))throw new Error("Element is not a node element.");return null!==e.parentNode;}var n=function(e,t,n){if(!(e instanceof HTMLElement&&e.parentElement instanceof HTMLElement))throw new Error("target and element must be a node");e.parentElement.insertBefore(t,"before"===n?e:e.nextElementSibling);},w=function(e,t){return n(e,t,"before");},b=function(e,t){return n(e,t,"after");};function T(e){if(!(e instanceof HTMLElement))throw new Error("You must provide a valid dom element");var n=window.getComputedStyle(e);return["height","padding-top","padding-bottom"].map(function(e){var t=parseInt(n.getPropertyValue(e),10);return isNaN(t)?0:t;}).reduce(function(e,t){return e+t;});}function f(e,t){if(!(e instanceof Array))throw new Error("You must provide a Array of HTMLElements to be filtered.");return"string"!=typeof t?e:e.filter(function(e){return e.querySelector(t)instanceof HTMLElement;}).map(function(e){return e.querySelector(t);});}var L=function(e,t,n){return{"element": e,"posX": n.pageX-t.left,"posY": n.pageY-t.top};};function C(e,t){if(!0===e.isSortable){var n=m(e).getConfig("acceptFrom");if(null!==n&&!1!==n&&"string"!=typeof n)throw new Error('HTML5Sortable: Wrong argument, "acceptFrom" must be "null", "false", or a valid selector string.');if(null!==n)return!1!==n&&0<n.split(",").filter(function(e){return 0<e.length&&t.matches(e);}).length;if(e===t)return!0;if(void 0!==m(e).getConfig("connectWith")&&null!==m(e).getConfig("connectWith"))return m(e).getConfig("connectWith")===m(t).getConfig("connectWith");}return!1;}var M,A,D,x,H,I,S,Y={"items": null,"connectWith": null,"disableIEFix": null,"acceptFrom": null,"copy": !1,"placeholder": null,"placeholderClass": "sortable-placeholder","draggingClass": "sortable-dragging","hoverClass": !1,"debounce": 0,"throttleTime": 100,"maxItems": 0,"itemSerializer": void 0,"containerSerializer": void 0,"customDragImage": null};function O(e,t){if("string"==typeof m(e).getConfig("hoverClass")){var o=m(e).getConfig("hoverClass").split(" ");!0===t?(g(e,"mousemove",function(r,o){var i=this;if(void 0===o&&(o=250),"function"!=typeof r)throw new Error("You must provide a function as the first argument for throttle.");if("number"!=typeof o)throw new Error("You must provide a number as the second argument for throttle.");var a=null;return function(){for(var e=[],t=0;t<arguments.length;t++)e[t-0]=arguments[t];var n=Date.now();(null===a||o<=n-a)&&(a=n,r.apply(i,e));};}(function(r){0===r.buttons&&u(e.children,m(e).getConfig("items")).forEach(function(e){var t,n;e!==r.target?(t=e.classList).remove.apply(t,o):(n=e.classList).add.apply(n,o);});},m(e).getConfig("throttleTime"))),g(e,"mouseleave",function(){u(e.children,m(e).getConfig("items")).forEach(function(e){var t;(t=e.classList).remove.apply(t,o);});})):(l(e,"mousemove"),l(e,"mouseleave"));}}var c=function(e){l(e,"dragstart"),l(e,"dragend"),l(e,"dragover"),l(e,"dragenter"),l(e,"drop"),l(e,"mouseenter"),l(e,"mouseleave");},_=function(e,t){var n=e;return!0===m(t).getConfig("copy")&&(h(n=e.cloneNode(!0),"aria-copied","true"),e.parentElement.appendChild(n),n.style.display="none",n.oldDisplay=e.style.display),n;};function W(e){for(;!0!==e.isSortable;)e=e.parentElement;return e;}function F(e,t){var n=d(e,"opts"),r=u(e.children,n.items).filter(function(e){return e.contains(t);});return 0<r.length?r[0]:t;}var r=function(e){var t,n,r,o=d(e,"opts")||{},i=u(e.children,o.items),a=f(i,o.handle);l(e,"dragover"),l(e,"dragenter"),l(e,"drop"),(n=t=e).h5s&&delete n.h5s.data,s(t,"aria-dropeffect"),l(a,"mousedown"),c(i),s(r=i,"aria-grabbed"),s(r,"aria-copied"),s(r,"draggable"),s(r,"role");},N=function(e){var t=d(e,"opts"),n=u(e.children,t.items),r=f(n,t.handle);(h(e,"aria-dropeffect","move"),d(e,"_disabled","false"),h(r,"draggable","true"),!1===t.disableIEFix)&&("function"==typeof(document||window.document).createElement("span").dragDrop&&g(r,"mousedown",function(){if(-1!==n.indexOf(this))this.dragDrop();else{for(var e=this.parentElement;-1===n.indexOf(e);)e=e.parentElement;e.dragDrop();}}));},P=function(e){var t=d(e,"opts"),n=u(e.children,t.items),r=f(n,t.handle);d(e,"_disabled","false"),c(n),l(r,"mousedown"),l(e,"dragover"),l(e,"dragenter"),l(e,"drop");};function j(e,c){var f=String(c);return c=c||{},"string"==typeof e&&(e=document.querySelectorAll(e)),e instanceof HTMLElement&&(e=[e]),e=Array.prototype.slice.call(e),/serialize/.test(f)?e.map(function(e){var t=d(e,"opts");return function(t,n,e){if(void 0===n&&(n=function(e,t){return e;}),void 0===e&&(e=function(e){return e;}),!(t instanceof HTMLElement)||1==!t.isSortable)throw new Error("You need to provide a sortableContainer to be serialized.");if("function"!=typeof n||"function"!=typeof e)throw new Error("You need to provide a valid serializer for items and the container.");var r=d(t,"opts").items,o=u(t.children,r),i=o.map(function(e){return{"parent": t,"node": e,"html": e.outerHTML,"index": y(e,o)};});return{"container": e({"node": t,"itemCount": i.length}),"items": i.map(function(e){return n(e,t);})};}(e,t.itemSerializer,t.containerSerializer);}):(e.forEach(function(s){if(/enable|disable|destroy/.test(f))return j[f](s);["connectWith","disableIEFix"].forEach(function(e){c.hasOwnProperty(e)&&null!==c[e]&&console.warn('HTML5Sortable: You are using the deprecated configuration "'+e+'". This will be removed in an upcoming version, make sure to migrate to the new options when updating.');}),c=Object.assign({},Y,m(s).config,c),m(s).config=c,d(s,"opts",c),s.isSortable=!0,P(s);var e,t=u(s.children,c.items);if(null!==c.placeholder&&void 0!==c.placeholder){var n=document.createElement(s.tagName);n.innerHTML=c.placeholder,e=n.children[0];}m(s).placeholder=function(e,t,n){if(void 0===n&&(n="sortable-placeholder"),!(e instanceof HTMLElement))throw new Error("You must provide a valid element as a sortable.");if(!(t instanceof HTMLElement)&&void 0!==t)throw new Error("You must provide a valid element as a placeholder or set ot to undefined.");return void 0===t&&(["UL","OL"].includes(e.tagName)?t=document.createElement("li"):["TABLE","TBODY"].includes(e.tagName)?(t=document.createElement("tr")).innerHTML='<td colspan="100"></td>':t=document.createElement("div")),"string"==typeof n&&(r=t.classList).add.apply(r,n.split(" ")),t;var r;}(s,e,c.placeholderClass),d(s,"items",c.items),c.acceptFrom?d(s,"acceptFrom",c.acceptFrom):c.connectWith&&d(s,"connectWith",c.connectWith),N(s),h(t,"role","option"),h(t,"aria-grabbed","false"),O(s,!0),g(s,"dragstart",function(e){if(!0!==e.target.isSortable&&(e.stopImmediatePropagation(),(!c.handle||e.target.matches(c.handle))&&"false"!==e.target.getAttribute("draggable"))){var t=W(e.target),n=F(t,e.target);I=u(t.children,c.items),x=I.indexOf(n),H=y(n,t.children),D=t,function(e,t,n){if(!(e instanceof Event))throw new Error("setDragImage requires a DragEvent as the first argument.");if(!(t instanceof HTMLElement))throw new Error("setDragImage requires the dragged element as the second argument.");if(n||(n=L),e.dataTransfer&&e.dataTransfer.setDragImage){var r=n(t,v(t),e);if(!(r.element instanceof HTMLElement)||"number"!=typeof r.posX||"number"!=typeof r.posY)throw new Error("The customDragImage function you provided must return and object with the properties element[string], posX[integer], posY[integer].");e.dataTransfer.effectAllowed="copyMove",e.dataTransfer.setData("text/plain",e.target.id),e.dataTransfer.setDragImage(r.element,r.posX,r.posY);}}(e,n,c.customDragImage),A=T(n),n.classList.add(c.draggingClass),h(M=_(n,t),"aria-grabbed","true"),t.dispatchEvent(new CustomEvent("sortstart",{"detail": {"origin": {"elementIndex": H,"index": x,"container": D},"item": M}}));}}),g(s,"dragenter",function(e){if(!0!==e.target.isSortable){var t=W(e.target);S=u(t.children,d(t,"items")).filter(function(e){return e!==m(s).placeholder;});}}),g(s,"dragend",function(e){if(M){M.classList.remove(c.draggingClass),h(M,"aria-grabbed","false"),"true"===M.getAttribute("aria-copied")&&"true"!==d(M,"dropped")&&M.remove(),M.style.display=M.oldDisplay,delete M.oldDisplay;var t=Array.from(p.values()).map(function(e){return e.placeholder;}).filter(function(e){return e instanceof HTMLElement;}).filter(E)[0];t&&t.remove(),s.dispatchEvent(new CustomEvent("sortstop",{"detail": {"origin": {"elementIndex": H,"index": x,"container": D},"item": M}})),A=M=null;}}),g(s,"drop",function(e){if(C(s,M.parentElement)){e.preventDefault(),e.stopPropagation(),d(M,"dropped","true");var t=Array.from(p.values()).map(function(e){return e.placeholder;}).filter(function(e){return e instanceof HTMLElement;}).filter(E)[0];b(t,M),t.remove(),s.dispatchEvent(new CustomEvent("sortstop",{"detail": {"origin": {"elementIndex": H,"index": x,"container": D},"item": M}}));var n=m(s).placeholder,r=u(D.children,c.items).filter(function(e){return e!==n;}),o=!0===this.isSortable?this:this.parentElement,i=u(o.children,d(o,"items")).filter(function(e){return e!==n;}),a=y(M,Array.from(M.parentElement.children).filter(function(e){return e!==n;})),l=y(M,i);H===a&&D===o||s.dispatchEvent(new CustomEvent("sortupdate",{"detail": {"origin": {"elementIndex": H,"index": x,"container": D,"itemsBeforeUpdate": I,"items": r},"destination": {"index": l,"elementIndex": a,"container": o,"itemsBeforeUpdate": S,"items": i},"item": M}}));}});var r,o,i,a=(r=function(t,e,n){if(M)if(c.forcePlaceholderSize&&(m(t).placeholder.style.height=A+"px"),-1<Array.from(t.children).indexOf(e)){var r=T(e),o=y(m(t).placeholder,e.parentElement.children),i=y(e,e.parentElement.children);if(A<r){var a=r-A,l=v(e).top;if(o<i&&n<l)return;if(i<o&&l+r-a<n)return;}void 0===M.oldDisplay&&(M.oldDisplay=M.style.display),"none"!==M.style.display&&(M.style.display="none");var s=!1;try{s=v(e).top+e.offsetHeight/2<=n;}catch(e){s=o<i;}s?b(e,m(t).placeholder):w(e,m(t).placeholder),Array.from(p.values()).filter(function(e){return void 0!==e.placeholder;}).forEach(function(e){e.placeholder!==m(t).placeholder&&e.placeholder.remove();});}else{var f=Array.from(p.values()).filter(function(e){return void 0!==e.placeholder;}).map(function(e){return e.placeholder;});-1!==f.indexOf(e)||t!==e||u(e.children,c.items).length||(f.forEach(function(e){return e.remove();}),e.appendChild(m(t).placeholder));}},void 0===(o=c.debounce)&&(o=0),function(){for(var e=[],t=0;t<arguments.length;t++)e[t-0]=arguments[t];clearTimeout(i),i=setTimeout(function(){r.apply(void 0,e);},o);}),l=function(e){var t=e.target,n=!0===t.isSortable?t:W(t);if(t=F(n,t),M&&C(n,M.parentElement)&&"true"!==d(n,"_disabled")){var r=d(n,"opts");parseInt(r.maxItems)&&u(n.children,d(n,"items")).length>=parseInt(r.maxItems)&&M.parentElement!==n||(e.preventDefault(),e.stopPropagation(),e.dataTransfer.dropEffect=!0===m(n).getConfig("copy")?"copy":"move",a(n,t,e.pageY));}};g(t.concat(s),"dragover",l),g(t.concat(s),"dragenter",l);}),e);}return j.destroy=function(e){r(e);},j.enable=function(e){N(e);},j.disable=function(e){var t,n,r;n=d(t=e,"opts"),r=f(u(t.children,n.items),n.handle),h(t,"aria-dropeffect","none"),d(t,"_disabled","true"),h(r,"draggable","false"),l(r,"mousedown");},j;}();
 //# sourceMappingURL=html5sortable.min.js.map
@@ -607,23 +617,23 @@ class pgrest {
 							{ "message": await r.text() };
 					}
 
-					title = (r.statusText === "") ? `Status code: ${r.status}` : r.statusText;
+					title = (r.statusText === "") ? t('admin.dt.status_code', { status: r.status }) : r.statusText;
 					message = body.message;
 
 					switch (r.status) {
 					case 0: {
-						title = "Connection error";
-						message = "No response from server";
+						title = t('admin.dt.connection_error');
+						message = t('admin.dt.no_response_from_server');
 						break;
 					}
 
 					case 400: {
-						title = "Bad Request";
+						title = t('admin.dt.bad_request');
 						break;
 					}
 
 					case 401: {
-						message = "Authentication token expired or invalid. Log in again.";
+						message = t('admin.dt.auth_token_expired');
 
 						auth_clear();
 						redirect();
@@ -636,25 +646,25 @@ class pgrest {
 							break;
 
 						if (body.details === "The result contains 0 rows") {
-							title = "No result";
-							message = `Not enough permissions (?)`;
+							title = t('admin.dt.no_result');
+							message = t('admin.dt.not_enough_permissions');
 						} else if (body.details.match(/The result contains [0-9]+ rows/)) {
-							title = "Too many results";
-							message = "This may be a bug." + "\n\n" + url;
+							title = t('admin.dt.too_many_results');
+							message = t('admin.dt.may_be_a_bug') + "\n\n" + url;
 						}
 
 						break;
 					}
 
 					case 500: {
-						title = "Server crash";
-						message = "This is probably a bug";
+						title = t('admin.dt.server_crash');
+						message = t('admin.dt.probably_a_bug');
 						break;
 					}
 
 					case 502: {
-						title = "Service is not running!";
-						message = `NOT GOOD. Contact someone that knows better. Tell them: "Gateway Error"`;
+						title = t('admin.dt.service_not_running');
+						message = t('admin.dt.gateway_error_message');
 						break;
 					}
 
@@ -735,11 +745,11 @@ async function login$1({ config, email, password, error, success }) {
 		"headers": auth_headers(config),
 	})
 		.catch(r => {
-			error({
-				"type":    'error',
-				"title":   "This should NOT be happening!",
-				"message": r,
-			});
+				error({
+					"type":    'error',
+					"title":   t('admin.dt.unexpected_error'),
+					"message": r,
+				});
 
 			throw new Error(r);
 		})
@@ -762,7 +772,7 @@ async function login$1({ config, email, password, error, success }) {
 				else {
 					success({
 						"type":  'success',
-						"title": "Logged in",
+						"title": t('admin.dt.logged_in'),
 					});
 				}
 
@@ -773,7 +783,7 @@ async function login$1({ config, email, password, error, success }) {
 			case 401: {
 				error({
 					"type":    'error',
-					"title":   "Unauthorized",
+					"title":   t('admin.dt.unauthorized'),
 					"message": auth_message(r.response),
 				});
 
@@ -783,8 +793,8 @@ async function login$1({ config, email, password, error, success }) {
 			default: {
 				error({
 					"type":    'error',
-					"title":   "Server Error!",
-					"message": auth_message(r.response) || `Status code: ${r.status}`,
+					"title":   t('admin.dt.server_error'),
+					"message": auth_message(r.response) || t('admin.dt.status_code', { status: r.status }),
 				});
 
 				break;
@@ -794,7 +804,7 @@ async function login$1({ config, email, password, error, success }) {
 }
 function form$1(args) {
 	const {
-		submit_text = "Log in",
+		submit_text = t('admin.dt.log_in'),
 	} = args;
 
 	const f = document.createElement('form');
@@ -803,14 +813,14 @@ function form$1(args) {
 	const e = document.createElement('input');
 	e.setAttribute('type', 'email');
 	e.setAttribute('name', 'email');
-	e.setAttribute('placeholder', 'email');
+	e.setAttribute('placeholder', t('admin.dt.email_placeholder'));
 	e.setAttribute('autofocus', '');
 	e.setAttribute('required', '');
 
 	const p = document.createElement('input');
 	p.setAttribute('type', 'password');
 	p.setAttribute('name', 'pass');
-	p.setAttribute('placeholder', 'password');
+	p.setAttribute('placeholder', t('admin.dt.password_placeholder'));
 	p.setAttribute('required', '');
 
 	const s = document.createElement('button');
@@ -922,6 +932,7 @@ function remote_tmpl(u) {
 		.then(r => {
 			const t = document.createElement('template');
 			t.innerHTML = r;
+			translate_node(t.content);
 
 			return t.content;
 		});
@@ -1029,8 +1040,8 @@ function login(config) {
 					FLASH.push({
 						"type":    "info",
 						"timeout": 0,
-						"title":   "Password confirmation",
-						"message": `Your email can also be confirmed by resetting your password <u><strong><a href="${config.email_reset}">here</a><strong></u>`,
+						"title":   t('admin.dt.password_confirmation'),
+						"message": t('admin.dt.password_confirmation_message', { url: config.email_reset }),
 					});
 				}
 
@@ -1058,9 +1069,9 @@ function focus_copy(input) {
 	input.select();
 
 	if (document.execCommand('copy'))
-		FLASH.push({ "type": 'success', "message": "ID copied to clipboard" });
+		FLASH.push({ "type": 'success', "message": t('admin.dt.id_copied') });
 	else
-		FLASH.push({ "message": "Unable to copy to clipboard. Do it manually" });
+		FLASH.push({ "message": t('admin.dt.copy_failed') });
 }
 function string_fetch_handler(o, target_input, target_label, callback) {
 	const API = dt.API;
@@ -1075,7 +1086,7 @@ function string_fetch_handler(o, target_input, target_label, callback) {
 		if (!r.length) {
 			FLASH.push({
 				"type":    'info',
-				"message": "No results. Try something else.",
+				"message": t('admin.dt.no_results_try_else'),
 			});
 
 			return;
@@ -1087,7 +1098,7 @@ function string_fetch_handler(o, target_input, target_label, callback) {
 			if (target_input) target_input.value = i;
 			if (target_label) target_label.innerHTML = d;
 
-			FLASH.push({ "type": 'success', "message": "ID inserted to input field" });
+			FLASH.push({ "type": 'success', "message": t('admin.dt.id_inserted') });
 
 			exec(callback);
 
@@ -1146,7 +1157,7 @@ function reverse_id_lookup() {
 	d.prepend(f);
 
 	new modal({
-		"header":  "ID reverse lookup",
+		"header":  t('admin.dt.id_reverse_lookup'),
 		"content": d,
 		"destroy": true,
 	}).show();
@@ -1170,14 +1181,14 @@ function reverse_id_lookup() {
 
 		const keys = Object.keys(dt.config.fetchables);
 		Promise.all(keys.map(k => h(k, q.value)))
-			.then(_ => FLASH.push({ "message": `Done searching in ${keys.join(', ')}...` }));
+			.then(_ => FLASH.push({ "message": t('admin.dt.done_searching', { tables: keys.join(', ') }) }));
 	};
 }
 function model_search_modal(_type, target_input, target_label) {
 	const f = model_search(_type || dt.model, target_input, target_label, _ => m.remove());
 
 	const m = new modal({
-		"header":  "Search model",
+		"header":  t('admin.dt.search_model'),
 		"content": f,
 		"destroy": true,
 	});
@@ -1282,10 +1293,10 @@ function upload() {
 		ce('input', null, { "autofocus": '', "required": '', "name": "file", "type": "file" }),
 		ce('br'),
 		ce('br'),
-		ce('input', null, { "type": "text", "list": "mimelist", "name": "mimetype", "placeholder": "file type", "required": '' }),
+		ce('input', null, { "type": "text", "list": "mimelist", "name": "mimetype", "placeholder": t('admin.dt.file_type_placeholder'), "required": '' }),
 		ce('br'),
 		ce('br'),
-		ce('button', "Upload", { "type": "submit" }),
+		ce('button', t('admin.dt.upload_button'), { "type": "submit" }),
 	]);
 
 	function setup(el, scm) {
@@ -1416,7 +1427,7 @@ function upload() {
 			function fail(msg) {
 				FLASH.push({
 					"type":    'error',
-					"title":   "File upload failed",
+					"title":   t('admin.dt.file_upload_failed'),
 					"message": msg,
 				});
 
@@ -1432,8 +1443,8 @@ function upload() {
 						progress.value = v.loaded / v.total;
 				});
 
-				xhr.addEventListener("error", _ => fail("Network error"));
-				xhr.addEventListener("abort", _ => fail("Aborted"));
+				xhr.addEventListener("error", _ => fail(t('admin.dt.network_error')));
+				xhr.addEventListener("abort", _ => fail(t('admin.dt.aborted')));
 				xhr.addEventListener("loadend", _ => {
 					if (xhr.readyState === 4 && xhr.status >= 200 && xhr.status <= 202) {
 						let x = url;
@@ -1461,7 +1472,7 @@ function upload() {
 				}
 			});
 
-			reader.addEventListener('error', _ => fail("Reading file failed"));
+			reader.addEventListener('error', _ => fail(t('admin.dt.reading_file_failed')));
 
 			reader.readAsArrayBuffer(file.raw);
 		});
@@ -1474,16 +1485,16 @@ function upload() {
 		const value = file.url || (config.storage_use_prefix ? bucket : "") + file.key;
 
 		if (input_group) {
-			const t = qs('input', input_group);
-			t.value = value;
+			const field = qs('input', input_group);
+			field.value = value;
 
-			t.focus();
+			field.focus();
 
-			m = "ID inserted to input field";
+			m = t('admin.dt.id_inserted');
 		} else {
 			form.append(ce('div', `
 <hr>
-Saved as: <br><br>
+${t('admin.dt.saved_as')} <br><br>
 <input bind="response" type="text" pattern="${UUID_REGEXP}">`));
 
 			const i = qs('[bind=response]', form);
@@ -1495,7 +1506,7 @@ Saved as: <br><br>
 			i.focus();
 			focus_copy(i);
 
-			m = "File uploaded";
+			m = t('admin.dt.file_uploaded');
 		}
 
 		FLASH.push({
@@ -1570,7 +1581,7 @@ Saved as: <br><br>
 				.then(u => populate_ui(u, file, f, input_group));
 		});
 
-		storage_modal.set({ "content": f, "header": 'Storage upload' }).show();
+		storage_modal.set({ "content": f, "header": t('admin.dt.storage_upload') }).show();
 	}
 	return {
 		setup,
@@ -1712,7 +1723,8 @@ function object_diff(scm, model, parsed) {
 			switch (v.type) {
 			case 'object':
 			case 'json': {
-				e = empty(object_diff(v.schema, mk, pk));
+				e = v.compare === 'json' ?
+					same(mk, pk) : empty(object_diff(v.schema, mk, pk));
 				break;
 			}
 
@@ -1747,6 +1759,16 @@ function object_diff(scm, model, parsed) {
 
 	diff.__changes = Object.keys(diff);
 
+	return diff;
+}
+
+function model_diff(model, stored, parsed) {
+	const diff = object_diff(model.schema, stored, parsed);
+
+	for (const [column,value] of Object.entries(translation_changes(model, stored, parsed)))
+		diff[column] = [stored[column], value];
+
+	diff.__changes = Object.keys(diff);
 	return diff;
 }
 
@@ -1792,6 +1814,8 @@ const object$1 = class object {
 
 			if (this.model.columns)
 				for (const c of this.model.columns) select.push(c);
+
+			select.push(...translation_columns(this.model));
 
 			for (const a of this.associations) {
 				const s = this.schema[a];
@@ -1891,7 +1915,7 @@ const object$1 = class object {
 					.clear()
 					.push({
 						"type":    'success',
-						"title":   "Created",
+						"title":   t('admin.dt.created'),
 						"message": this.model.main ? r[this.model.main] : null,
 					});
 
@@ -1921,26 +1945,27 @@ const object$1 = class object {
 		return o;
 	};
 
-	async patch(d) {
+	async patch(d, { translations_only = false } = {}) {
 		const FLASH = dt.FLASH;
 
 		if (!d)
 			throw new Error("dt.object.patch: expected a serialized form");
 
-		for (const c of Object.keys(this.model.schema)) {
+		// A translation save carries no structural change for validators to check.
+		for (const c of translations_only ? [] : Object.keys(this.model.schema)) {
 			const fn = maybe$1(this.model.schema, c, 'validate');
 
 			if (typeof fn === 'function' && !(await fn(d, this.data))) {
 				FLASH.push({
 					"type":  'error',
-					"title": `Validation failed for ${c}`,
+					"title": t('admin.dt.validation_failed_for', { attribute: c }),
 				});
 
 				throw new Error(`Validation failed: '${c}'`);
 			}
 		}
 
-		const diff = object_diff(this.model.schema, this.data, d);
+		const diff = model_diff(this.model, this.data, d);
 
 		if (empty(diff)) return Whatever;
 
@@ -1981,7 +2006,7 @@ const object$1 = class object {
 					.clear()
 					.push({
 						"type":    'success',
-						"title":   "Patched",
+						"title":   t('admin.dt.patched'),
 						"message": diff.__changes.join(", "),
 					});
 
@@ -2009,7 +2034,7 @@ const object$1 = class object {
 					.clear()
 					.push({
 						"type":    'success',
-						"title":   "Deleted",
+						"title":   t('admin.dt.deleted'),
 						"message": this.model.main ? r[this.model.main] : null,
 					});
 
@@ -2399,8 +2424,8 @@ function create({schema, data, main, is_new}) {
 	if (!validate(schema, data)) {
 		dt.FLASH.push({
 			"type":    'error',
-			"title":   "Mismatching data/schema",
-			"message": "BUG. Check the logs and submit a bug report.",
+			"title":   t('admin.dt.mismatch_schema_title', {}, 'Mismatching data/schema'),
+			"message": t('admin.dt.mismatch_schema_message', {}, 'BUG. Check the logs and submit a bug report.'),
 		});
 
 		throw new Error("Invalid schema! This is a bug.");
@@ -2448,7 +2473,8 @@ function object({pscm, scm, name, is_new, is_nullable, appendable, open, is_root
 		legend = ce('summary');
 	}
 
-	legend.append(label(scm, name, false, (pscm && pscm.main) ? data[pscm.main] : undefined));
+	const titled = !is_root && typeof name === 'string' && typeof pscm?.label === 'string';
+	legend.append(label(titled ? { "label": pscm.label } : scm, name, false, (pscm && pscm.main) ? data[pscm.main] : undefined));
 
 	if (pscm && pscm.hint) hint(pscm.hint, legend, 'append');
 
@@ -2457,6 +2483,7 @@ function object({pscm, scm, name, is_new, is_nullable, appendable, open, is_root
 	const empty_btn = action_btn('empty');
 	const plus_btn = action_btn('plus');
 	const append_btn = action_btn('plus');
+	const readonly = pscm?.translation_readonly && !is_new;
 
 	function add_item(d,clicked) {
 		details.replaceChildren(legend);
@@ -2466,6 +2493,8 @@ function object({pscm, scm, name, is_new, is_nullable, appendable, open, is_root
 
 		for (const k in scm)
 			details.append(descend$1(scm[k], d, k, is_new));
+
+		setup_aligned_arrays(details, scm);
 
 		if (clicked)
 			details.setAttribute('open', "");
@@ -2495,7 +2524,7 @@ function object({pscm, scm, name, is_new, is_nullable, appendable, open, is_root
 		}
 
 		__modal = new modal({
-			"header":  "Select a key",
+			"header":  t('admin.dt.select_key', {}, 'Select a key'),
 			"content": select,
 			"destroy": true,
 		});
@@ -2505,6 +2534,7 @@ function object({pscm, scm, name, is_new, is_nullable, appendable, open, is_root
 	if (appendable) {
 		legend.append(append_btn);
 		append_btn.onclick = _ => add_key(scm);
+		if (readonly) append_btn.setAttribute('disabled', '');
 	}
 
 	if (is_nullable) {
@@ -2513,6 +2543,11 @@ function object({pscm, scm, name, is_new, is_nullable, appendable, open, is_root
 
 		legend.append(plus_btn);
 		plus_btn.onclick = _ => add_item(dummy(scm), true);
+
+		if (readonly) {
+			empty_btn.setAttribute('disabled', '');
+			plus_btn.setAttribute('disabled', '');
+		}
 	}
 
 	if (data)
@@ -2540,22 +2575,21 @@ function array({scm, a_scm, name, is_new, open, data}) {
 		dt.FLASH.push({
 			"type":    'info',
 			"timeout": 0,
-			"title":   `Mismatching '${name}' array length`,
-			"message": `
-Schema says count should be ${count}, but DATA length is ${l}.
+			"title":   t('admin.dt.array_length_title', { "name": name }, "Mismatching '{{name}}' array length"),
+			"message": t('admin.dt.array_length_message', { "count": count, "length": l }, `Schema says count should be {{count}}, but DATA length is {{length}}.
 
-This is only FYI. Schema validation will allow this.`,
+This is only FYI. Schema validation will allow this.`),
 		});
 	}
 
 	const details = ce('details', null, { "name": name, "type": "array" });
 
-	if (a_scm.sortable) details.setAttribute('sortable', "");
+	if (a_scm.sortable && !a_scm.translation_readonly) details.setAttribute('sortable', "");
 
 	if (open) details.setAttribute('open', "");
 
 	const legend = ce('summary');
-	legend.append(label(_schema, name, false));
+	legend.append(label(typeof a_scm.label === 'string' ? { "label": a_scm.label } : _schema, name, false));
 
 	if (scm.hint) hint(scm.hint, legend, 'append');
 
@@ -2595,6 +2629,8 @@ This is only FYI. Schema validation will allow this.`,
 			minus_btn.remove();
 		}
 		minus_btn.onclick = _ => pop_item();
+		if (a_scm.translation_readonly) minus_btn.setAttribute('disabled', '');
+		if (a_scm.translation_aligned) minus_btn.style.display = 'none';
 
 		details.append(item);
 
@@ -2606,9 +2642,9 @@ This is only FYI. Schema validation will allow this.`,
 	plus_btn.onclick = _ => push_item(null, null, true);
 	legend.append(plus_btn);
 
-	if (a_scm.editable === false && !is_new) {
+	if ((a_scm.editable === false && !is_new) || a_scm.translation_readonly)
 		plus_btn.setAttribute('disabled', "");
-	}
+	if (a_scm.translation_aligned) plus_btn.style.display = 'none';
 
 	if (a_scm.nullable) details.setAttribute('nullable', '');
 
@@ -2620,6 +2656,64 @@ This is only FYI. Schema validation will allow this.`,
 		scm.callback.call(__data, details);
 
 	return details;
+}
+function aligned_items(container) {
+	return [...container.children].filter(element => element.matches('.input-group,details'));
+}
+function setup_aligned_arrays(details, schema) {
+	if (details._alignment_observers)
+		for (const observer of details._alignment_observers) observer.disconnect();
+	details._alignment_observers = [];
+
+	for (const field of Object.values(schema)) {
+		if (!field.translation_aligned) continue;
+
+		const path = qs(`:scope > details[name="${field.aligned_with}"]`, details);
+		const translations = qs(`:scope > details[name="path_translations"]`, details);
+		if (!path || !translations) continue;
+
+		const read_path = () => aligned_items(path).map(item => qs('input,textarea,select', item).value);
+		const read_entries = () => aligned_items(translations).map(item => ({
+			"label":         qs('[name="label"]', item)?.value || '',
+			"original_slug": qs('[name="original_slug"]', item)?.value || null,
+			"source":        qs('.translation-source div', item)?.textContent || '',
+		}));
+		const plus = qs(':scope > summary button.plus', translations);
+		const write_entry = (item,slug,entry) => {
+			qs('[name="slug"]', item).value = slug;
+			qs('[name="original_slug"]', item).value = entry?.original_slug || '';
+			qs('[name="label"]', item).value = entry?.label || '';
+			qs(':scope > summary label span', item).textContent = slug || '*';
+			const source = qs('.translation-source div', item);
+			if (source) source.textContent = entry?.source || '';
+		};
+		let previous_path = read_path();
+
+		path.addEventListener('input', () => {
+			previous_path = read_path();
+			const entries = read_entries();
+			aligned_items(translations).forEach((item,index) => {
+				write_entry(item, previous_path[index], entries[index]);
+			});
+		});
+
+		const observer = new MutationObserver(() => {
+			const current_path = read_path();
+			const entries = align_path_entries(current_path, previous_path, read_entries());
+
+			while (aligned_items(translations).length < current_path.length) plus.click();
+			while (aligned_items(translations).length > current_path.length)
+				aligned_items(translations).pop().remove();
+
+			aligned_items(translations).forEach((item,index) => {
+				write_entry(item, current_path[index], entries[index]);
+			});
+			previous_path = current_path;
+		});
+
+		observer.observe(path, { "childList": true });
+		details._alignment_observers.push(observer);
+	}
 }
 function descend$1(scm, data, key, is_new) {
 	let div;
@@ -2713,6 +2807,7 @@ function inputgroup(scm, data, key, is_new) {
 	if (scm.droppable) {
 		const drop_btn = action_btn('minus');
 		drop_btn.onclick = _ => div.remove();
+		if (scm.translation_readonly) drop_btn.setAttribute('disabled', '');
 
 		div.append(drop_btn);
 	}
@@ -2726,14 +2821,14 @@ function inputgroup(scm, data, key, is_new) {
 function input(scm, {key, value, is_new, fn}) {
 	const st = scm.type;
 
-	let t = st;
-	if (['string', 'email', 'uuid', 'regex', 'hidden'].includes(st)) t = 'text';
-	else if (st === 'boolean') t = 'checkbox';
-	else if (st === 'colour') t = 'color';
+	let kind = st;
+	if (['string', 'email', 'uuid', 'regex', 'hidden'].includes(st)) kind = 'text';
+	else if (st === 'boolean') kind = 'checkbox';
+	else if (st === 'colour') kind = 'color';
 
 	const o = {
 		"name":         key,
-		"type":         t,
+		"type":         kind,
 		"bind":         scm.bind,
 		"pattern":      scm.pattern,
 		"placeholder":  scm.placeholder,
@@ -2802,7 +2897,7 @@ function input(scm, {key, value, is_new, fn}) {
 				this.regexp = new RegExp(this.value, "i");
 			} catch {
 				this.reportValidity();
-				this.setCustomValidity("Invalid RexExp.");
+				this.setCustomValidity(t('admin.dt.invalid_regexp', {}, 'Invalid RexExp.'));
 				return;
 			}
 			break;
@@ -2821,7 +2916,7 @@ function input(scm, {key, value, is_new, fn}) {
 
 		if (this.validity.patternMismatch) {
 			this.reportValidity();
-			this.setCustomValidity(`The required pattern is: ${p}`);
+			this.setCustomValidity(t_text('admin.dt.required_pattern', { "pattern": p }, 'The required pattern is: {{pattern}}'));
 		}
 
 		else {
@@ -2856,7 +2951,7 @@ function select(scm, {data, key, is_new}) {
 	const l = label(scm, key, true);
 
 	const e = ce('select', null, { "name": key, "type": scm.type });
-	const x = ce('option', `select: ${key ?? ""}`, { "disabled": '', "value": '' });
+	const x = ce('option', t('admin.dt.select_option', { "key": key ?? '' }, 'select: {{key}}'), { "disabled": '', "value": '' });
 	if (is_new) x.setAttribute('selected', '');
 	e.append(x);
 
@@ -2876,6 +2971,7 @@ function select(scm, {data, key, is_new}) {
 	mark_changed.call(e, data, key);
 
 	div.append(l, e);
+	translation_basics.call(e, scm, data);
 
 	return div;
 }
@@ -2883,8 +2979,31 @@ function select(scm, {data, key, is_new}) {
  * input utils
  */
 
+function translation_basics(scm, data) {
+	if (scm.translation_readonly) {
+		this.setAttribute('disabled', '');
+		const fkey = qs('[bind-fkey]', this.closest('.input-group'));
+		if (fkey) fkey.remove();
+	}
+
+	if (!scm.translation) return;
+
+	const source = (typeof scm.translation.source === 'function') ?
+		scm.translation.source(data) : scm.translation.source;
+
+	this.removeAttribute('required');
+	this.setAttribute('placeholder', scm.translation.placeholder || source || '');
+
+	const reference = ce('div', null, { "class": "translation-source" });
+	reference.append(
+		ce('small', t('admin.translations.english_source', {}, 'English')),
+		ce('div', source || ''),
+	);
+	this.closest('.input-group').append(reference);
+}
 function field_basics(scm, data, key, is_new, hint_append) {
 	mark_changed.call(this, data, key);
+	translation_basics.call(this, scm, data);
 
 	if (scm.hint) hint(scm.hint, this.parentNode, hint_append);
 
@@ -2898,7 +3017,7 @@ function field_basics(scm, data, key, is_new, hint_append) {
 		if (bk) bk.remove();
 	}
 
-	if (scm.bind === 'storage')
+	if (scm.bind === 'storage' && !this.disabled)
 		dt.upload.setup(this.closest('.input-group'), scm);
 
 	if (typeof scm.callback === 'function')
@@ -2942,27 +3061,30 @@ function label(scm, key, links, data) {
 
 	l.append(s);
 
+	if (scm.translation)
+		l.append(ce('small', scm.translation.locale.toUpperCase(), { "class": "locale-badge" }));
+
 	return l;
 }
-function action_btn(t) {
+function action_btn(kind) {
 	let m,s;
 
-	if (t === 'minus') {
-		m = "Delete element";
+	if (kind === 'minus') {
+		m = t('admin.dt.delete_element', {}, 'Delete element');
 		s = "−";
 	}
-	else if (t === 'empty') {
-		m = "Nullify element";
+	else if (kind === 'empty') {
+		m = t('admin.dt.nullify_element', {}, 'Nullify element');
 		s = "∅";
 	}
-	else if (t === 'plus') {
-		m = "Add blank/new child element";
+	else if (kind === 'plus') {
+		m = t('admin.dt.add_child_element', {}, 'Add blank/new child element');
 		s = "+";
 	}
 	else
 		throw new Error(`dt.form.action_btn: Misunderstood: ${m}'`);
 
-	return ce('button', s, { "class": `minus-plus ${t}`, "type": "button", "title": m });
+	return ce('button', s, { "class": `minus-plus ${kind}`, "type": "button", "title": m });
 }
 function mark_changed(data, key) {
 	this.addEventListener('input', function() {
@@ -2982,8 +3104,8 @@ function to_json(str, name) {
 	} catch (e) {
 		dt.FLASH.push({
 			"type":    'error',
-			"title":   "JSON.parse failed",
-			"message": `Check and correct JSON syntax on '${name}'`,
+			"title":   t('admin.dt.json_parse_failed', {}, 'JSON.parse failed'),
+			"message": t('admin.dt.json_parse_message', { "name": name }, "Check and correct JSON syntax on '{{name}}'"),
 		});
 
 		throw e;
@@ -3128,7 +3250,8 @@ function update(form$1, changes, obj) {
 		opened_paths.push(getpath(o));
 
 	if (maybe$1(changes, 'length')) {
-		form.update(form$1, obj.data, changes);
+		const data = obj.model.translations ? project(obj.model, obj.data, locale()) : obj.data;
+		form.update(form$1, data, changes);
 
 		for (const y of changes)
 			for (const x of qsa(`details[name="${y}"] input`, form$1))
@@ -3156,29 +3279,63 @@ function async_edit(form, go) {
 
 	if (go) submit();
 }
+const EDIT_SCROLL_KEY = 'admin.edit_scroll';
+
+// The page reloads into the new locale and reopens this record from edit_model.
+function locale_switcher(obj) {
+	const div = ce('div', null, { "class": "form-locale" });
+	div.append(ce('span', t('admin.locale.picker_label', {}, 'Language')));
+
+	for (const [code, name] of Object.entries(LOCALES)) {
+		const button = ce('button', name, { "type": "button", "data-locale": code });
+
+		if (code === locale()) {
+			button.classList.add('active');
+			button.setAttribute('disabled', '');
+		}
+
+		button.onclick = function() {
+			const top = this.closest('dialog')?.scrollTop ?? 0;
+			sessionStorage.setItem(EDIT_SCROLL_KEY, JSON.stringify({ "pk": String(obj.pk()), top }));
+
+			if (!set_locale(code)) sessionStorage.removeItem(EDIT_SCROLL_KEY);
+		};
+
+		div.append(button);
+	}
+
+	return div;
+}
+function restore_edit_scroll(obj, dialog) {
+	const saved = JSON.parse(sessionStorage.getItem(EDIT_SCROLL_KEY) || 'null');
+	sessionStorage.removeItem(EDIT_SCROLL_KEY);
+
+	if (saved?.pk === String(obj.pk())) dialog.scrollTop = saved.top;
+}
 async function edit(obj) {
 	const FLASH = dt.FLASH;
 
 	const scm = obj.model.schema;
+	const active_locale = obj.model.translations ? locale() : 'en';
 
 	function sanity_check() {
 		if (!form$1.reportValidity()) {
 			FLASH.push({
 				"type":    'error',
-				"title":   'Invalid Form',
-				"message": `
-There are one or more errors on the form.
-Inspect the entire form for inputs marked in red (some may be collapsed).`,
+				"title":   t('admin.dt.invalid_form', {}, 'Invalid Form'),
+				"message": t('admin.dt.invalid_form_message', {}, `There are one or more errors on the form.
+Inspect the entire form for inputs marked in red (some may be collapsed).`),
 			});
 		}
 
-		const diff = object_diff(scm, obj.data, form.extract(form$1));
+		const serialized = fold(obj.model, obj.data, form.extract(form$1), active_locale);
+		const diff = model_diff(obj.model, obj.data, serialized);
 		if (!empty(diff)) {
 			FLASH.push({
 				"timeout": 0,
 				"type":    "info",
-				"title":   "Schema changed. Save needed.",
-				"message": `The data and UI need to sync. Please review (${diff.__changes.join(", ")}) and save the form.`,
+				"title":   t('admin.dt.schema_changed_title', {}, 'Schema changed. Save needed.'),
+				"message": t('admin.dt.schema_changed_message', { "changes": diff.__changes.join(', ') }, 'The data and UI need to sync. Please review ({{changes}}) and save the form.'),
 			});
 
 			return false;
@@ -3188,28 +3345,42 @@ Inspect the entire form for inputs marked in red (some may be collapsed).`,
 	}
 	await obj.fetch();
 
+	const render_schema = project_schema(obj.model, scm, obj.data, active_locale);
 	const form$1 = form.create({
-		"schema": scm,
-		"data":   obj.data,
+		"schema": render_schema,
+		"data":   project(obj.model, obj.data, active_locale),
 		"main":   obj.main(),
 	});
+
+	form$1.prepend(locale_switcher(obj));
+
+	if (active_locale !== 'en') {
+		const language = t(`admin.translations.language_${active_locale}`, {}, LOCALES[active_locale]);
+		const banner = t(
+			'admin.translations.editing_banner',
+			{ language },
+			'Editing {{language}} translations. All other fields are edited in English.',
+		);
+		form$1.querySelector('.form-locale').after(ce('p', banner, { "class": "translations-banner" }));
+	}
 
 	form$1.onsubmit = function(e) {
 		if (e) e.preventDefault();
 
-		const serialized = form.extract(form$1);
+		const parsed = form.extract(form$1);
+		const serialized = fold(obj.model, obj.data, parsed, active_locale);
 
-		if (!validate(scm, serialized)) {
+		if (!validate(render_schema, parsed)) {
 			FLASH.push({
 				"type":    'error',
-				"title":   "Not sending to DB!",
-				"message": "Did not pass the validation on this side...",
+				"title":   t('admin.dt.not_sending', {}, 'Not sending to DB!'),
+				"message": t('admin.dt.not_sending_message', {}, 'Did not pass the validation on this side...'),
 			});
 
 			throw new Error("Invalid Schema!");
 		}
 
-		obj.patch(serialized)
+		obj.patch(serialized, { "translations_only": active_locale !== 'en' })
 			.then(changes => update(form$1, changes, obj));
 
 		return false;
@@ -3234,12 +3405,12 @@ Inspect the entire form for inputs marked in red (some may be collapsed).`,
 		observer.observe(form$1, { "childList": true, "subtree": true });
 	}
 
-	const submit = ce('button', "Save", { "type": 'submit' });
+	const submit = ce('button', t('admin.dt.save', {}, 'Save'), { "type": 'submit' });
 	submit.setAttribute('form', form$1.getAttribute('id'));
 
-	const destroy = ce('button', "Destroy", { "bind": "destroy"});
+	const destroy = ce('button', t('admin.dt.destroy', {}, 'Destroy'), { "bind": "destroy"});
 	destroy.onclick = function() {
-		if (confirm('Delete? SURE?!'))
+		if (confirm(t('admin.dt.delete_confirm', {}, 'Delete? SURE?!')))
 			obj.destroy().then(_ => exec(this.callback));
 	};
 
@@ -3249,6 +3420,7 @@ Inspect the entire form for inputs marked in red (some may be collapsed).`,
 		destroy,
 		"object": obj,
 		"schema": scm,
+		"locale": active_locale,
 	};
 }
 async function edit_modal(obj) {
@@ -3263,14 +3435,15 @@ async function edit_modal(obj) {
 	const e = await edit(obj);
 
 	function check() {
-		const diff = object_diff(e.schema, e.object.data, form.extract(e.form));
+		const serialized = fold(e.object.model, e.object.data, form.extract(e.form), e.locale);
+		const diff = model_diff(e.object.model, e.object.data, serialized);
 		if (!empty(diff)) {
 			FLASH.push({
-				"title":   "Unsaved changes",
+				"title":   t('admin.dt.unsaved_changes', {}, 'Unsaved changes'),
 				"message": diff.__changes.join(', '),
 			});
 
-			return (!confirm("Model changed. Click 'Cancel' to discard changes."));
+			return (!confirm(t('admin.dt.model_changed_confirm', {}, "Model changed. Click 'Cancel' to discard changes.")));
 		} else {
 			url.searchParams.delete('edit_model');
 			history.replaceState(null, null, url);
@@ -3282,17 +3455,17 @@ async function edit_modal(obj) {
 
 	const drawer = ce('div', null, { "class": 'actions-drawer' });
 
-	const cancel = ce('button', ce('i', null, { "class": 'bi-x' }), { "bind": 'close', "title": 'Cancel' });
+	const cancel = ce('button', ce('i', null, { "class": 'bi-x' }), { "bind": 'close', "title": t('admin.dt.cancel', {}, 'Cancel') });
 	cancel.onclick = function(ev) {
 		ev.preventDefault();
 		edit_modal.remove();
 	};
 
 	e.submit.replaceChildren(ce('i', null, { "class": 'bi-check2-circle' }));
-	e.submit.setAttribute('title', "Save");
+	e.submit.setAttribute('title', t('admin.dt.save', {}, 'Save'));
 
 	e.destroy.replaceChildren(ce('i', null, { "class": 'bi-exclamation-diamond' }));
-	e.destroy.setAttribute('title', "Delete");
+	e.destroy.setAttribute('title', t('admin.dt.delete', {}, 'Delete'));
 
 	console.log(obj);
 
@@ -3315,6 +3488,7 @@ async function edit_modal(obj) {
 	history.replaceState(null, null, url);
 
 	edit_modal.show();
+	restore_edit_scroll(obj, edit_modal.dialog);
 }
 
 function gen(module, collection) {
@@ -3325,8 +3499,8 @@ function gen(module, collection) {
 
 	const footer = ce('div');
 
-	const cancel = ce('button', "Cancel", { "bind": 'close' });
-	const submit = ce('button', "Save", { "type": 'submit' });
+	const cancel = ce('button', t('admin.dt.cancel', {}, 'Cancel'), { "bind": 'close' });
+	const submit = ce('button', t('admin.dt.save', {}, 'Save'), { "type": 'submit' });
 
 	submit.setAttribute('form', form$1.id);
 
@@ -3494,6 +3668,7 @@ function bind(el, data, opts = { "final": true }) {
 		}
 	}
 
+	translate_node(el);
 	return el;
 }
 function template(el, data, opts) {
@@ -3856,7 +4031,7 @@ class table {
 			if (maybe$1(this.filters, 'length') && this.collection.objects.length > 2) {
 				this.filterinput = form.input({
 					"type":        "regexp",
-					"placeholder": `filter: ${this.filters.join(', ')}`,
+					"placeholder": t('admin.dt.filter', { "fields": this.filters.join(', ') }, 'filter: {{fields}}'),
 					"autofocus":   '',
 				}, {
 					"data":   null,
@@ -3931,10 +4106,10 @@ class table {
 					document.head.append(el);
 				});
 
-			const t = `template[class=tableheader][module=${this.module.base}]`;
+			const selector = `template[class=tableheader][module=${this.module.base}]`;
 
-			if (qs(t))
-				thead.append(tmpl$1(t));
+			if (qs(selector))
+				thead.append(tmpl$1(selector));
 			else
 				thead.append(await remote_tmpl(this.module.base + "/table-header.html"));
 
@@ -4068,11 +4243,11 @@ function shortcuts_setup(map) {
 	});
 }
 function shortcuts_modal() {
-	const t = ce('table');
+	const table = ce('table');
 
-	t.append(ce('tr', [
-		ce('th', "Bound Keys"),
-		ce('th', "Function"),
+	table.append(ce('tr', [
+		ce('th', t('admin.dt.bound_keys', {}, 'Bound Keys')),
+		ce('th', t('admin.dt.function', {}, 'Function')),
 	]));
 
 	for (const [keys, fn] of shortcut_keys.entries()) {
@@ -4080,15 +4255,15 @@ function shortcuts_modal() {
 			.replace(/[\[\]]/g, '')
 			.replace(',', ', ');
 
-		t.append(ce('tr', [
+		table.append(ce('tr', [
 			ce('td', ce('code', c)),
 			ce('td', fn.name),
 		]));
 	}
 
 	const m = new modal({
-		"header":  "Keyboard Shortcuts",
-		"content": t,
+		"header":  t('admin.dt.keyboard_shortcuts', {}, 'Keyboard Shortcuts'),
+		"content": table,
 		"destroy": true,
 	});
 
@@ -4156,7 +4331,7 @@ function nav_setup() {
 
 	const k = ce('a', [
 		bi_icon('keyboard'),
-		ce('span', "Keyboard"),
+		ce('span', t('admin.dt.keyboard', {}, 'Keyboard')),
 	], { "href": "#keyboard" });
 
 	k.onclick = e => {
@@ -4204,7 +4379,7 @@ function footer() {
 	f.append(
 		ce('div', null),
 		ce('div', config.project || ""),
-		ce('div', `CMS powered by <a href="https://git.263.nu/f/duck-tape/">duck-tape</a>`),
+		ce('div', t('admin.dt.footer_cms', {}, 'CMS powered by <a href="https://git.263.nu/f/duck-tape/">duck-tape</a>')),
 	);
 
 	qs('body > main').insertAdjacentElement('beforeend', f);
@@ -4264,13 +4439,17 @@ async function main(extras) {
 		const module = await import(`${config.base}/src/${model}.js`);
 		const name = module.base;
 
+		if (module.model?.schema)
+			module.model.schema = localize_schema(name, module.model.schema);
+
 		modules[name] = module;
 		collections[name] = [];
 
 		if (typeof extras.config.pre_view === "function")
 			await extras.config.pre_view();
 
-		init(module);
+		await init(module);
+		translate_node(document);
 	} else if (!login(config)) {
 		if (config.landing)
 			window.location = config.landing;

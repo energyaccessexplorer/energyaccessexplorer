@@ -1,5 +1,7 @@
 import pgrest from '../lib/pgrest.js';
 
+import { t } from './i18n.js';
+
 const _api =  new pgrest();
 _api.base = dt.config.status;
 _api.flash = dt.FLASH;
@@ -34,7 +36,7 @@ export const model = {
 
 		const d = new Date(m['last-run']);
 
-		m['last-run'] = d.toLocaleDateString() + " at " + d.toLocaleTimeString();
+		m['last-run'] = t('admin.status.date_at', { "date": d.toLocaleDateString(), "time": d.toLocaleTimeString() });
 
 		m['infos'] = m['info'] ? m['info'].join("\n") : "";
 
@@ -47,7 +49,7 @@ export const collection = {
 	"parse":    model.parse,
 };
 
-export const header = "System Status";
+export const header = t('admin.status.header');
 
 export const new_disabled = true;
 

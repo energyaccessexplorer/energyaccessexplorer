@@ -1,6 +1,8 @@
 // Browsers only expose ETag when the storage host lists it in
 // Access-Control-Expose-Headers, so a missing ETag is not a failed upload.
 
+import { t } from './i18n.js';
+
 export function etag_checksum(etag) {
 	if (!etag) return null;
 
@@ -50,7 +52,7 @@ export async function register_upload({
 
 	FLASH.push({
 		"type":    'info',
-		"message": "Verifying file upload...",
+		"message": t('admin.upload.verifying'),
 	});
 
 	await wait();
@@ -63,10 +65,10 @@ export async function register_upload({
 		FLASH.clear();
 		FLASH.push({
 			"type":    'warn',
-			"title":   "Upload verification failed",
+			"title":   t('admin.upload.verification_failed_title'),
 			"message": check.reason === 'status'
-				? `The file uploaded, but its public URL returned ${check.status}. Verify it before saving.`
-				: "The file uploaded, but its public URL could not be checked. Verify it before saving.",
+				? t('admin.upload.verification_status_message', { "status": check.status })
+				: t('admin.upload.verification_unreachable_message'),
 		});
 
 		return u;
@@ -85,26 +87,26 @@ export async function register_upload({
 	FLASH.clear();
 	FLASH.push({
 		"type":    'info',
-		"message": "Registering file...",
+		"message": t('admin.upload.registering'),
 	});
 
 	return API.post('files', null, {
 		"payload": { id, mimetype, checksum, size },
 		"one":     true,
 	}).then(r => {
-		const t = {
+		const flash = {
 			"type":    'error',
-			"message": "Failed to register file",
+			"message": t('admin.upload.register_failed'),
 		};
 
 		if (r?.id) {
-			t['type'] = 'success';
-			t['timeout'] = 3000;
-			t['message'] = "File registered";
+			flash['type'] = 'success';
+			flash['timeout'] = 3000;
+			flash['message'] = t('admin.upload.registered');
 		}
 
 		FLASH.clear();
-		FLASH.push(t);
+		FLASH.push(flash);
 
 		return path;
 	});

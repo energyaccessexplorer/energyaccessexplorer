@@ -3,7 +3,7 @@
 # export platform plus the offline website and tool. Everything comes from the
 # monorepo trees passed in, never from a checkout or a git remote.
 #
-# usage: offroad.sh <offroad src> <common src> <website src> <tool src> <kit dir> <work dir>
+# usage: offroad.sh <offroad src> <common src> <website src> <tool src> <locales src> <kit dir> <work dir>
 #
 # The kit holds build/ (website and tool) and runme-linux, runme-windows.exe and
 # runme-darwin. Exported data is never part of it.
@@ -11,7 +11,8 @@
 # EAE_KIT_CACHE, when set, holds component artifacts keyed by their exact build
 # inputs: runme by the offroad tree and Go version, website by the website and
 # common trees and offroad's website files, tool by the tool tree and offroad's
-# tool.mk. EAE_DEPS_CACHE remains only a cache of fetched dependency files.
+# tool.mk and the shared locales tree. EAE_DEPS_CACHE remains only a cache of
+# fetched dependency files.
 
 set -euo pipefail
 
@@ -19,8 +20,9 @@ offroad_src=$1
 common_src=$2
 website_src=$3
 tool_src=$4
-kit=$5
-work=$6
+locales_src=$5
+kit=$6
+work=$7
 kit_cache=${EAE_KIT_CACHE:-}
 
 note() {
@@ -145,11 +147,13 @@ build_tool() {
   local dest=$1 key stamp
   key=$(key_hash \
     tool-v1 "$(file_hash "${BASH_SOURCE[0]}")" "$(tree_hash "$tool_src")" \
+    "$(tree_hash "$locales_src")" \
     "$(file_hash "$offroad_src/tool.mk")" \
     "$(go version)" "$(node --version)" "$(tsc --version)")
   if cache_take tool "$key" "$dest"; then return 0; fi
-  mkdir -p "$dest" "$work/tool"
+  mkdir -p "$dest" "$work/tool" "$work/locales"
   rsync -a --exclude .git "$tool_src/" "$work/tool/"
+  rsync -a --exclude .git "$locales_src/" "$work/locales/"
   cp "$offroad_src/tool.mk" "$work/tool/.env"
   patch -p1 --batch --forward --silent -d "$work/tool" < "$tool_src/offroad.diff"
   deps_restore offline-tool "$work/tool/dist/lib"

@@ -6,6 +6,11 @@ import {
 } from './extras.js';
 
 import {
+	t,
+	t_text,
+} from './i18n.js';
+
+import {
 	and,
 	ce,
 	human_time,
@@ -34,14 +39,14 @@ const API = dt.API;
 
 export const base = 'geographies';
 
-export const header = "Geographies";
+export const header = () => t('admin.geographies_ui.header', {}, 'Geographies');
 
 window.email_user = email_user;
 window.human_time = human_time;
 
 export async function init() {
 	const d = 'body main header .actions-drawer';
-	const t = await remote_tmpl("geographies/offroad-form.html");
+	const offroad_tmpl = await remote_tmpl("geographies/offroad-form.html");
 
 	function format_bytes(n) {
 		if (n < 1024) return `${n} B`;
@@ -69,14 +74,14 @@ export async function init() {
 		progress.style.display = 'none';
 
 		if (!ids.length) {
-			error.textContent = "Select at least one geography.";
+			error.textContent = t('admin.geographies_ui.offroad_select_geography', {}, 'Select at least one geography.');
 			error.style.display = '';
 			return;
 		}
 
 		const kit = dt.config.offline_kit;
 		if (!kit) {
-			error.textContent = "The offline kit is not available in this deployment.";
+			error.textContent = t('admin.geographies_ui.offroad_kit_unavailable', {}, 'The offline kit is not available in this deployment.');
 			error.style.display = '';
 			return;
 		}
@@ -98,19 +103,23 @@ export async function init() {
 			bar.max = 100;
 			bar.value = total ? Math.min(100, Math.round(100 * p.bytes / total)) : 0;
 			progress_text.textContent =
-				`${p.done}/${Math.max(p.planned, p.done)} files · ${format_bytes(p.bytes)}` +
-				`${total > p.bytes ? ` of ${format_bytes(total)}` : ''}` +
+				t_text('admin.geographies_ui.offroad_progress', {
+					"done":    p.done,
+					"planned": Math.max(p.planned, p.done),
+					"bytes":   format_bytes(p.bytes),
+				}, '{{done}}/{{planned}} files · {{bytes}}') +
+				(total > p.bytes ? t_text('admin.geographies_ui.offroad_progress_total', { "total": format_bytes(total) }, ' of {{total}}') : '') +
 				(p.file ? ` — ${p.file}` : '');
 		}
 
 		try {
 			progress.style.display = '';
-			progress_text.textContent = "Loading the offline kit…";
+			progress_text.textContent = t_text('admin.geographies_ui.offroad_loading_kit', {}, 'Loading the offline kit…');
 			bar.value = 0;
 
 			const manifest_response = await fetch(`${kit}/manifest.json`, { "signal": controller.signal });
 			if (!manifest_response.ok)
-				throw new Error(`Could not load the offline kit (${manifest_response.status})`);
+				throw new Error(t_text('admin.geographies_ui.offroad_kit_load_failed', { "status": manifest_response.status }, 'Could not load the offline kit ({{status}})'));
 			const manifest = await manifest_response.json();
 
 			const entries = export_entries({
@@ -138,16 +147,21 @@ export async function init() {
 			});
 
 			progress.style.display = 'none';
-			done.textContent = `Saved ${filename}` +
-				(sink === 'service-worker' ? " (streamed download)" : "") +
-				". Unzip it and run runme from the unzipped folder." +
-				(warnings.length ? ` Warning: ${warnings.join('; ')}` : "");
+			const saved = [
+				sink === 'service-worker' ?
+					t_text('admin.geographies_ui.offroad_saved_streamed', { "filename": filename }, 'Saved {{filename}} (streamed download).') :
+					t_text('admin.geographies_ui.offroad_saved', { "filename": filename }, 'Saved {{filename}}.'),
+			];
+			saved.push(t_text('admin.geographies_ui.offroad_unzip', {}, 'Unzip it and run runme from the unzipped folder.'));
+			if (warnings.length)
+				saved.push(t_text('admin.geographies_ui.offroad_warning', { "warnings": warnings.join('; ') }, 'Warning: {{warnings}}'));
+			done.textContent = saved.join(' ');
 			done.style.display = '';
 		} catch (e) {
 			progress.style.display = 'none';
 			error.textContent = is_abort(e) || e?.name === 'AbortError' ?
-				"Export cancelled." :
-				`Export failed: ${e?.message || e}`;
+				t_text('admin.geographies_ui.offroad_export_cancelled', {}, 'Export cancelled.') :
+				t_text('admin.geographies_ui.offroad_export_failed', { "message": e?.message || e }, 'Export failed: {{message}}');
 			error.style.display = '';
 		} finally {
 			submit.disabled = false;
@@ -156,7 +170,7 @@ export async function init() {
 	}
 
 	function offroad() {
-		const content = t.cloneNode(true);
+		const content = offroad_tmpl.cloneNode(true);
 		const form = qs('form', content);
 
 		const arr = dt.collections.geographies.objects.slice(0)
@@ -174,7 +188,7 @@ export async function init() {
 		os.value = ua.match(/Windows/) ? "windows" : ua.match(/Mac/) ? "darwin" : "linux";
 
 		const m = new modal({
-			"header": ce('h3', "Offroad export"),
+			"header": ce('h3', t('admin.geographies_ui.offroad_export', {}, 'Offroad export')),
 			content,
 		});
 
@@ -188,7 +202,7 @@ export async function init() {
 
 	until(_ => typeof (ADM = maybe(dt.collections, 'geographies', 'objects', 0, 'data', 'adm')) === 'number')
 		.then(function() {
-			const a = ce('button', ce('i', null, { "class": 'bi-signpost-split-fill', "title": 'Offroad Build' }));
+			const a = ce('button', ce('i', null, { "class": 'bi-signpost-split-fill', "title": t('admin.geographies_ui.offroad_build', {}, 'Offroad Build') }));
 
 			a.onclick = offroad;
 
@@ -214,14 +228,14 @@ async function configuration_sort_datasets_validate(newdata, data) {
 
 	if (!maybe(arr, 'length')) return true;
 
-	if (!arr.every(t => datasets.find(d => or(d.name === t, d.category_name === t)))) {
+	if (!arr.every(name => datasets.find(d => or(d.name === name, d.category_name === name)))) {
 		FLASH.clear();
 
-		const e = arr.find(t => !datasets.find(d => or(d.name === t, d.category_name === t)));
+		const e = arr.find(name => !datasets.find(d => or(d.name === name, d.category_name === name)));
 		FLASH.push({
 			"type":    'error',
-			"title":   "Configuration -> sort_datasets",
-			"message": `'${e}' not found`,
+			"title":   t('admin.geographies_ui.sort_datasets_configuration', {}, 'Configuration -> sort_datasets'),
+			"message": t('admin.geographies_ui.sort_datasets_not_found', { "value": e }, "'{{value}}' not found"),
 		});
 
 		return false;
@@ -293,14 +307,14 @@ function inherit_datasets() {
 
 			await n.fetch();
 
-			const t = await paver.routine(n, { "pre": infopre });
+			const routine = await paver.routine(n, { "pre": infopre });
 
-			if (typeof t !== 'function') {
-				errors.push(Object.assign(t,n));
+			if (typeof routine !== 'function') {
+				errors.push(Object.assign(routine,n));
 				continue;
 			}
 
-			const x = await t();
+			const x = await routine();
 			if (x.error) errors.push(Object.assign(x,n));
 		}
 
@@ -308,13 +322,16 @@ function inherit_datasets() {
 			dt.FLASH.push({
 				"type":    "error",
 				"title":   maybe(e, 'data', 'category_name'),
-				"message": "Routine: " + maybe(e, 'routine') + " - " + maybe(e, 'error'),
+				"message": t('admin.geographies_ui.inherit_routine_error', {
+					"routine": maybe(e, 'routine') ?? '',
+					"error":   maybe(e, 'error') ?? '',
+				}, 'Routine: {{routine}} - {{error}}'),
 			});
 
 		dt.FLASH.push({
 			"type":    "error",
-			"title":   "Inheritance errors",
-			"message": "The following datasets were created and flagged.",
+			"title":   t('admin.geographies_ui.inherit_errors_title', {}, 'Inheritance errors'),
+			"message": t('admin.geographies_ui.inherit_errors_message', {}, 'The following datasets were created and flagged.'),
 		});
 
 		console.error(errors);
@@ -328,7 +345,7 @@ function external_link(object, form) {
 function subgeographies_button(object, _, edit_modal) {
 	if (!and(!object.data.has_subgeographies, subgeography_divisions(object.data).length)) return;
 
-	const p = ce('button', ce('i', null, { "class": 'bi-filter', "title": 'Subgeographies' }));
+	const p = ce('button', ce('i', null, { "class": 'bi-filter', "title": t('admin.geographies_ui.subgeographies', {}, 'Subgeographies') }));
 	p.onclick = _ => generate_subgeographies.call(object.data);
 
 	qs('.actions-drawer', edit_modal.dialog).append(p);
@@ -337,7 +354,7 @@ function subgeographies_button(object, _, edit_modal) {
 function inherit_button(object, _, edit_modal) {
 	if (!object.data.parent_id) return;
 
-	const p = ce('button', ce('i', null, { "class": 'bi-box-arrow-in-up-right', "title": 'Inherit' }));
+	const p = ce('button', ce('i', null, { "class": 'bi-box-arrow-in-up-right', "title": t('admin.geographies_ui.inherit', {}, 'Inherit') }));
 	p.onclick = _ => inherit_datasets.call(object);
 
 	qs('.actions-drawer', edit_modal.dialog).append(p);
@@ -585,11 +602,11 @@ export const model = {
 
 		const [before, after] = changes['deployment'];
 
-		const c = `DEPLOYMENTS CHANGED
+		const c = t_text('admin.geographies_ui.deployments_changed_confirm', { "name": m.data.name }, `DEPLOYMENTS CHANGED
 
-Select 'OK' if ALL of ${m.data.name}'s the __datasets__ deployments be updated to match.
+Select 'OK' if ALL of {{name}}'s the __datasets__ deployments be updated to match.
 
-Select 'Cancel' if you are unsure or if someone has already customised some datasets to appear in certain deployments but not others.`;
+Select 'Cancel' if you are unsure or if someone has already customised some datasets to appear in certain deployments but not others.`);
 
 		if (after && (before.length !== after.length) && confirm(c))
 			dt.API.patch('datasets', { "geography_id": `eq.${m.data.id}` }, { "payload": { "deployment": after } });

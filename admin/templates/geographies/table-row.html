@@ -4,7 +4,8 @@
     <a bind-attr-href="id"
        bind-format="./?model=geographies&parent_id={0}"
        bind-cond="has_subgeographies"
-       title="Subgeographies">
+       title="Subgeographies"
+       data-t-title="admin.geographies_ui.subgeographies">
       <i class="bi-filter"></i>
     </a>
   </td>
@@ -12,7 +13,8 @@
   <td>
     <a bind-attr-href="id"
        bind-format="./?model=datasets&geography_id={0}"
-       title="Datasets">
+       title="Datasets"
+       data-t-title="admin.geographies_ui.datasets">
       <i class="bi-collection"></i>
     </a>
   </td>
@@ -26,9 +28,11 @@
   <td>
     <span class="bi-globe2"
           title="deployed in public"
+          data-t-title="admin.geographies_ui.deployed_in_public"
           bind-cond="inpublic"></span>
 
     <span title="NOT deployed in public"
+          data-t-title="admin.geographies_ui.not_deployed_in_public"
           class="bi-empty"
           bind-unless="inpublic"></span>
   </td>
@@ -36,9 +40,11 @@
   <td>
     <span class="bi-box2"
           title="deployed in protected"
+          data-t-title="admin.geographies_ui.deployed_in_protected"
           bind-cond="inprotected"></span>
 
     <span title="NOT deployed in protected"
+          data-t-title="admin.geographies_ui.not_deployed_in_protected"
           class="bi-empty"
           bind-unless="inprotected"></span>
   </td>
@@ -46,9 +52,11 @@
   <td>
     <span class="bi-bounding-box-circles"
           title="deployed in training"
+          data-t-title="admin.geographies_ui.deployed_in_training"
           bind-cond="intraining"></span>
 
     <span title="NOT deployed in training"
+          data-t-title="admin.geographies_ui.not_deployed_in_training"
           class="bi-empty"
           bind-unless="intraining"></span>
   </td>
@@ -56,9 +64,11 @@
   <td>
     <span class="bi-cone"
           title="deployed in test"
+          data-t-title="admin.geographies_ui.deployed_in_test"
           bind-cond="intest"></span>
 
     <span title="NOT deployed in test"
+          data-t-title="admin.geographies_ui.not_deployed_in_test"
           class="bi-empty"
           bind-unless="intest"></span>
   </td>

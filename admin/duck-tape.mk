@@ -1,4 +1,5 @@
 DIST = ./dist
+BIN = ./bin
 
 DT_BASE ?= "/"
 
@@ -8,7 +9,7 @@ lint:
 check-supabase:
 	@ test -n "${SUPABASE_URL}" && test -n "${SUPABASE_ANON_KEY}" || { echo "SUPABASE_URL and SUPABASE_ANON_KEY must be set in the environment or CI variables" >&2; exit 1; }
 
-build: check-supabase deps
+build: check-supabase deps locales build-translations
 	@mkdir -p src images templates views
 
 	@rsync -r src ${DIST}/
@@ -20,6 +21,7 @@ build: check-supabase deps
 	@cp ./src/duck-tape.js ${DIST}/lib/dt.js
 	@cp ./src/sw.js ${DIST}/sw.js
 	@cp ./src/style.css ${DIST}/lib/dt-style.css
+	@cp ./src/locale-picker.css ${DIST}/lib/locale-picker.css
 
 	@echo '{}' \
 		| jq --arg supabase_url "${SUPABASE_URL}" --arg supabase_anon_key "${SUPABASE_ANON_KEY}" \
@@ -53,6 +55,27 @@ build: check-supabase deps
 		> ${DIST}/config.js
 
 	@rm -f tmpconfig
+
+	@if [ "${env}" = development ]; then \
+		${BIN}/check-translations || echo "warning: translation coverage is incomplete" >&2; \
+	else \
+		${BIN}/check-translations; \
+	fi
+
+locales:
+	@go build -C ../locales -o ${.CURDIR}/bin/locales .
+
+build-translations: locales ../locales/translations.csv ../locales/units.csv
+	@mkdir -p ${DIST}
+	@${.CURDIR}/bin/locales \
+		-translations=../locales/translations.csv \
+		-units=../locales/units.csv \
+		-format=esm \
+		-include=admin. \
+		-output=${DIST}/translations.js
+
+check-translations:
+	@${.CURDIR}/bin/check-translations
 
 sync:
 	@rsync -OPvr \

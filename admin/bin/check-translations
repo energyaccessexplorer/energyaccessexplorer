@@ -1,0 +1,259 @@
+#!/usr/bin/env node
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { registerHooks } from 'node:module';
+
+const ADMIN_ROOT = fileURLToPath(new URL('../', import.meta.url));
+const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const SRC = path.join(ADMIN_ROOT, 'src');
+const JSON_OUTPUT = process.argv.includes('--json');
+
+function relative(file) {
+	return path.relative(REPO_ROOT, file);
+}
+
+function line_at(source, index) {
+	return source.slice(0, index).split('\n').length;
+}
+
+const required = new Map();
+const schema_english = new Map();
+
+function require_key(key, en, where, schema = false) {
+	if (!required.has(key)) required.set(key, { key, en, where: [] });
+	const record = required.get(key);
+	if (record.en == null && en != null) record.en = en;
+	if (!record.where.includes(where)) record.where.push(where);
+	if (schema) schema_english.set(key, { en, where });
+}
+
+function schema_properties(model_name, properties, file, path_parts = []) {
+	for (const [name, property] of Object.entries(properties)) {
+		if (!property || typeof property !== 'object') continue;
+
+		const property_path = [...path_parts, name];
+		const prefix = `admin.${model_name}.${property_path.join('.')}`;
+		const where = `${relative(file)}:schema.${property_path.join('.')}`;
+
+		if (typeof property.label === 'string')
+			require_key(`${prefix}.label`, property.label, `${where}.label`, true);
+		else if (property.label === undefined)
+			require_key(`${prefix}.label`, name, `${where}.label`, true);
+
+		for (const attribute of ['hint', 'placeholder'])
+			if (typeof property[attribute] === 'string')
+				require_key(`${prefix}.${attribute}`, property[attribute], `${where}.${attribute}`, true);
+
+		if (!property.schema || typeof property.schema !== 'object') continue;
+		if (property.type === 'array')
+			schema_array_item(model_name, property.schema, file, [...property_path, '*']);
+		else
+			schema_properties(model_name, property.schema, file, property_path);
+	}
+}
+
+function schema_array_item(model_name, item, file, path_parts) {
+	if (item.type === 'object' && item.schema)
+		schema_properties(model_name, item.schema, file, path_parts);
+	else if (item.type === 'array' && item.schema)
+		schema_array_item(model_name, item.schema, file, [...path_parts, '*']);
+}
+
+registerHooks({
+	resolve(specifier, context, next_resolve) {
+		if (specifier.startsWith('/common/'))
+			return {
+				url: pathToFileURL(path.join(REPO_ROOT, specifier.slice(1))).href,
+				shortCircuit: true,
+			};
+
+		if (specifier === '../translations.js' && context.parentURL?.endsWith('/admin/src/i18n.js'))
+			return {
+				url: pathToFileURL(path.join(ADMIN_ROOT, 'dist/translations.js')).href,
+				shortCircuit: true,
+			};
+
+		if (specifier.startsWith('../lib/') && context.parentURL?.includes('/admin/src/'))
+			return {
+				url: pathToFileURL(path.join(ADMIN_ROOT, 'dist/lib', specifier.slice('../lib/'.length))).href,
+				shortCircuit: true,
+			};
+
+		return next_resolve(specifier, context);
+	},
+});
+
+const storage = new Map();
+const inert_element = () => ({
+	"querySelector": _ => null,
+	"querySelectorAll": _ => [],
+	"append": _ => {},
+	"remove": _ => {},
+	"classList": { "add": _ => {}, "remove": _ => {} },
+	"style": {},
+});
+
+globalThis.window = globalThis;
+globalThis.addEventListener = _ => {};
+globalThis.document = {
+	"querySelector": _ => null,
+	"querySelectorAll": _ => [],
+	"createElement": inert_element,
+	"body": inert_element(),
+};
+globalThis.location = new URL('http://eae.localhost/admin/');
+globalThis.localStorage = {
+	"getItem": key => storage.get(key) ?? null,
+	"setItem": (key, value) => storage.set(key, String(value)),
+	"removeItem": key => storage.delete(key),
+};
+globalThis.dt = {
+	"API": {},
+	"FLASH": {},
+	"config": { "production": '', "status": '' },
+	"collections": {},
+};
+globalThis.SELF = { "role": 'root' };
+
+const model_files = fs.readdirSync(SRC)
+	.filter(file => file.endsWith('.js'))
+	.filter(file => /export\s+(?:const|let|var)\s+model\s*=/.test(fs.readFileSync(path.join(SRC, file), 'utf8')))
+	.sort();
+
+for (const file of model_files) {
+	const filename = path.join(SRC, file);
+	const module = await import(pathToFileURL(filename).href);
+	if (module.model?.schema) schema_properties(module.base, module.model.schema, filename);
+}
+
+function source_files(directory) {
+	return fs.readdirSync(directory, { "withFileTypes": true }).flatMap(entry => {
+		const file = path.join(directory, entry.name);
+		return entry.isDirectory() ? source_files(file) : [file];
+	});
+}
+
+for (const file of source_files(SRC).filter(file => file.endsWith('.js'))) {
+	const source = fs.readFileSync(file, 'utf8');
+	for (const match of source.matchAll(/\bt(?:_text)?\(\s*(['"])(admin\.[^'"]+)\1/g))
+		require_key(match[2], null, `${relative(file)}:${line_at(source, match.index)}`);
+}
+
+for (const directory of ['templates', 'views']) {
+	for (const file of source_files(path.join(ADMIN_ROOT, directory))) {
+		const source = fs.readFileSync(file, 'utf8');
+		for (const match of source.matchAll(/\bdata-t(?:-placeholder|-title|-html)?\s*=\s*(['"])(.*?)\1/g))
+			require_key(match[2], null, `${relative(file)}:${line_at(source, match.index)}`);
+		for (const match of source.matchAll(/\bt(?:_text)?\(\s*(['"])(admin\.[^'"]+)\1/g))
+			require_key(match[2], null, `${relative(file)}:${line_at(source, match.index)}`);
+	}
+}
+
+function parse_csv(source) {
+	const rows = [];
+	let row = [];
+	let field = '';
+	let quoted = false;
+
+	for (let i = 0; i < source.length; i++) {
+		const char = source[i];
+		if (quoted) {
+			if (char === '"' && source[i + 1] === '"') {
+				field += '"';
+				i++;
+			} else if (char === '"') quoted = false;
+			else field += char;
+			continue;
+		}
+
+		if (char === '"' && field === '') quoted = true;
+		else if (char === ',') {
+			row.push(field);
+			field = '';
+		} else if (char === '\n') {
+			row.push(field.replace(/\r$/, ''));
+			if (row.some(cell => cell !== '')) rows.push(row);
+			row = [];
+			field = '';
+		} else field += char;
+	}
+
+	if (field !== '' || row.length) {
+		row.push(field.replace(/\r$/, ''));
+		rows.push(row);
+	}
+	return rows;
+}
+
+const csv = new Map();
+const csv_file = path.join(REPO_ROOT, 'locales', 'translations.csv');
+const csv_rows = parse_csv(fs.readFileSync(csv_file, 'utf8'));
+const csv_header = csv_rows.shift();
+
+for (const column of ['key', 'en'])
+	if (!csv_header?.includes(column)) throw new Error(`${relative(csv_file)}: missing ${column} column`);
+
+const translated_locales = csv_header.filter(column => !['key', 'en'].includes(column));
+
+const { LOCALES } = await import(pathToFileURL(path.join(SRC, 'i18n.js')).href);
+const offered = Object.keys(LOCALES).sort().join(',');
+const columns = ['en', ...translated_locales].sort().join(',');
+if (offered !== columns)
+	throw new Error(`admin/src/i18n.js LOCALES (${offered}) differ from ${relative(csv_file)} columns (${columns})`);
+
+for (const code of translated_locales)
+	require_key(`admin.translations.language_${code}`, null, 'admin/src/duck-tape.js: translations banner');
+
+for (const row of csv_rows) {
+	const entry = Object.fromEntries(csv_header.map((name, index) => [name, row[index] ?? '']));
+	if (csv.has(entry.key)) throw new Error(`${relative(csv_file)}: duplicate key ${entry.key}`);
+	csv.set(entry.key, entry);
+}
+
+const missing_csv = [];
+const missing_locales = [];
+const english_mismatches = [];
+const work = [];
+
+for (const record of required.values()) {
+	const entry = csv.get(record.key);
+	const missing = [];
+	if (!entry) missing_csv.push(record);
+	else {
+		for (const code of translated_locales)
+			if (!entry[code]) missing.push(code);
+		if (missing.length) missing_locales.push({ record, missing });
+	}
+
+	const english = schema_english.get(record.key);
+	if (entry && english && entry.en !== english.en)
+		english_mismatches.push({ record, "expected": english.en, "actual": entry.en });
+
+	if (!entry || missing.length)
+		work.push({
+			"key":   record.key,
+			"en":    record.en ?? entry?.en ?? null,
+			"where": record.where.join('; '),
+		});
+}
+
+work.sort((a, b) => a.key.localeCompare(b.key));
+
+const unused = [...csv.keys()].filter(key => key.startsWith('admin.') && !required.has(key)).sort();
+
+if (JSON_OUTPUT) console.log(JSON.stringify(work, null, 2));
+else {
+	for (const record of missing_csv)
+		console.log(`missing CSV: ${record.key} (${record.where.join('; ')})`);
+	for (const { record, missing } of missing_locales)
+		console.log(`missing ${missing.join(',')}: ${record.key} (${record.where.join('; ')})`);
+	for (const { record, expected, actual } of english_mismatches)
+		console.log(`English mismatch: ${record.key}: schema ${JSON.stringify(expected)}, CSV ${JSON.stringify(actual)}`);
+	for (const key of unused)
+		console.log(`unused: ${key}`);
+	console.log(`${required.size} keys: ${missing_csv.length} absent, ${missing_locales.length} incomplete, ${english_mismatches.length} English mismatches, ${unused.length} unused`);
+}
+
+if (missing_csv.length || missing_locales.length || english_mismatches.length || unused.length) process.exitCode = 1;

@@ -1,7 +1,7 @@
 <form id="form-"
       style="text-align: right;">
   <div class="input-group">
-    <label>fields</label>
+    <label data-t="admin.paver.fields">fields</label>
 
     <input name="fields"
            type="text"
@@ -9,7 +9,7 @@
   </div>
 
   <div class="input-group">
-    <label>lng/lat columns</label>
+    <label data-t="admin.paver.lnglat_columns">lng/lat columns</label>
 
     <input name="lnglat"
            type="text"
@@ -18,7 +18,8 @@
            required>
   </div>
 
-  <p style="font-size: 0.8em; text-align: left;">
+  <p style="font-size: 0.8em; text-align: left;"
+     data-t-html="admin.paver.multiselect_hint_html">
     <strong>Hint:</strong> Hold the CTRL key to toggle items without losing the current selection.<br>
     Hold SHIFT key to select a contiguous range of items.
   </p>

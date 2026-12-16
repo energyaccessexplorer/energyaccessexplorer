@@ -7,8 +7,11 @@
     <script type="module">
       import dt from './lib/dt.js';
       import * as config from './config.js';
+      import { init_locale_picker, translate_node } from './src/i18n.js';
 
       dt.main(config);
+      init_locale_picker();
+      translate_node(document);
     </script>
 
     <link rel="shortcut icon" type="image/png" href="/common/assets/images/EAE Logo_Emblem.svg">
@@ -18,6 +21,7 @@
     <link rel="stylesheet" href="/common/assets/lib/bootstrap-icons.css">
 
     <link rel="stylesheet" href="./lib/dt-style.css">
+    <link rel="stylesheet" href="./lib/locale-picker.css">
 
     <style>
       :root {
@@ -62,7 +66,7 @@
       }
     </style>
 
-    <title>Admin :: Energy Access Explorer</title>
+    <title data-t="admin.nav.title">Admin :: Energy Access Explorer</title>
   </head>
 
   <body>
@@ -81,27 +85,32 @@
       </a>
 
       <div id="navigation-links">
-        <a href="./?model=geographies" class="toggleable">
+        <a href="./?model=geographies" class="toggleable" data-t="admin.nav.geographies">
           Geographies
         </a>
 
-        <a href="./?model=categories" class="toggleable">
+        <a href="./?model=categories" class="toggleable" data-t="admin.nav.categories">
           Categories
         </a>
 
-        <a href="./?model=users" class="toggleable">
+        <a href="./?model=users" class="toggleable" data-t="admin.nav.users">
           Users
         </a>
 
-        <a href="./?model=status" class="toggleable">
+        <a href="./?model=status" class="toggleable" data-t="admin.nav.status">
           System Status
         </a>
 
-        <a href="./?model=analytics" class="toggleable">
+        <a href="./?model=analytics" class="toggleable" data-t="admin.nav.analytics">
           Analytics
         </a>
 
-        <a href="./?login" class="toggleable">
+        <div id="locale-picker" data-t-title="admin.locale.picker_label">
+          <span id="locale-current"></span>
+          <div id="locale-dropdown"></div>
+        </div>
+
+        <a href="./?login" class="toggleable" data-t="admin.nav.logout">
           Log Out
         </a>
       </div>
@@ -117,6 +126,8 @@
       until,
     } from './lib/helpers.js';
 
+    import { t } from './src/i18n.js';
+
     document.addEventListener("DOMContentLoaded", async function() {
       const dtnav = document.querySelector('nav#dt-nav');
       if (!dtnav) return;
@@ -128,11 +139,11 @@
       if (['guest'].includes(role)) {
         const p = document.createElement('p');
         p.style = "margin: 2em;";
-        p.innerHTML = "As a <strong>guest</strong> account, you are not allowed to access the admin panel. <br><br>";
+        p.innerHTML = t('admin.nav.guest_message');
 
         const a = document.createElement('a');
         a.href = "https://www.energyaccessexplorer.org/";
-        a.innerText = "Back to website";
+        a.innerText = t('admin.nav.back_to_website');
         p.append(a);
 
         document.body.replaceChildren(p);

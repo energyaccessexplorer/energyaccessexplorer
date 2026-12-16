@@ -1,13 +1,13 @@
-Select geographies for the export:
+<span data-t="admin.geographies_ui.offroad_select_geographies">Select geographies for the export:</span>
 <br><br>
 
 <form>
-  <label>Deepest ADM level:</label> <input type="number" min="0" name="depth" value="0">
+  <label data-t="admin.geographies_ui.offroad_deepest_adm_level">Deepest ADM level:</label> <input type="number" min="0" name="depth" value="0">
 
   <br><br>
 
   <select name="os" style="width: 100%;" required>
-    <option disabled>OS</option>
+    <option disabled data-t="admin.geographies_ui.offroad_os">OS</option>
     <option value="windows">Windows</option>
     <option value="darwin">MacOS</option>
     <option value="linux">Linux</option>
@@ -18,8 +18,8 @@ Select geographies for the export:
 
   <br><br>
 
-  <button type="submit">Build offline export</button>
-  <button type="button" id="offroad-cancel" style="display: none;">Cancel</button>
+  <button type="submit" data-t="admin.geographies_ui.build_offline_export">Build offline export</button>
+  <button type="button" id="offroad-cancel" style="display: none;" data-t="admin.geographies_ui.cancel">Cancel</button>
 </form>
 
 <div id="offroad-progress" style="display: none;">

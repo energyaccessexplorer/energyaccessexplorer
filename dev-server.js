@@ -385,8 +385,7 @@ function runBuild(project) {
 const toolWatcher = chokidar.watch([
   'tool/src',
   'tool/stylesheets',
-  'tool/views',
-  'tool/locales'
+  'tool/views'
 ], {
   persistent: true,
   ignoreInitial: true,
@@ -419,6 +418,36 @@ toolWatcher.on('unlink', (removedPath) => {
 
 toolWatcher.on('error', (error) => {
   console.error('[WATCHER ERROR] tool:', error);
+});
+
+const localesWatcher = chokidar.watch([
+  'locales'
+], {
+  persistent: true,
+  ignoreInitial: true,
+  usePolling: false,
+  cwd: __dirname,
+  ignored: (watchedPath) => /translations\.js(?:\.tmp)?$/.test(watchedPath),
+  awaitWriteFinish: {
+    stabilityThreshold: 300,
+    pollInterval: 100
+  }
+});
+
+for (const event of ['add', 'change', 'unlink']) {
+  localesWatcher.on(event, (changedPath) => {
+    console.log(`[LOCALES ${event.toUpperCase()}] ${changedPath}`);
+    scheduleBuild('tool');
+    scheduleBuild('admin');
+  });
+}
+
+localesWatcher.on('ready', () => {
+  console.log('[DEV-SERVER] Shared locales watcher ready');
+});
+
+localesWatcher.on('error', (error) => {
+  console.error('[WATCHER ERROR] locales:', error);
 });
 
 const adminWatcher = chokidar.watch([
@@ -759,5 +788,5 @@ server.listen(DEV_SOCKET || PORT, () => {
     console.log(`Storage mirror: ${m.bucket} <- ${m.origin}`);
 
   console.log('Watching for changes:');
-  console.log('  tool/src/, tool/stylesheets/, tool/views/, admin/src/');
+  console.log('  tool/src/, tool/stylesheets/, tool/views/, locales/, admin/src/');
 });

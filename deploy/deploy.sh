@@ -343,12 +343,17 @@ $(declare -f do_workers push_workers_image workers_source)" ;;
 $(git hash-object flake.lock)
 $(declare -f do_common assets_config prefixed_root deploy)" ;;
     admin) source="$(git rev-parse HEAD:admin)
+$(git rev-parse HEAD:locales)
 $(git rev-parse HEAD:offroad)
 $(git ls-tree -r HEAD -- common/assets)
 $(git rev-parse HEAD:website)
 $(git rev-parse HEAD:tool)
 $(git hash-object flake.lock deploy/package-lock.json deploy/offroad.sh)
 $(declare -f do_admin build_offroad_kit extract assets_config prefixed_root deploy deps_restore deps_keep)" ;;
+    tool) source="$(git rev-parse HEAD:tool)
+$(git rev-parse HEAD:locales)
+$(git hash-object flake.lock deploy/package-lock.json)
+$(declare -f do_tool extract assets_config prefixed_root deploy)" ;;
     *)
       source="$(git rev-parse "HEAD:$app")
 $(git hash-object flake.lock deploy/package-lock.json)
@@ -879,6 +884,7 @@ do_tool() {
   project
   env_name=$(require .tool.env)
   extract tool
+  extract locales
   printf '{{define "base"}}{{end}}' >"$src/views/base.tmpl"
   {
     printf 'DOMAIN = "%s"\n' "$(require .tool.domain)"
@@ -906,7 +912,7 @@ do_tool() {
 build_offroad_kit() {
   local out=$1
   "$OFFROAD_SH" "$WORK/src/offroad" "$WORK/src/common" "$WORK/src/website" "$WORK/src/tool" \
-    "$out" "$WORK/offline"
+    "$WORK/src/locales" "$out" "$WORK/offline"
 }
 
 do_admin() {
@@ -917,6 +923,7 @@ do_admin() {
   extract common
   extract website
   extract tool
+  extract locales
   tag=$(inputs_tag admin)
   {
     printf 'DT_BASE = "/admin"\n'

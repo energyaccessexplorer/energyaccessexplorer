@@ -2,7 +2,7 @@
       style="text-align: right;">
   <div bind-ifnot="points"
        class="input-group">
-    <label>dissolve</label>
+    <label data-t="admin.paver.dissolve">dissolve</label>
 
     <input name="dissolve"
            type="checkbox" />
@@ -10,7 +10,7 @@
 
   <div bind-ifnot="points"
        class="input-group">
-    <label>simplify</label>
+    <label data-t="admin.paver.simplify">simplify</label>
 
     <input name="simplify"
            type="number"
@@ -18,7 +18,8 @@
            min="0" max="1000" />
   </div>
 
-  <p style="font-size: 0.8em; text-align: left;">
+  <p style="font-size: 0.8em; text-align: left;"
+     data-t-html="admin.paver.multiselect_hint_html">
     <strong>Hint:</strong> Hold the CTRL key to toggle items without losing the current selection.<br>
     Hold SHIFT key to select a contiguous range of items.
   </p>

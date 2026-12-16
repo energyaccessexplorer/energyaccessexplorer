@@ -1,13 +1,14 @@
 <form id="form-"
       style="text-align: right;">
   <div class="input-group">
-    <label>Value column</label>
+    <label data-t="admin.paver.value_column">Value column</label>
 
     <select name="attr"
             bind-value="attr"
             required>
       <option selected
-              disabled>Select one</option>
+              disabled
+              data-t="admin.paver.select_one">Select one</option>
 
       <option bind-each="_available_properties"
               bind-value="v"
@@ -16,7 +17,7 @@
   </div>
 
   <div class="input-group">
-    <label>lng/lat columns</label>
+    <label data-t="admin.paver.lnglat_columns">lng/lat columns</label>
 
     <input name="lnglat"
            type="text"

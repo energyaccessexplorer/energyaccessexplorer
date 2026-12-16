@@ -5,7 +5,7 @@
 *.rej
 /settings.tmp.json
 /settings.tmp.json.*
-/locales/translations.js.tmp
+/translations.js.tmp
 /.env
 /.LASTDEPLOY
 node_modules

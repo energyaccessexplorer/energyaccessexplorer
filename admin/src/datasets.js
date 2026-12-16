@@ -1,6 +1,10 @@
 import modal from '/common/assets/lib/modal.js';
 
 import {
+	t,
+} from './i18n.js';
+
+import {
 	email_user,
 	external_link_base,
 } from './extras.js';
@@ -61,7 +65,22 @@ export const model = {
 		'category_overrides',
 		'metadata',
 		'source_files',
+		'name_long_translations',
+		'description_translations',
+		'cautions_translations',
+		'license_translations',
+		'sources_translations',
+		'suggested_citation_translations',
 	],
+
+	"translations": {
+		"name_long":                   "name_long_translations",
+		"metadata.description":        "description_translations",
+		"metadata.cautions":           "cautions_translations",
+		"metadata.license":            "license_translations",
+		"metadata.sources":            "sources_translations",
+		"metadata.suggested_citation": "suggested_citation_translations",
+	},
 
 	"schema": {
 		"category_id": {
@@ -492,7 +511,7 @@ export const model = {
 					if (!r.ok) {
 						FLASH.push({
 							"type":    "error",
-							"title":   "Missing vectors processed file",
+							"title":   t('admin.datasets_ui.missing_vectors_processed_file', {}, 'Missing vectors processed file'),
 							"message": v,
 						});
 
@@ -511,7 +530,7 @@ export const model = {
 					if (!r.ok) {
 						FLASH.push({
 							"type":    "error",
-							"title":   "Missing CSV source file",
+							"title":   t('admin.datasets_ui.missing_csv_source_file', {}, 'Missing CSV source file'),
 							"message": c,
 						});
 
@@ -531,7 +550,7 @@ export const model = {
 			d.append(object.data.haspaver ? p : "");
 		},
 		function clone_button(object, form, edit_modal) {
-			const c = ce('button', ce('i', null, { "class": 'bi-files', "title": 'Clone' }));
+			const c = ce('button', ce('i', null, { "class": 'bi-files', "title": t('admin.datasets_ui.clone', {}, 'Clone') }));
 			c.onclick = _ => object.clone({ "name": (object.data.name || object.data.category_name) + "-clone-" + (new Date).getTime() });
 
 			const d = qs('.actions-drawer', edit_modal.dialog);
@@ -547,7 +566,7 @@ export const model = {
 
 			const button = document.createElement('button');
 			button.type = 'button';
-			button.innerText = "import metadata";
+			button.innerText = t('admin.datasets_ui.import_metadata', {}, 'import metadata');
 			button.style = "position: absolute; right: 0.5em; top: -1em;";
 
 			const input = document.createElement('input');
@@ -576,7 +595,7 @@ export const model = {
 
 			const button = document.createElement('button');
 			button.type = 'button';
-			button.innerText = "import JSON segment";
+			button.innerText = t('admin.datasets_ui.import_json_segment', {}, 'import JSON segment');
 			button.style = "float: right;";
 
 			function selectkey() {
@@ -585,7 +604,7 @@ export const model = {
 				select.append(ce('option', "", { "disabled": '', "selected": '' }));
 
 				const m = new modal({
-					"header":  "Select a segment from the category configuration",
+					"header":  t('admin.datasets_ui.select_segment_header', {}, 'Select a segment from the category configuration'),
 					"content": select,
 					"destroy": true,
 				});
@@ -606,7 +625,7 @@ export const model = {
 
 						FLASH.push({
 							"type":    "warn",
-							"message": "Failed to parse JSON from configuration overrides. Using an empty object.",
+							"message": t('admin.datasets_ui.overrides_json_parse_failed', {}, 'Failed to parse JSON from configuration overrides. Using an empty object.'),
 						});
 						co = {};
 					}
@@ -644,7 +663,7 @@ export const model = {
 			});
 
 			const d = ce('details');
-			d.append(ce('summary', ce('label', ce('a', 'permissions', { "href": `./?model=datasets_permissions&dataset_id=${object.data.id}` }))));
+			d.append(ce('summary', ce('label', ce('a', t('admin.datasets_ui.permissions', {}, 'permissions'), { "href": `./?model=datasets_permissions&dataset_id=${object.data.id}` }))));
 
 			const x = ce('div', null, { "id": "badges" });
 			x.append(...permissions.map(f => ce('span', `${f.user.email} (${f.type})`, { "class": "badge" })));
@@ -652,14 +671,14 @@ export const model = {
 			d.append(x);
 
 			if (permissions.length === 0)
-				x.append(ce('p', "No users have special permissions"));
+				x.append(ce('p', t('admin.datasets_ui.no_special_permissions', {}, 'No users have special permissions')));
 
 			qs('fieldset', form).append(d);
 		},
 		async function follows(object, form) {
 			const follows = await API.get('follows', { "dataset_id": `eq.${object.data.id}` });
 			const d = ce('details');
-			const s = ce('summary', ce('label', ce('a', 'access', { "href": `./?model=follows&dataset_id=${object.data.id}` })));
+			const s = ce('summary', ce('label', ce('a', t('admin.datasets_ui.access', {}, 'access'), { "href": `./?model=follows&dataset_id=${object.data.id}` })));
 			d.append(s);
 
 			const x = ce('div', null, { "id": "badges" });
@@ -668,7 +687,7 @@ export const model = {
 			d.append(x);
 
 			if (follows.length === 0)
-				x.append(ce('p', "No followers"));
+				x.append(ce('p', t('admin.datasets_ui.no_followers', {}, 'No followers')));
 
 			qs('fieldset', form).append(d);
 		},
@@ -731,10 +750,10 @@ export const collection = {
 export async function header() {
 	if (geography_id) {
 		const name = (await API.get('geographies', { "select": ['name'], "id": `eq.${geography_id}` }, { "one": true }))['name'];
-		return `${name} - datasets`;
+		return t('admin.datasets_ui.header', { "name": name }, '{{name}} - datasets');
 	} else if (category_id) {
 		const name = (await API.get('categories', { "select": ['name'], "id": `eq.${category_id}` }, { "one": true }))['name'];
-		return `${name} - datasets`;
+		return t('admin.datasets_ui.header', { "name": name }, '{{name}} - datasets');
 	}
 };
 
@@ -742,9 +761,9 @@ export async function init() {
 	if (!geography_id) return true;
 
 	function dump_table() {
-		const a = ce('button', ce('i', null, { "class": 'bi-download', "title": 'Dump Table' }));
+		const a = ce('button', ce('i', null, { "class": 'bi-download', "title": t('admin.datasets_ui.dump_table', {}, 'Dump Table') }));
 
-		const meta = Object.keys(model.schema.metadata.schema).map(t => t+":metadata->>"+t);
+		const meta = Object.keys(model.schema.metadata.schema).map(k => k+":metadata->>"+k);
 
 		a.onclick = _ => API.get('datasets', {
 			"select": [
@@ -841,8 +860,8 @@ async function source_files_validate(newdata, data) {
 			else {
 				FLASH.push({
 					"type":    'error',
-					"title":   `Source Files are incomplete`,
-					"message": `A 'vectors' or 'csv' item is required.`,
+					"title":   t('admin.datasets_ui.source_files_incomplete', {}, 'Source Files are incomplete'),
+					"message": t('admin.datasets_ui.vectors_or_csv_required', {}, "A 'vectors' or 'csv' item is required."),
 				});
 
 				return false;
@@ -861,8 +880,8 @@ async function source_files_validate(newdata, data) {
 			else {
 				FLASH.push({
 					"type":    'error',
-					"title":   `Source Files are incomplete`,
-					"message": `A 'raster' or 'csv' item is required.`,
+					"title":   t('admin.datasets_ui.source_files_incomplete', {}, 'Source Files are incomplete'),
+					"message": t('admin.datasets_ui.raster_or_csv_required', {}, "A 'raster' or 'csv' item is required."),
 				});
 
 				return false;
@@ -880,8 +899,8 @@ async function source_files_validate(newdata, data) {
 
 			FLASH.push({
 				"type":    'error',
-				"title":   `Source Files are incomplete`,
-				"message": `A '${r}' item is missing.`,
+				"title":   t('admin.datasets_ui.source_files_incomplete', {}, 'Source Files are incomplete'),
+				"message": t('admin.datasets_ui.source_item_missing', { "func": r }, "A '{{func}}' item is missing."),
 			});
 		}
 	}
@@ -906,8 +925,11 @@ async function vectors_csv_validate(newdata, data) {
 
 		FLASH.push({
 			"type":    'error',
-			"title":   "Vectors Configuration",
-			"message": `CSV file rows count (${newdata._csv.length - 1}) and Vectors features count (${data._features.length}) must match`,
+			"title":   t('admin.datasets_ui.vectors_configuration', {}, 'Vectors Configuration'),
+			"message": t('admin.datasets_ui.csv_rows_features_mismatch', {
+				"rows":     newdata._csv.length - 1,
+				"features": data._features.length,
+			}, 'CSV file rows count ({{rows}}) and Vectors features count ({{features}}) must match'),
 		});
 
 		return false;
@@ -925,20 +947,18 @@ async function timeline_validate(newdata, data) {
 		.then(r => r.text())
 		.then(r => newdata._csv = parse_csv(r));
 
-	const t = newdata._csv[0];
+	const columns = newdata._csv[0];
 
-	const _c = c.filter(e => t.indexOf(e) < 0);
-	const _t = t.filter(e => c.indexOf(e) < 0);
+	const _c = c.filter(e => columns.indexOf(e) < 0);
+	const _t = columns.filter(e => c.indexOf(e) < 0);
 
 	if (_c.length > 0) {
 		FLASH.clear();
 
 		FLASH.push({
 			"type":    'error',
-			"title":   "Configuration",
-			"message": `CSV file should have the following columns:
-
-${_c}`,
+			"title":   t('admin.datasets_ui.configuration', {}, 'Configuration'),
+			"message": t('admin.datasets_ui.csv_missing_columns', { "columns": _c }, 'CSV file should have the following columns:\n\n{{columns}}'),
 		});
 
 		return false;
@@ -951,10 +971,8 @@ ${_c}`,
 
 		FLASH.push({
 			"type":    'error',
-			"title":   "Configuration",
-			"message": `CSV file has some unknown columns:
-
-${_t}`,
+			"title":   t('admin.datasets_ui.configuration', {}, 'Configuration'),
+			"message": t('admin.datasets_ui.csv_unknown_columns', { "columns": _t }, 'CSV file has some unknown columns:\n\n{{columns}}'),
 		});
 
 		return false;
@@ -972,10 +990,8 @@ function vectors_configuration_validate(newdata, data) {
 
 		FLASH.push({
 			"type":    'error',
-			"title":   "Vectors Configuration",
-			"message": `This datasets does not need any of it.
-
-Just delete it. `,
+			"title":   t('admin.datasets_ui.vectors_configuration', {}, 'Vectors Configuration'),
+			"message": t('admin.datasets_ui.vectors_configuration_unnecessary', {}, 'This datasets does not need any of it.\n\nJust delete it. '),
 		});
 
 		return false;
@@ -988,10 +1004,8 @@ Just delete it. `,
 
 		FLASH.push({
 			"type":    'error',
-			"title":   "Vectors Configuration",
-			"message": `Outlines do not need any of it.
-
-Just delete it. `,
+			"title":   t('admin.datasets_ui.vectors_configuration', {}, 'Vectors Configuration'),
+			"message": t('admin.datasets_ui.outlines_vectors_configuration_unnecessary', {}, 'Outlines do not need any of it.\n\nJust delete it. '),
 		});
 
 		return false;
@@ -1005,7 +1019,7 @@ Just delete it. `,
 
 	const v = data.type === 'polygons-valued';
 
-	const t = data.type === 'polygons-timeline';
+	const timeline = data.type === 'polygons-timeline';
 
 	const vb = or(v,b);
 
@@ -1014,10 +1028,11 @@ Just delete it. `,
 
 		FLASH.push({
 			"type":    'error',
-			"title":   `Vectors Configuration -> ${p}`,
-			"message": `'${n}' attribute does not belong.
-
-Available values are: ${selected.join(', ')}`,
+			"title":   t('admin.datasets_ui.vectors_configuration_section', { "section": p }, 'Vectors Configuration -> {{section}}'),
+			"message": t('admin.datasets_ui.attribute_not_in_set', {
+				"name":   n,
+				"values": selected.join(', '),
+			}, "'{{name}}' attribute does not belong.\n\nAvailable values are: {{values}}"),
 		});
 
 		return false;
@@ -1028,10 +1043,11 @@ Available values are: ${selected.join(', ')}`,
 
 		FLASH.push({
 			"type":    'error',
-			"title":   `Vectors Configuration -> ${p}`,
-			"message": `'${n}' attribute does not belong.
-
-Available values are: ${data._existing_columns.join(', ')}`,
+			"title":   t('admin.datasets_ui.vectors_configuration_section', { "section": p }, 'Vectors Configuration -> {{section}}'),
+			"message": t('admin.datasets_ui.attribute_not_in_set', {
+				"name":   n,
+				"values": data._existing_columns.join(', '),
+			}, "'{{name}}' attribute does not belong.\n\nAvailable values are: {{values}}"),
 		});
 
 		return false;
@@ -1042,10 +1058,8 @@ Available values are: ${data._existing_columns.join(', ')}`,
 
 		FLASH.push({
 			"type":    'error',
-			"title":   `Vectors Configuration -> ${p}`,
-			"message": `Unnecessary attribute.
-
-Just delete it. `,
+			"title":   t('admin.datasets_ui.vectors_configuration_section', { "section": p }, 'Vectors Configuration -> {{section}}'),
+			"message": t('admin.datasets_ui.unnecessary_attribute', {}, 'Unnecessary attribute.\n\nJust delete it. '),
 		});
 
 		return false;
@@ -1056,8 +1070,8 @@ Just delete it. `,
 
 		FLASH.push({
 			"type":    'error',
-			"title":   `Vectors Configuration -> ${p}`,
-			"message": `Attribute is required.`,
+			"title":   t('admin.datasets_ui.vectors_configuration_section', { "section": p }, 'Vectors Configuration -> {{section}}'),
+			"message": t('admin.datasets_ui.attribute_required', {}, 'Attribute is required.'),
 		});
 
 		return false;
@@ -1082,7 +1096,7 @@ Just delete it. `,
 	else if (vb) return reqerr("csv_column");
 
 	if (config.attributes_map) {
-		if (vb || t) return unnerr("attributes_map");
+		if (vb || timeline) return unnerr("attributes_map");
 
 		for (const n of config.attributes_map.map(a => a.dataset)) {
 			if (selected && !selected.includes(n))
@@ -1091,7 +1105,7 @@ Just delete it. `,
 	}
 
 	if (config.properties_search) {
-		if (vb || t) return unnerr("properties_search");
+		if (vb || timeline) return unnerr("properties_search");
 
 		for (const n of config.properties_search) {
 			if (selected && !selected.includes(n))
@@ -1100,7 +1114,7 @@ Just delete it. `,
 	}
 
 	if (config.features_specs) {
-		if (vb || t) return unnerr("features_specs");
+		if (vb || timeline) return unnerr("features_specs");
 
 		for (const n of config.features_specs.map(a => a.key)) {
 			if (selected && !selected.includes(n))
@@ -1117,8 +1131,8 @@ function deployments_public_content_date_validate(newdata) {
 	if (!newdata.metadata.content_date?.match('^[0-9]{4}$')) {
 		FLASH.push({
 			"type":    'error',
-			"title":   `Public Deployment + metadata -> content_date`,
-			"message": `Datasets that are going into public MUST have a single-year content date.`,
+			"title":   t('admin.datasets_ui.public_deployment_content_date_title', {}, 'Public Deployment + metadata -> content_date'),
+			"message": t('admin.datasets_ui.public_deployment_content_date_message', {}, 'Datasets that are going into public MUST have a single-year content date.'),
 		});
 
 		return false;
@@ -1173,15 +1187,15 @@ async function features_table_modal(url) {
 	}
 
 	if (is_points)
-		head.append(ce('th', "long/lat"));
+		head.append(ce('th', t('admin.datasets_ui.long_lat', {}, 'long/lat')));
 
 	rows.unshift(head);
 
 	content.append(head, ...rows);
 
-	let header = `${geojson.features.length} features.`;
+	let header = t('admin.datasets_ui.features_count', { "count": geojson.features.length }, '{{count}} features.');
 	if (geojson.features.length > trunc)
-		header += ` Showing ${trunc}.`;
+		header += t('admin.datasets_ui.showing_count', { "trunc": trunc }, ' Showing {{trunc}}.');
 
 	new modal({
 		"id":      'ds-features-table',
@@ -1270,10 +1284,8 @@ function mutant_configuration_validate(newdata, data) {
 	if (!m && c) {
 		FLASH.push({
 			"type":    'error',
-			"title":   `Mutant Configuration`,
-			"message": `Unnecessary attribute.
-
-Just delete it. `,
+			"title":   t('admin.datasets_ui.mutant_configuration', {}, 'Mutant Configuration'),
+			"message": t('admin.datasets_ui.unnecessary_attribute', {}, 'Unnecessary attribute.\n\nJust delete it. '),
 		});
 
 		return false;
@@ -1284,8 +1296,8 @@ Just delete it. `,
 	if (!c) {
 		FLASH.push({
 			"type":    'error',
-			"title":   "Mutant Configuration",
-			"message": `mutant datasets require it`,
+			"title":   t('admin.datasets_ui.mutant_configuration', {}, 'Mutant Configuration'),
+			"message": t('admin.datasets_ui.mutant_requires_configuration', {}, 'mutant datasets require it'),
 		});
 
 		return false;
@@ -1294,8 +1306,8 @@ Just delete it. `,
 	if (!maybe(c, 'hosts', 'length')) {
 		FLASH.push({
 			"type":    'error',
-			"title":   "Mutant Configuration",
-			"message": `mutant_datasets -> hosts should have non-zero length`,
+			"title":   t('admin.datasets_ui.mutant_configuration', {}, 'Mutant Configuration'),
+			"message": t('admin.datasets_ui.mutant_hosts_length', {}, 'mutant_datasets -> hosts should have non-zero length'),
 		});
 
 		return false;

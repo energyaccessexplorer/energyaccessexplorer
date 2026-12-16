@@ -186,9 +186,10 @@ cross-compiling happens here. Details in `deploy/README.md`.
 - Every app's version is the last commit touching its directory, so a commit
   elsewhere leaves its Worker alone.
 - Website changes (`website/`) are **not** watched: only `tool/src`,
-  `tool/stylesheets`, `tool/views` and `admin/src` are rebuilt by the watcher.
-  Run `bmake` in `website/` after edits. `common/` and `login/` have no build —
-  the dev-server serves their working copies at `/common/` and `/login/`.
+  `tool/stylesheets`, `tool/views`, `locales` and `admin/src` are rebuilt by
+  the watcher. Run `bmake` in `website/` after edits. `common/` and `login/`
+  have no build — the dev-server serves their working copies at `/common/` and
+  `/login/`.
 - If a build breaks and the watcher stops picking up changes, fix it and then
   **restart your dev-server** — the watcher won't recover on its own. While it
   is broken, run `bmake` directly in the affected app (`tool/`, `admin/` or

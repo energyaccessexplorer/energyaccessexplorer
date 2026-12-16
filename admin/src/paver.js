@@ -9,6 +9,11 @@ import {
 } from './socket.js';
 
 import {
+	t,
+	t_text,
+} from './i18n.js';
+
+import {
 	and,
 	ce,
 	maybe,
@@ -45,9 +50,9 @@ export function server_check() {
 	}).then(r => {
 		if (!r.ok) {
 			FLASH.push({
-				"title":   "Could not connect to Paver",
+				"title":   t('admin.paver.could_not_connect', {}, 'Could not connect to Paver'),
 				"type":    "error",
-				"message": `Status code ${r.status}`,
+				"message": t('admin.paver.status_code', { status: r.status }, 'Status code {{status}}'),
 				"timeout": 0,
 			});
 		}
@@ -80,7 +85,7 @@ async function payload_fill($, payload, datasets_func) {
 	payload.dataseturl = maybe($.source_files.find(x => x.func === datasets_func), 'endpoint');
 
 	if (!payload.dataseturl) {
-		alert(`Could not get endpoint for the ${datasets_func} source file. Check that...`);
+		alert(t('admin.paver.missing_source_endpoint', { func: datasets_func }, 'Could not get endpoint for the {{func}} source file. Check that...'));
 		return false;
 	}
 
@@ -92,7 +97,7 @@ async function payload_fill($, payload, datasets_func) {
 	const rid = maybe(r, 'configuration', 'divisions', 0, 'dataset_id');
 
 	if (!rid) {
-		alert(`MISSING: ${r.name} -> configuration -> divisions -> 0 -> dataset_id`);
+		alert(t_text('admin.paver.missing_configuration_dataset', { name: r.name }, 'MISSING: {{name}} -> configuration -> divisions -> 0 -> dataset_id'));
 		return false;
 	}
 
@@ -116,11 +121,11 @@ async function payload_fill($, payload, datasets_func) {
 	}, { "one": true });
 
 	if (and($.type.match('raster'), !maybe(cat, 'raster', 'paver'))) {
-		const msg = `'${$.category_name}' category raster->paver configuration is not setup!`;
+		const msg = t('admin.paver.raster_config_missing', { category: $.category_name }, "'{{category}}' category raster->paver configuration is not setup!");
 
 		FLASH.push({
 			"type":    'error',
-			"title":   "Configuration error",
+			"title":   t('admin.paver.configuration_error', {}, 'Configuration error'),
 			"message": msg,
 		});
 
@@ -177,7 +182,7 @@ export async function routine(obj, { edit_modal, pre }) {
 			fn = csv_points;
 			datasets_func = 'csv';
 			template = 'datasets/paver-csv-points.html';
-			header = "CSV -> points";
+			header = t('admin.paver.header_csv_points', {}, 'CSV -> points');
 
 			break;
 		}
@@ -189,7 +194,7 @@ export async function routine(obj, { edit_modal, pre }) {
 		fn = clip_proximity;
 		datasets_func = 'vectors';
 		template = 'datasets/paver-clip-proximity.html';
-		header = "Clip Proximity";
+		header = t('admin.paver.header_clip_proximity', {}, 'Clip Proximity');
 		break;
 	}
 
@@ -197,7 +202,7 @@ export async function routine(obj, { edit_modal, pre }) {
 		fn = simplify;
 		datasets_func = 'vectors';
 		template = 'datasets/paver-simplify.html';
-		header = "Simplify";
+		header = t('admin.paver.header_simplify', {}, 'Simplify');
 		break;
 	}
 
@@ -206,11 +211,11 @@ export async function routine(obj, { edit_modal, pre }) {
 		template = 'datasets/paver-boundaries.html';
 
 		if (data.category_name === 'boundaries') {
-			header = "Admin Boundaries";
+			header = t('admin.paver.header_admin_boundaries', {}, 'Admin Boundaries');
 			fn = admin_boundaries;
 		}
 		else if (data.category_name === 'outline') {
-			header = "Outline";
+			header = t('admin.paver.header_outline', {}, 'Outline');
 			fn = outline;
 		}
 		break;
@@ -220,7 +225,7 @@ export async function routine(obj, { edit_modal, pre }) {
 		datasets_func = 'raster';
 		template = 'datasets/paver-crop-raster.html';
 		fn = crop_raster;
-		header = "Crop Raster";
+		header = t('admin.paver.header_crop_raster', {}, 'Crop Raster');
 		break;
 	}
 
@@ -230,7 +235,7 @@ export async function routine(obj, { edit_modal, pre }) {
 			fn = csv_raster;
 			datasets_func = 'csv';
 			template = 'datasets/paver-csv-raster.html';
-			header = "CSV -> raster";
+			header = t('admin.paver.header_csv_raster', {}, 'CSV -> raster');
 
 			break;
 		}
@@ -238,7 +243,7 @@ export async function routine(obj, { edit_modal, pre }) {
 		datasets_func = 'raster';
 		template = 'datasets/paver-crop-raster.html';
 		fn = crop_raster;
-		header = "Crop Raster";
+		header = t('admin.paver.header_crop_raster', {}, 'Crop Raster');
 		break;
 	}
 
@@ -254,7 +259,7 @@ export async function routine(obj, { edit_modal, pre }) {
 		flag(data.id);
 
 		return {
-			"error":   "Failed. Looks like a configuration error.",
+			"error":   t('admin.paver.config_failed', {}, 'Failed. Looks like a configuration error.'),
 			"routine": fn.name,
 			payload,
 		};
@@ -286,7 +291,7 @@ export async function routine(obj, { edit_modal, pre }) {
 		e.preventDefault();
 
 		p.innerText = "";
-		b.innerText = "Paving...";
+		b.innerText = t('admin.paver.paving', {}, 'Paving...');
 		b.setAttribute('disabled', '');
 
 		await go()
@@ -322,7 +327,7 @@ export async function routine(obj, { edit_modal, pre }) {
 
 				if (tree.length <= 1) return;
 
-				if (!confirm(`Inherit to ${tree.length - 1} subgeographies?`)) return;
+				if (!confirm(t('admin.paver.inherit_confirm', { count: tree.length - 1 }, 'Inherit to {{count}} subgeographies?'))) return;
 
 				let count = 0;
 				for await (const b of tree) {
@@ -339,7 +344,7 @@ export async function routine(obj, { edit_modal, pre }) {
 					const rid = maybe(g, 'configuration', 'divisions', 0, 'dataset_id');
 
 					if (!rid) {
-						alert(`MISSING: ${g.name} -> configuration -> divisions -> 0 -> dataset_id`);
+						alert(t_text('admin.paver.missing_configuration_dataset', { name: g.name }, 'MISSING: {{name}} -> configuration -> divisions -> 0 -> dataset_id'));
 						continue;
 					}
 
@@ -370,7 +375,7 @@ export async function routine(obj, { edit_modal, pre }) {
 					let ds = await API.get('datasets', opts);
 
 					count += 1;
-					document.querySelector('#infopre').innerText = `Pavering ${g.name} (${count}/${tree.length - 1})\n\n`;
+					document.querySelector('#infopre').innerHTML = t('admin.paver.pavering_progress', { name: g.name, count, total: tree.length - 1 }, 'Pavering {{name}} ({{count}}/{{total}})') + '\n\n';
 
 					if (ds.length === 0) {
 						const o = new dt.object({
@@ -392,7 +397,7 @@ export async function routine(obj, { edit_modal, pre }) {
 			});
 
 		b.removeAttribute('disabled');
-		b.innerText = "Pave it!";
+		b.innerText = t('admin.paver.pave_it', {}, 'Pave it!');
 	};
 
 	paver_modal.show();
@@ -458,8 +463,8 @@ async function submit(routine, dataset_id, payload, { paver_modal, pre }) {
 
 		FLASH.push({
 			"type":    'error',
-			"title":   `${routine} failed`,
-			"message": "Inspect the error messages",
+			"title":   t('admin.paver.routine_failed', { routine }, '{{routine}} failed'),
+			"message": t('admin.paver.inspect_error_messages', {}, 'Inspect the error messages'),
 		});
 
 		return null;
@@ -473,12 +478,12 @@ async function submit(routine, dataset_id, payload, { paver_modal, pre }) {
 				r = await fetch(url, opts);
 			} catch (err) {
 				if (++failures > 60) {
-					log(`PAVER UNREACHABLE: ${err.message}`);
+					log(t_text('admin.paver.paver_unreachable_message', { message: err.message }, 'PAVER UNREACHABLE: {{message}}'));
 
-					return fail({ "error": `Paver unreachable: ${err.message}` });
+					return fail({ "error": t('admin.paver.unreachable_message', { message: err.message }, 'Paver unreachable: {{message}}') });
 				}
 
-				log(`Connection dropped (${err.message}). Re-attaching...`);
+				log(t_text('admin.paver.connection_dropped', { message: err.message }, 'Connection dropped ({{message}}). Re-attaching...'));
 
 				await sleep(5000);
 				continue;
@@ -494,12 +499,12 @@ async function submit(routine, dataset_id, payload, { paver_modal, pre }) {
 			// restarting): retry like a dropped connection
 			if (r.status === 502 || r.status === 504) {
 				if (++failures > 60) {
-					log(`PAVER UNREACHABLE: ${r.status}`);
+					log(t_text('admin.paver.paver_unreachable_status', { status: r.status }, 'PAVER UNREACHABLE: {{status}}'));
 
-					return fail({ "error": `Paver unreachable: ${r.status}` });
+					return fail({ "error": t('admin.paver.unreachable_status', { status: r.status }, 'Paver unreachable: {{status}}') });
 				}
 
-				log(`Paver unreachable (${r.status}). Re-attaching...`);
+				log(t_text('admin.paver.paver_unreachable_retry', { status: r.status }, 'Paver unreachable ({{status}}). Re-attaching...'));
 
 				await sleep(5000);
 				continue;
@@ -641,8 +646,8 @@ async function csv_points($, payload, { paver_modal }) {
 			if ($._available_properties.indexOf(p) < 0) {
 				FLASH.push({
 					"type":    'error',
-					"title":   "Incorrect long/lat Selection",
-					"message": `Attribute '${p}' does not exist.`,
+					"title":   t('admin.paver.incorrect_lnglat_selection', {}, 'Incorrect long/lat Selection'),
+					"message": t('admin.paver.attribute_missing', { attribute: p }, "Attribute '{{attribute}}' does not exist."),
 				});
 
 				qs('[type="submit"]', paver_modal.footer).removeAttribute('disabled');
@@ -651,12 +656,12 @@ async function csv_points($, payload, { paver_modal }) {
 			}
 		}
 
-		for (const p of payload.fields.split(',').filter(t => t !== "")) {
+		for (const p of payload.fields.split(',').filter(field => field !== "")) {
 			if ($._available_properties.indexOf(p) < 0) {
 				FLASH.push({
 					"type":    'error',
-					"title":   "Incorrect Fields Selection",
-					"message": `Attribute '${p}' does not exist.`,
+					"title":   t('admin.paver.incorrect_fields_selection', {}, 'Incorrect Fields Selection'),
+					"message": t('admin.paver.attribute_missing', { attribute: p }, "Attribute '{{attribute}}' does not exist."),
 				});
 
 				qs('[type="submit"]', paver_modal.footer).removeAttribute('disabled');
@@ -685,8 +690,8 @@ async function csv_raster($, payload, { paver_modal }) {
 			if ($._available_properties.indexOf(p) < 0) {
 				FLASH.push({
 					"type":    'error',
-					"title":   "Incorrect long/lat Selection",
-					"message": `Attribute '${p}' does not exist.`,
+					"title":   t('admin.paver.incorrect_lnglat_selection', {}, 'Incorrect long/lat Selection'),
+					"message": t('admin.paver.attribute_missing', { attribute: p }, "Attribute '{{attribute}}' does not exist."),
 				});
 
 				qs('[type="submit"]', paver_modal.footer).removeAttribute('disabled');
@@ -816,8 +821,8 @@ export async function subgeographies(obj, { divisions }) {
 	const names_select = qs('[name=subgeography_names]', f);
 
 	qs('[name=multiselect_hint]', f).textContent = navigator.platform.startsWith('Mac')
-		? "⌘-click to toggle areas, ⇧-click to select a range"
-		: "Ctrl-click to toggle areas, Shift-click to select a range";
+		? t('admin.paver.multiselect_hint_mac', {}, '⌘-click to toggle areas, ⇧-click to select a range')
+		: t('admin.paver.multiselect_hint', {}, 'Ctrl-click to toggle areas, Shift-click to select a range');
 
 	level_select.append(...divisions.map(d => ce('option', d.name, { "value": d.level })));
 
@@ -840,7 +845,7 @@ export async function subgeographies(obj, { divisions }) {
 
 			FLASH.push({
 				"type":    'error',
-				"title":   `Could not load division '${division.name}'`,
+				"title":   t('admin.paver.could_not_load_division', { name: division.name }, "Could not load division '{{name}}'"),
 				"message": err.message,
 			});
 
@@ -850,7 +855,7 @@ export async function subgeographies(obj, { divisions }) {
 		current = Object.assign({ "level": division.level }, loaded);
 
 		names_select.append(
-			ce('option', "All", { "value": "" }),
+			ce('option', t('admin.paver.all', {}, 'All'), { "value": "" }),
 			...loaded.table.map(row => ce('option', row[loaded.csv.column], { "value": row[loaded.csv.id] })),
 		);
 
@@ -911,7 +916,7 @@ export async function subgeographies(obj, { divisions }) {
 				if (failed.length)
 					FLASH.push({
 						"type":    'error',
-						"title":   "Could not create some subgeographies",
+						"title":   t('admin.paver.could_not_create_some_subgeographies', {}, 'Could not create some subgeographies'),
 						"message": failed.join(', '),
 					});
 			})
@@ -920,7 +925,7 @@ export async function subgeographies(obj, { divisions }) {
 
 				FLASH.push({
 					"type":    'error',
-					"title":   "Could not create subgeographies",
+					"title":   t('admin.paver.could_not_create_subgeographies', {}, 'Could not create subgeographies'),
 					"message": err.message,
 				});
 			});

@@ -1,8 +1,10 @@
 import deployment_options from './deployment-options.js';
 
+import { t } from './i18n.js';
+
 export const base = 'access';
 
-export const header = "Access";
+export const header = t('admin.access.header');
 
 export const model = {
 	"base": base,

@@ -290,7 +290,6 @@ nav.about,About,À propos,关于
 nav.get_involved,Get Involved,Soyez impliqué,参与其中
 nav.user_stories,User Stories,Témoignages des utilisateurs,用户故事
 nav.partners,Partners,Partenaires,合作伙伴
-nav.login,Login,Connexion,登录
 overlay.initialising_mapbox,Initialising mapbox...,Initialisation de la carte...,初始化 Mapbox...
 overlay.setting_up_datasets,Setting up datasets...,Configuration des jeux de données...,正在设置数据集...
 overlay.setting_up_ui,Setting up UI elements...,Configuration de l'interface...,正在设置 UI 元素...
@@ -527,3 +526,601 @@ timeline.trend.subtitle_location,Showing trend for {{location}} between {{from}}
 timeline.trend.clear_location,Show all,Tout afficher,显示全部
 timeline.trend.about,"Trend lines show how each active timeline dataset's value has changed across the years available for this geography, averaged across the whole selected area.","Les lignes de tendance montrent l'évolution de la valeur de chaque couche temporelle active au fil des années disponibles pour cette zone géographique, moyennée sur l'ensemble de la zone sélectionnée.","趋势线显示每个活跃时间轴数据集在该地理区域可用年份间的变化情况，数值为所选整个区域的平均值。"
 timeline.filtered_geographies.about,"This list shows every area that has data in at least one active timeline dataset, for the year currently selected.","Cette liste montre chaque zone disposant de données dans au moins une couche temporelle active, pour l'année actuellement sélectionnée.",此列表显示在当前所选年份至少有一个活跃时间轴数据集含有数据的每个区域。
+admin.locale.picker_label,Language,Langue,语言
+admin.locale.unsaved_confirm,This form has unsaved changes. Change language and discard them?,Ce formulaire contient des modifications non enregistrées. Changer de langue et les abandonner ?,此表单有未保存的更改。要更改语言并放弃这些更改吗？
+admin.access.circle.label,circle,Cercle d'accès,访问分组
+admin.access.col_circle,Circle,Cercle,圈子
+admin.access.col_deployment,Deployment,Déploiement,部署
+admin.access.col_user,User ID,ID utilisateur,用户 ID
+admin.access.deployment.label,deployment,Déploiement,部署
+admin.access.header,Access,Accès,访问权限
+admin.access.user_id.label,user_id,ID de l'utilisateur,用户 ID
+admin.analytics.header,Analytics,Statistiques,统计分析
+admin.analytics.header_snapshots,Analytics ({{count}} snapshots),Statistiques ({{count}} instantanés),统计分析（{{count}} 个快照）
+admin.categories.analysis.aggregation.hint,Aggregation func used in the admin boundaries analysis,Fonction d'agrégation utilisée dans l'analyse des limites administratives,用于行政边界分析的聚合函数
+admin.categories.analysis.aggregation.label,aggregation,Agrégation,聚合
+admin.categories.analysis.index.hint,Analysis index of the category,Indice d'analyse de la catégorie,类别的分析指数
+admin.categories.analysis.index.label,index,Indice,指数
+admin.categories.analysis.indexes.*.index.hint,Other analysis indexes that apply,Autres indices d'analyse applicables,其他适用的分析指数
+admin.categories.analysis.indexes.*.index.label,index,Indice,指数
+admin.categories.analysis.indexes.*.invert.hint,"If a higher value of the select category, imply a lower value for the index, then enable ""invert"". For instance","Si une valeur plus élevée de la catégorie sélectionnée implique une valeur plus faible pour l'indice, activez « invert ». Par exemple",如果所选类别的值越高、指数值越低，则启用“invert”。例如
+admin.categories.analysis.indexes.*.invert.label,invert,Inverser,反转
+admin.categories.analysis.indexes.*.scale.hint,Functionality of index according to data type and preference,Fonctionnalité de l'indice selon le type de données et la préférence,指数根据数据类型和偏好的功能
+admin.categories.analysis.indexes.*.scale.label,functionality,Fonctionnalité,功能
+admin.categories.analysis.indexes.label,indexes,Indices,指数
+admin.categories.analysis.intervals.label,intervals,Intervalles,区间
+admin.categories.analysis.label,Analysis configuration,Configuration de l'analyse,分析配置
+admin.categories.analysis.weight.hint,Level of importance of the dataset in analysis,Niveau d'importance du jeu de données dans l'analyse,数据集在分析中的重要性级别
+admin.categories.analysis.weight.label,weight,Pondération,权重
+admin.categories.colorstops.hint,Configuration of colorstops. Left first (top). Right last (bottom),Configuration des arrêts de couleur. Le premier à gauche (en haut). Le dernier à droite (en bas),色标配置。第一个在左侧（顶部）。最后一个在右侧（底部）
+admin.categories.colorstops.label,colorstops,Arrêts de couleur,色标
+admin.categories.controls.label,controls,Contrôles,控件
+admin.categories.controls.path.hint,Branch and Subbranch of the category,Branche et sous-branche de la catégorie,类别的分支和子分支
+admin.categories.controls.path.label,path,Chemin,路径
+admin.categories.controls.path_translations.*.label.label,Label,Libellé,标签
+admin.categories.controls.path_translations.*.original_slug.label,original_slug,Slug d'origine,原始 slug
+admin.categories.controls.path_translations.*.slug.label,slug,Slug,slug
+admin.categories.controls.path_translations.label,Path labels,Libellés des chemins,路径标签
+admin.categories.controls.range.hint,Configuration of scroll range type,Configuration du type de plage de défilement,滚动范围类型配置
+admin.categories.controls.range.label,range,Plage,范围
+admin.categories.controls.range_label.hint,Configuration of scroll range label,Configuration du libellé de la plage de défilement,滚动范围标签配置
+admin.categories.controls.range_label.label,range_label,Libellé de la plage,范围标签
+admin.categories.controls.range_steps.hint,Configuration of scroll range steps (optional),Configuration des pas de la plage de défilement (facultatif),滚动范围步长配置（可选）
+admin.categories.controls.range_steps.label,range_steps,Pas de la plage,范围步长
+admin.categories.controls.weight.label,weight,Pondération,权重
+admin.categories.created.label,Created,Créé,创建时间
+admin.categories.created_by.label,Created by,Créé par,创建者
+admin.categories.csv.enabled.hint,If enabled category includes a CSV file,"Si activé, la catégorie inclut un fichier CSV",若启用，类别包含一个 CSV 文件
+admin.categories.csv.enabled.label,enabled,Activé,已启用
+admin.categories.csv.label,CSV configuration,Configuration CSV,CSV 配置
+admin.categories.description.hint,Description of the category and its use,Description de la catégorie et de son utilisation,类别及其用途的描述
+admin.categories.description.label,Description,Description,描述
+admin.categories.domain.label,domain,Domaine de valeurs,值域
+admin.categories.domain.max.hint,maximum category value,Valeur maximale de la catégorie,类别最大值
+admin.categories.domain.max.label,max,Max,最大值
+admin.categories.domain.min.hint,minimum category value,Valeur minimale de la catégorie,类别最小值
+admin.categories.domain.min.label,min,Min,最小值
+admin.categories.domain_init.label,domain_init,Initialisation du domaine,值域初始化
+admin.categories.domain_init.max.hint,Preset maximum initialization value (optional),Valeur d'initialisation maximale prédéfinie (facultatif),预设的最大初始化值（可选）
+admin.categories.domain_init.max.label,max,Maximum,最大值
+admin.categories.domain_init.min.hint,Preset minimum initialization value (optional),Valeur d'initialisation minimale prédéfinie (facultatif),预设的最小初始化值（可选）
+admin.categories.domain_init.min.label,min,Min,最小值
+admin.categories.mutant.label,mutant,Mutant,变异
+admin.categories.name.label,Name,Nom,名称
+admin.categories.name_long.label,Long Name,Nom complet,全称
+admin.categories.raster.intervals.hint,Configuration of intervals for a TIFF file,Configuration des intervalles pour un fichier TIFF,TIFF 文件的区间配置
+admin.categories.raster.intervals.label,intervals,Intervalles,区间
+admin.categories.raster.label,Raster configuration,Configuration raster,栅格配置
+admin.categories.raster.paver.label,paver,Paver,Paver
+admin.categories.raster.paver.nodata.hint,No data values setting for PAVER processing,Paramètre de valeurs sans données pour le traitement par PAVER,PAVER 处理的无数据值设置
+admin.categories.raster.paver.nodata.label,nodata,Valeur sans données,无数据值
+admin.categories.raster.paver.numbertype.hint,Number type setting for PAVER processing,Réglage du type numérique pour le traitement PAVER,PAVER 处理的数值类型设置
+admin.categories.raster.paver.numbertype.label,numbertype,Type de nombre,数值类型
+admin.categories.raster.paver.resample.hint,Resample setting for PAVER processing,Réglage du rééchantillonnage pour le traitement PAVER,PAVER 处理的重新采样设置
+admin.categories.raster.paver.resample.label,resample,Rééchantillonnage,重采样
+admin.categories.raster.proximity.label,proximity,Proximité,邻近度
+admin.categories.timeline.enabled.hint,For data with historical timeline component (optional),Pour les données avec une composante chronologique historique (facultatif),用于含历史时间轴组件的数据（可选）
+admin.categories.timeline.enabled.label,enabled,Activé,启用
+admin.categories.timeline.label,Timeline configuration,Configuration de la chronologie,时间轴配置
+admin.categories.unit.label,Unit,Unité,单位
+admin.categories.updated.label,Last update,Dernière mise à jour,最后更新
+admin.categories.updated_by.label,Last update by,Dernière mise à jour par,最后更新者
+admin.categories.vectors.dasharray.hint,Lines only,Lignes uniquement,仅线条
+admin.categories.vectors.dasharray.label,dasharray,Motif de tirets,虚线样式
+admin.categories.vectors.fill.hint,Applies to polygons and points,S'applique aux polygones et aux points,适用于多边形和点
+admin.categories.vectors.fill.label,fill,Remplissage,填充
+admin.categories.vectors.label,Vectors configuration,Configuration des vecteurs,矢量配置
+admin.categories.vectors.opacity.hint,Applies to polygons and points,S'applique aux polygones et aux points,适用于多边形和点
+admin.categories.vectors.opacity.label,opacity,Opacité,不透明度
+admin.categories.vectors.paver.label,paver,Paver,Paver
+admin.categories.vectors.paver.simplify.hint,The tolerance value given to the simplification algorithm,Valeur de tolérance fournie à l'algorithme de simplification,赋予简化算法的容差值
+admin.categories.vectors.paver.simplify.label,simplify,Simplification,简化
+admin.categories.vectors.radius.hint,Refers to the radius size only for point features.,Se rapporte à la taille du rayon uniquement pour les entités ponctuelles.,仅适用于点要素的半径大小。
+admin.categories.vectors.radius.label,radius,Rayon,半径
+admin.categories.vectors.shape_type.hint,GeoJSON file shape type,Type de forme du fichier GeoJSON,GeoJSON 文件的形状类型
+admin.categories.vectors.shape_type.label,shape_type,Type de forme,形状类型
+admin.categories.vectors.stroke-width.hint,"The width of linear features, or borders for point. Does not apply for polygon features.","La largeur des entités linéaires, ou des bordures pour les points. Ne s'applique pas aux polygones.",线状要素的宽度，或点的边框宽度。不适用于多边形要素。
+admin.categories.vectors.stroke-width.label,stroke-width,Largeur du trait,描边宽度
+admin.categories.vectors.stroke.hint,"Refers to the border color for point and polygon features, and to the line color for linear features.","Se rapporte à la couleur de bordure pour les entités ponctuelles et polygonales, et à la couleur de la ligne pour les entités linéaires.",指点和多边形要素的边框颜色，以及线要素的线条颜色。
+admin.categories.vectors.stroke.label,stroke,Trait,描边
+admin.categories_ui.analysis_config_error,Analysis configuration error,Erreur de configuration de l'analyse,分析配置错误
+admin.categories_ui.analysis_intervals_length,analysis->intervals should have length 6 to match EAE's analysis colour scheme.,analysis->intervals doit contenir 6 valeurs pour correspondre à la palette de couleurs d'analyse de l'EAE.,analysis->intervals 的长度应为 6，以匹配 EAE 分析配色方案。
+admin.categories_ui.col_datatype_unit,Datatype (Unit),Type de données (unité),数据类型（单位）
+admin.categories_ui.col_ds_count,DS count,Nombre de jeux de données,数据集数量
+admin.categories_ui.col_long_name,Long Name,Nom complet,全称
+admin.categories_ui.col_name,Name,Nom,名称
+admin.categories_ui.col_updated,Updated,Mis à jour,已更新
+admin.categories_ui.colorstops_length,Colorstops length must be greater or equal to the raster->intervals length and differ by less that 2,La longueur des arrêts de couleur doit être supérieure ou égale à celle de raster->intervals et en différer de moins de 2,色标长度必须大于或等于 raster->intervals 的长度，且两者相差小于 2
+admin.categories_ui.config_error,Configuration error,Erreur de configuration,配置错误
+admin.categories_ui.controls_config_error,Controls configuration error,Erreur de configuration des contrôles,控件配置错误
+admin.categories_ui.controls_path_length,Path length should be 0 or 2,La longueur du chemin doit être de 0 ou 2,路径长度应为 0 或 2
+admin.categories_ui.datasets,datasets,jeux de données,数据集
+admin.categories_ui.domain_init_slope,Domain and domain init must be both strictly decreasing or both strictly increasing,Le domaine et l'initialisation du domaine doivent être tous deux strictement décroissants ou tous deux strictement croissants,值域与值域初始化必须同为严格递减或同为严格递增
+admin.categories_ui.domain_init_within,Domain init values must be within domain values,Les valeurs d'initialisation du domaine doivent être comprises dans les valeurs du domaine,值域初始化值必须在值域范围内
+admin.categories_ui.dump_table,Dump Table,Exporter la table,导出表格
+admin.categories_ui.header,Categories,Catégories,类别
+admin.categories_ui.mutant_config_error,Mutant configuration error,Erreur de configuration mutant,变异配置错误
+admin.categories_ui.mutant_exclusive,"If mutant is set to 'true', no other (raster,vectors) configuration should be set","Si mutant vaut « true », aucune autre configuration (raster, vectors) ne doit être définie",如果 mutant 设为“true”，则不应设置其他（raster、vectors）配置
+admin.categories_ui.paver_config_error,Paver configuration error,Erreur de configuration de Paver,Paver 配置错误
+admin.categories_ui.raster_config_error,Raster configuration error,Erreur de configuration du raster,栅格配置错误
+admin.categories_ui.raster_domain_required,raster categories require a domain,Les catégories raster requièrent un domaine de valeurs,栅格类别需要值域
+admin.categories_ui.raster_forbidden,{{datatype}} categories should not have raster configuration,Les catégories {{datatype}} ne doivent pas avoir de configuration raster,{{datatype}} 类别不应包含栅格配置
+admin.categories_ui.raster_intervals_byte,Raster->invervals should match the Raster->paver->numbertype (Byte),Raster->intervals doit correspondre au Raster->paver->numbertype (Byte),Raster->intervals 应与 Raster->paver->numbertype（Byte）匹配
+admin.categories_ui.raster_intervals_domain,Raster->invervals first and last values should be within the domain,Les premières et dernières valeurs de Raster->intervals doivent être comprises dans le domaine de valeurs,Raster->intervals 的第一个和最后一个值应在值域范围内
+admin.categories_ui.raster_intervals_int,Raster->invervals should match the Raster->paver->numbertype (Int),Raster->intervals doit correspondre au Raster->paver->numbertype (Int),Raster->intervals 应与 Raster->paver->numbertype（Int）匹配
+admin.categories_ui.raster_intervals_monotonic,Raster->invervals should be strictly increasing or strictly decreasing,Raster->intervals doit être strictement croissant ou strictement décroissant,Raster->intervals 应严格递增或严格递减
+admin.categories_ui.raster_proximity_exclusive,"If raster->proximity is set to 'true', no other raster configuration should be set","Si raster->proximity vaut « true », aucune autre configuration raster ne doit être définie",如果 raster->proximity 设为“true”，则不应设置其他栅格配置
+admin.categories_ui.raster_required,{{datatype}} categories require a raster configuration,Les catégories {{datatype}} requièrent une configuration raster,{{datatype}} 类别需要栅格配置
+admin.categories_ui.vectors_config_error,Vectors configuration error,Erreur de configuration des vecteurs,矢量配置错误
+admin.categories_ui.vectors_lines_requirements,Vectors of shape type 'lines' must include stroke and stroke-width,Les vecteurs de type de forme « lines » doivent inclure stroke et stroke-width,形状类型为“lines”的矢量必须包含 stroke 和 stroke-width
+admin.categories_ui.vectors_no_paver,Vector categories do not require raster->paver,Les catégories vectorielles ne requièrent pas raster->paver,矢量类别不需要 raster->paver
+admin.categories_ui.vectors_points_requirements,Vectors of shape type 'points' must include radius and fill,Les vecteurs de type de forme « points » doivent inclure radius et fill,形状类型为“points”的矢量必须包含 radius 和 fill
+admin.categories_ui.vectors_polygons_requirements,Vectors of shape type 'polygons' must include fill,Les vecteurs de type de forme « polygons » doivent inclure fill,形状类型为“polygons”的矢量必须包含 fill
+admin.categories_ui.vectors_simplify_only_lines,vectors -> paver -> simplify is only required for polygons and lines,vectors -> paver -> simplify n'est requis que pour les polygones et les lignes,vectors -> paver -> simplify 仅适用于多边形和线条
+admin.datasets.category_id.label,Category,Catégorie,类别
+admin.datasets.category_overrides.hint,"Category overrides enable users to override category-level settings to customize dataset configuration for a specific geography. To override a category-level setting, import the GeoJSON section of interest, and enter the values to modify.","Les substitutions de catégorie permettent aux utilisateurs de remplacer les paramètres définis au niveau de la catégorie afin de personnaliser la configuration d'un jeu de données pour une géographie donnée. Pour remplacer un paramètre défini au niveau de la catégorie, importez la section GeoJSON concernée et saisissez les valeurs à modifier.",类别覆盖使用户能够覆盖类别级别的设置，从而为特定地理区域自定义数据集配置。要覆盖类别级别的设置，请导入所需的 GeoJSON 部分，并输入要修改的值。
+admin.datasets.category_overrides.label,Category Overrides,Surcharges de catégorie,类别覆盖
+admin.datasets.created.label,Created,Créé,创建时间
+admin.datasets.created_by.label,Created by,Créé par,创建者
+admin.datasets.deployment.hint,Select the environment(s) where the dataset will be deployed.,Sélectionnez le ou les environnements où le jeu de données sera déployé.,选择将部署该数据集的环境。
+admin.datasets.deployment.label,deployment,Déploiement,部署
+admin.datasets.flagged.hint,Flagging a dataset will automatically remove it from the public environment for revision. Flagged datasets can be reviewed in the protected environment. Unflagging does not add the dataset back into the public environment.,Signaler un jeu de données le retire automatiquement de l'environnement public pour révision. Les jeux de données signalés peuvent être examinés dans l'environnement protégé. Le fait de retirer le signalement ne remet pas le jeu de données dans l'environnement public.,标记数据集将自动将其从公共环境中移除以供修订。已标记的数据集可在受保护环境中查看。取消标记不会将数据集重新添加到公共环境。
+admin.datasets.flagged.label,flagged,Signalé,已标记
+admin.datasets.geography_id.label,Geography,Géographie,地理区域
+admin.datasets.metadata.cautions.hint,Description of any limitations or cautions in the use of the dataset,Description des limitations ou précautions liées à l'utilisation du jeu de données,关于数据集使用中任何限制或注意事项的描述
+admin.datasets.metadata.cautions.label,cautions,Précautions,注意事项
+admin.datasets.metadata.content_date.hint,Date of the dataset content. Timeline uses this.,Date du contenu du jeu de données. Utilisée par la chronologie.,数据集内容的日期。时间轴使用此日期。
+admin.datasets.metadata.content_date.label,content_date,Date du contenu,内容日期
+admin.datasets.metadata.description.hint,"Description of the dataset, methodology, and its sources","Description du jeu de données, de la méthodologie et de ses sources",数据集、方法论及其来源的描述
+admin.datasets.metadata.description.label,description,Description,描述
+admin.datasets.metadata.download_original_url.hint,Online link to original dataset (optional),Lien en ligne vers le jeu de données d'origine (facultatif),指向原始数据集的在线链接（可选）
+admin.datasets.metadata.download_original_url.label,download_original_url,URL de téléchargement de l'original,原始文件下载 URL
+admin.datasets.metadata.label,metadata,Métadonnées,元数据
+admin.datasets.metadata.learn_more_url.hint,Online link to original dataset methodology,Lien en ligne vers la méthodologie du jeu de données d'origine,指向原始数据集方法说明的在线链接
+admin.datasets.metadata.learn_more_url.label,learn_more_url,URL pour en savoir plus,了解更多 URL
+admin.datasets.metadata.license.hint,Dataset license for attribution requirements,Licence du jeu de données pour les exigences d'attribution,用于署名要求的数据集许可证
+admin.datasets.metadata.license.label,license,Licence,许可证
+admin.datasets.metadata.publication_date.hint,Date of the dataset's publication,Date de publication du jeu de données,数据集的发布日期
+admin.datasets.metadata.publication_date.label,publication_date,Date de publication,发布日期
+admin.datasets.metadata.sources.hint,Dataset sources,Sources du jeu de données,数据集来源
+admin.datasets.metadata.sources.label,sources,Sources,来源
+admin.datasets.metadata.spatial_resolution.hint,"Dataset resolution (e.g. 1 km2 , sub-national, etc.)","Résolution du jeu de données (p. ex. 1 km2, infranational, etc.)",数据集分辨率（例如 1 km2、次国家级等）
+admin.datasets.metadata.spatial_resolution.label,spatial_resolution,Résolution spatiale,空间分辨率
+admin.datasets.metadata.suggested_citation.hint,"Suggested citation of dataset. Includes ""Available from [original link]. Accessed through Energy Access Explorer, [date]. www.energyaccessexplorer.org.""","Citation suggérée du jeu de données. Comprend « Available from [original link]. Accessed through Energy Access Explorer, [date]. www.energyaccessexplorer.org. »","数据集的建议引用。包含“Available from [original link]. Accessed through Energy Access Explorer, [date]. www.energyaccessexplorer.org.”"
+admin.datasets.metadata.suggested_citation.label,suggested_citation,Citation suggérée,建议引用
+admin.datasets.mutant_configuration.hosts.label,hosts,Hôtes,主机
+admin.datasets.mutant_configuration.label,Mutant Configuration,Configuration Mutant,Mutant 配置
+admin.datasets.name.label,Name,Nom,名称
+admin.datasets.name.placeholder,leave blank to inherit from category,laisser vide pour hériter de la catégorie,留空以继承类别设置
+admin.datasets.name_long.label,Name Long,Nom complet,全称
+admin.datasets.name_long.placeholder,leave blank to inherit from category,laisser vide pour hériter de la catégorie,留空以继承类别设置
+admin.datasets.notification_interval.label,Notification Interval. Every:,Intervalle de notification. Tous les :,通知间隔。每隔：
+admin.datasets.notification_interval.placeholder,"eg: ""5 days"", ""2 weeks"", ""1 year""","ex. : « 5 days », « 2 weeks », « 1 year »",例如：“5 days”、“2 weeks”、“1 year”
+admin.datasets.private.hint,Private datasets require permissions for admins and guests to access,Les jeux de données privés exigent des autorisations pour que les administrateurs et les invités y accèdent,私有数据集需要授权后，管理员和访客才能访问
+admin.datasets.private.label,private,Privé,私有
+admin.datasets.processed_files.*.endpoint.label,endpoint,Point de terminaison,端点
+admin.datasets.processed_files.*.func.label,func,Fonction,函数
+admin.datasets.processed_files.hint,These fields will generate automatically with PAVER,Ces champs seront générés automatiquement avec PAVER,这些字段将由 PAVER 自动生成
+admin.datasets.processed_files.label,processed_files,Fichiers traités,已处理文件
+admin.datasets.source_files.*.endpoint.hint,Enter the secure URL that corresponds to the dataset in the cloud,Saisissez l'URL sécurisée correspondant au jeu de données dans le cloud,输入云中该数据集对应的安全 URL
+admin.datasets.source_files.*.endpoint.label,endpoint,Point de terminaison,端点
+admin.datasets.source_files.*.func.hint,"Select the type of dataset: vector, raster, or csv","Sélectionnez le type de jeu de données : vecteur, raster ou csv",选择数据集类型：矢量、栅格或 csv
+admin.datasets.source_files.*.func.label,func,Fonction,函数
+admin.datasets.source_files.label,source_files,Fichiers sources,源文件
+admin.datasets.updated.label,Last update,Dernière mise à jour,最后更新
+admin.datasets.updated_by.label,Last update by,Dernière mise à jour par,最后更新者
+admin.datasets.vectors_configuration.attributes_map.*.dataset.hint,Column header for feature attributes in linked GeoJSON file,En-tête de colonne des attributs des entités dans le fichier GeoJSON lié,关联 GeoJSON 文件中要素属性的列标题
+admin.datasets.vectors_configuration.attributes_map.*.dataset.label,dataset,Jeu de données,数据集
+admin.datasets.vectors_configuration.attributes_map.*.target.hint,Display name for feature attributes in EAE,Nom d'affichage des attributs d'entité dans EAE,在 EAE 中显示的要素属性名称
+admin.datasets.vectors_configuration.attributes_map.*.target.label,target,Cible,目标
+admin.datasets.vectors_configuration.attributes_map.hint,GeoJSON file attributes configuration,Configuration des attributs du fichier GeoJSON,GeoJSON 文件属性配置
+admin.datasets.vectors_configuration.attributes_map.label,attributes_map,Correspondance des attributs,属性映射
+admin.datasets.vectors_configuration.csv_column.hint,CSV column dedicated for polygons-valued (generally indicators) and boundaries datasets,Colonne CSV dédiée aux jeux de données de polygones valués (généralement les indicateurs) et de limites administratives,专用于多边形数值型（通常是指标）和边界数据集的 CSV 列
+admin.datasets.vectors_configuration.csv_column.label,csv_column,Colonne CSV,CSV 列
+admin.datasets.vectors_configuration.divisions_tier.hint,Indicators: Subdivision level corresponds to the CSV. 0 = Entire geography.,Indicateurs : le niveau de subdivision correspond au fichier CSV. 0 = géographie entière.,指标：子分区级别与 CSV 对应。0 = 整个地理区域。
+admin.datasets.vectors_configuration.divisions_tier.label,divisions_tier,Niveau de division,分区级别
+admin.datasets.vectors_configuration.features_specs.*.dasharray.label,dasharray,Motif de tirets,虚线样式
+admin.datasets.vectors_configuration.features_specs.*.fill.hint,Refers to the fill colour. Use is discouraged - features might get confused with other datasets'.,Désigne la couleur de remplissage. L'utilisation est déconseillée : les entités pourraient être confondues avec celles d'autres jeux de données.,指填充颜色。不建议使用：要素可能与其他数据集的要素混淆。
+admin.datasets.vectors_configuration.features_specs.*.fill.label,fill,Remplissage,填充
+admin.datasets.vectors_configuration.features_specs.*.key.hint,Key refers to the column header corresponding to the desired display attribute in the linked GeoJSONfile.,La clé correspond à l'en-tête de colonne de l'attribut d'affichage souhaité dans le fichier GeoJSON lié.,键指所链接的 GeoJSON 文件中与所需显示属性对应的列标题。
+admin.datasets.vectors_configuration.features_specs.*.key.label,key,Clé,键
+admin.datasets.vectors_configuration.features_specs.*.match.hint,Match refers to the corresponding value under the desired attribute column in the linked GeoJSON file.,Match désigne la valeur correspondante dans la colonne d'attribut souhaitée du fichier GeoJSON lié.,匹配值指关联 GeoJSON 文件中所需属性列下的对应值。
+admin.datasets.vectors_configuration.features_specs.*.match.label,match,Correspondance,匹配
+admin.datasets.vectors_configuration.features_specs.*.radius.hint,Refers to the radius size. Only for point features.,Désigne la taille du rayon. Uniquement pour les entités ponctuelles.,指半径大小。仅适用于点要素。
+admin.datasets.vectors_configuration.features_specs.*.radius.label,radius,Rayon,半径
+admin.datasets.vectors_configuration.features_specs.*.range.hint,Range refers to the corresponding value under the desired attribute column in the linked GeoJSON file.,La plage correspond à la valeur correspondante sous la colonne d'attribut souhaitée dans le fichier GeoJSON lié.,范围指所链接的 GeoJSON 文件中所需属性列下的对应值。
+admin.datasets.vectors_configuration.features_specs.*.range.label,range,Plage,范围
+admin.datasets.vectors_configuration.features_specs.*.stroke-width.hint,"The width of linear features, or borders for point. Does not apply for polygon features.","L'épaisseur des entités linéaires, ou des bordures pour les points. Ne s'applique pas aux entités polygonales.",线要素的宽度，或点的边框宽度。不适用于多边形要素。
+admin.datasets.vectors_configuration.features_specs.*.stroke-width.label,stroke-width,Largeur du trait,描边宽度
+admin.datasets.vectors_configuration.features_specs.*.stroke.hint,"Refers to the border color for point and polygon features, and to the line color for linear features.","Se rapporte à la couleur de bordure pour les entités ponctuelles et polygonales, et à la couleur de la ligne pour les entités linéaires.",指点和多边形要素的边框颜色，以及线要素的线条颜色。
+admin.datasets.vectors_configuration.features_specs.*.stroke.label,stroke,Contour,描边
+admin.datasets.vectors_configuration.features_specs.hint,GeoJSON file features visual configuration,Configuration visuelle des entités du fichier GeoJSON,GeoJSON 文件要素可视化配置
+admin.datasets.vectors_configuration.features_specs.label,features_specs,Spécifications des entités,要素规格
+admin.datasets.vectors_configuration.label,Vectors Configuration,Configuration des vecteurs,矢量配置
+admin.datasets.vectors_configuration.properties_search.hint,GeoJSON file properties search configuration,Configuration de la recherche de propriétés du fichier GeoJSON,GeoJSON 文件属性搜索配置
+admin.datasets.vectors_configuration.properties_search.label,properties_search,Recherche de propriétés,属性搜索
+admin.datasets.vectors_configuration.vectors_id.hint,GEOJSON: Name of the features' property that will work as an identifier.,GEOJSON : nom de la propriété des entités qui servira d'identifiant.,GEOJSON：将作为标识符的要素属性名称。
+admin.datasets.vectors_configuration.vectors_id.label,vectors_id,Identifiant des vecteurs,矢量标识符
+admin.datasets_permissions.bulk_existing_omitted,Users with an existing permission are omitted from the list below.,Les utilisateurs disposant déjà d'une autorisation sont omis de la liste ci-dessous.,已有权限的用户不会出现在下面的列表中。
+admin.datasets_permissions.bulk_insert_header,Bulk Insert permissions for {{geography}} - {{dataset}},Insertion groupée d'autorisations pour {{geography}} - {{dataset}},为 {{geography}} - {{dataset}} 批量插入权限
+admin.datasets_permissions.bulk_insert_title,Bulk insert,Insertion groupée,批量插入
+admin.datasets_permissions.bulk_select_users,Select users to grant permission:,Sélectionnez les utilisateurs à qui accorder l'autorisation :,选择要授予权限的用户：
+admin.datasets_permissions.bulk_submit,Submit,Valider,提交
+admin.datasets_permissions.bulk_type,Type of the permission:,Type d'autorisation :,权限类型：
+admin.datasets_permissions.col_created_by,Created By,Créé par,创建者
+admin.datasets_permissions.col_dataset,Dataset,Jeu de données,数据集
+admin.datasets_permissions.col_email,email,e-mail,邮箱
+admin.datasets_permissions.col_geography,Geography,Géographie,地理区域
+admin.datasets_permissions.col_role,role,rôle,角色
+admin.datasets_permissions.col_type,Type,Type,类型
+admin.datasets_permissions.col_user,User,Utilisateur,用户
+admin.datasets_permissions.dataset_id.label,Dataset ID,ID du jeu de données,数据集 ID
+admin.datasets_permissions.type.label,Type,Type,类型
+admin.datasets_permissions.user_id.label,User,Utilisateur,用户
+admin.datasets_ui.access,access,accès,访问
+admin.datasets_ui.attribute_not_in_set,"'{{name}}' attribute does not belong.
+
+Available values are: {{values}}","L'attribut « {{name}} » n'appartient pas à cet ensemble.
+
+Les valeurs disponibles sont : {{values}}","属性 '{{name}}' 不属于此集合。
+
+可用的值：{{values}}"
+admin.datasets_ui.attribute_required,Attribute is required.,L'attribut est requis.,该属性为必填项。
+admin.datasets_ui.clone,Clone,Dupliquer,复制
+admin.datasets_ui.col_category,Category,Catégorie,类别
+admin.datasets_ui.col_dated,Dated,Daté,日期
+admin.datasets_ui.col_deployment,Deployment,Déploiement,部署
+admin.datasets_ui.col_geography,Geography,Géographie,地理区域
+admin.datasets_ui.col_name,Name,Nom,名称
+admin.datasets_ui.col_private,Private,Privé,私有
+admin.datasets_ui.col_type,Type,Type,类型
+admin.datasets_ui.col_updated,Updated,Mis à jour,已更新
+admin.datasets_ui.configuration,Configuration,Configuration,配置
+admin.datasets_ui.csv_missing_columns,"CSV file should have the following columns:
+
+{{columns}}","Le fichier CSV doit contenir les colonnes suivantes :
+
+{{columns}}","CSV 文件应包含以下列：
+
+{{columns}}"
+admin.datasets_ui.csv_rows_features_mismatch,CSV file rows count ({{rows}}) and Vectors features count ({{features}}) must match,Le nombre de lignes du fichier CSV ({{rows}}) et le nombre d'entités vectorielles ({{features}}) doivent correspondre,CSV 文件的行数（{{rows}}）与矢量要素数量（{{features}}）必须一致
+admin.datasets_ui.csv_unknown_columns,"CSV file has some unknown columns:
+
+{{columns}}","Le fichier CSV contient des colonnes inconnues :
+
+{{columns}}","CSV 文件包含未知列：
+
+{{columns}}"
+admin.datasets_ui.deployed_in_protected,deployed in protected,Déployé dans l'environnement protected,已部署到 protected 环境
+admin.datasets_ui.deployed_in_public,deployed in public,Déployé dans l'environnement public,已部署到 public 环境
+admin.datasets_ui.deployed_in_test,deployed in test,Déployé dans l'environnement test,已部署到 test 环境
+admin.datasets_ui.deployed_in_training,deployed in training,Déployé dans l'environnement training,已部署到 training 环境
+admin.datasets_ui.dump_table,Dump Table,Exporter le tableau,导出表格
+admin.datasets_ui.edit,edit,modifier,编辑
+admin.datasets_ui.features_count,{{count}} features.,{{count}} entités.,{{count}} 个要素。
+admin.datasets_ui.header,{{name}} - datasets,{{name}} - jeux de données,{{name}} - 数据集
+admin.datasets_ui.import_json_segment,import JSON segment,Importer un segment JSON,导入 JSON 片段
+admin.datasets_ui.import_metadata,import metadata,Importer des métadonnées,导入元数据
+admin.datasets_ui.long_lat,long/lat,lon/lat,经度/纬度
+admin.datasets_ui.missing_csv_source_file,Missing CSV source file,Fichier source CSV manquant,缺少 CSV 源文件
+admin.datasets_ui.missing_vectors_processed_file,Missing vectors processed file,Fichier traité des vecteurs manquant,缺少处理后的矢量文件
+admin.datasets_ui.mutant_configuration,Mutant Configuration,Configuration Mutant,Mutant 配置
+admin.datasets_ui.mutant_hosts_length,mutant_datasets -> hosts should have non-zero length,mutant_datasets -> hosts doit avoir une longueur non nulle,mutant_datasets -> hosts 的长度不能为零
+admin.datasets_ui.mutant_requires_configuration,mutant datasets require it,les jeux de données mutant l'exigent,mutant 数据集需要它
+admin.datasets_ui.no_followers,No followers,Aucun abonné,没有关注者
+admin.datasets_ui.no_special_permissions,No users have special permissions,Aucun utilisateur ne dispose d'autorisations spéciales,没有用户拥有特殊权限
+admin.datasets_ui.not_deployed_in_protected,NOT deployed in protected,Non déployé dans l'environnement protected,未部署到 protected 环境
+admin.datasets_ui.not_deployed_in_public,NOT deployed in public,Non déployé dans l'environnement public,未部署到 public 环境
+admin.datasets_ui.not_deployed_in_test,NOT deployed in test,Non déployé dans l'environnement test,未部署到 test 环境
+admin.datasets_ui.not_deployed_in_training,NOT deployed in training,Non déployé dans l'environnement training,未部署到 training 环境
+admin.datasets_ui.outlines_vectors_configuration_unnecessary,"Outlines do not need any of it.
+
+Just delete it. ","Les contours n'en ont pas besoin.
+
+Supprimez-le simplement. ","轮廓不需要这些内容。
+
+只需将其删除。 "
+admin.datasets_ui.overrides_json_parse_failed,Failed to parse JSON from configuration overrides. Using an empty object.,Impossible d'analyser le JSON des surcharges de configuration. Un objet vide est utilisé.,无法解析配置覆盖的 JSON。将使用空对象。
+admin.datasets_ui.permissions,permissions,autorisations,权限
+admin.datasets_ui.private,private,privé,私有
+admin.datasets_ui.public_deployment_content_date_message,Datasets that are going into public MUST have a single-year content date.,Les jeux de données destinés à l'environnement public DOIVENT avoir une date de contenu sur une seule année.,要部署到 public 环境的数据集必须具有单一年份的内容日期。
+admin.datasets_ui.public_deployment_content_date_title,Public Deployment + metadata -> content_date,Déploiement public + métadonnées -> content_date,公共部署 + 元数据 -> content_date
+admin.datasets_ui.raster_or_csv_required,A 'raster' or 'csv' item is required.,Un élément « raster » ou « csv » est requis.,需要 'raster' 或 'csv' 项。
+admin.datasets_ui.select_segment_header,Select a segment from the category configuration,Sélectionnez un segment de la configuration de la catégorie,从类别配置中选择一个片段
+admin.datasets_ui.showing_count, Showing {{trunc}}., Affichage de {{trunc}}.,显示 {{trunc}} 个。
+admin.datasets_ui.source_files_incomplete,Source Files are incomplete,Les fichiers source sont incomplets,源文件不完整
+admin.datasets_ui.source_item_missing,A '{{func}}' item is missing.,Un élément « {{func}} » est manquant.,缺少 '{{func}}' 项。
+admin.datasets_ui.unnecessary_attribute,"Unnecessary attribute.
+
+Just delete it. ","Attribut inutile.
+
+Supprimez-le simplement. ","不需要的属性。
+
+只需将其删除。 "
+admin.datasets_ui.vectors_configuration,Vectors Configuration,Configuration des vecteurs,矢量配置
+admin.datasets_ui.vectors_configuration_section,Vectors Configuration -> {{section}},Configuration des vecteurs -> {{section}},矢量配置 -> {{section}}
+admin.datasets_ui.vectors_configuration_unnecessary,"This datasets does not need any of it.
+
+Just delete it. ","Ce jeu de données n'en a pas besoin.
+
+Supprimez-le simplement. ","此数据集不需要这些内容。
+
+只需将其删除。 "
+admin.datasets_ui.vectors_or_csv_required,A 'vectors' or 'csv' item is required.,Un élément « vectors » ou « csv » est requis.,需要 'vectors' 或 'csv' 项。
+admin.dt.aborted,Aborted,Interrompu,已中止
+admin.dt.add_child_element,Add blank/new child element,Ajouter un élément enfant vide/nouveau,添加空白/新子元素
+admin.dt.array_length_message,"Schema says count should be {{count}}, but DATA length is {{length}}.
+
+This is only FYI. Schema validation will allow this.","Le schéma indique que le nombre devrait être {{count}}, mais la longueur des DONNÉES est de {{length}}.
+
+Ceci est uniquement à titre informatif. La validation du schéma l'autorisera.","架构规定计数应为 {{count}}，但数据长度为 {{length}}。
+
+此信息仅供参考。架构验证将允许此情况。"
+admin.dt.array_length_title,Mismatching '{{name}}' array length,Longueur du tableau « {{name}} » non concordante,数组“{{name}}”长度不匹配
+admin.dt.auth_token_expired,Authentication token expired or invalid. Log in again.,Le jeton d'authentification a expiré ou n'est pas valide. Reconnectez-vous.,身份验证令牌已过期或无效。请重新登录。
+admin.dt.bad_request,Bad Request,Requête incorrecte,请求无效
+admin.dt.bound_keys,Bound Keys,Touches associées,绑定按键
+admin.dt.cancel,Cancel,Annuler,取消
+admin.dt.connection_error,Connection error,Erreur de connexion,连接错误
+admin.dt.copy_failed,Unable to copy to clipboard. Do it manually,Impossible de copier dans le presse-papiers. Faites-le manuellement,无法复制到剪贴板，请手动复制
+admin.dt.created,Created,Créé,已创建
+admin.dt.delete,Delete,Supprimer,删除
+admin.dt.delete_confirm,Delete? SURE?!,Supprimer ? VRAIMENT ?!,删除？确定吗？！
+admin.dt.delete_element,Delete element,Supprimer l'élément,删除元素
+admin.dt.deleted,Deleted,Supprimé,已删除
+admin.dt.destroy,Destroy,Détruire,销毁
+admin.dt.done_searching,Done searching in {{tables}}...,Recherche terminée dans {{tables}}...,已在 {{tables}} 中完成搜索……
+admin.dt.email_placeholder,email,e-mail,邮箱
+admin.dt.file_type_placeholder,file type,type de fichier,文件类型
+admin.dt.file_upload_failed,File upload failed,Échec du téléversement du fichier,文件上传失败
+admin.dt.file_uploaded,File uploaded,Fichier téléversé,文件已上传
+admin.dt.filter,filter: {{fields}},filtrer : {{fields}},筛选：{{fields}}
+admin.dt.footer_cms,"CMS powered by <a href=""https://git.263.nu/f/duck-tape/"">duck-tape</a>","CMS propulsé par <a href=""https://git.263.nu/f/duck-tape/"">duck-tape</a>","由 <a href=""https://git.263.nu/f/duck-tape/"">duck-tape</a> 驱动的 CMS"
+admin.dt.function,Function,Fonction,功能
+admin.dt.gateway_error_message,"NOT GOOD. Contact someone that knows better. Tell them: ""Gateway Error""",PAS BON. Contactez quelqu'un qui s'y connaît mieux. Dites-lui : « Gateway Error »,不妙。请联系更懂行的人。告诉他们：“Gateway Error”
+admin.dt.id_copied,ID copied to clipboard,ID copié dans le presse-papiers,ID 已复制到剪贴板
+admin.dt.id_inserted,ID inserted to input field,ID inséré dans le champ de saisie,ID 已插入输入框
+admin.dt.id_reverse_lookup,ID reverse lookup,Recherche inversée par ID,ID 反向查找
+admin.dt.invalid_form,Invalid Form,Formulaire non valide,表单无效
+admin.dt.invalid_form_message,"There are one or more errors on the form.
+Inspect the entire form for inputs marked in red (some may be collapsed).","Le formulaire comporte une ou plusieurs erreurs.
+Vérifiez tout le formulaire pour repérer les champs marqués en rouge (certains peuvent être repliés).","表单存在一个或多个错误。
+请检查整个表单，找出标记为红色的输入项（部分可能已折叠）。"
+admin.dt.invalid_regexp,Invalid RexExp.,Expression régulière invalide.,无效的正则表达式。
+admin.dt.json_parse_failed,JSON.parse failed,Échec de JSON.parse,JSON.parse 失败
+admin.dt.json_parse_message,Check and correct JSON syntax on '{{name}}',Vérifiez et corrigez la syntaxe JSON de « {{name}} »,请检查并更正“{{name}}”的 JSON 语法
+admin.dt.keyboard,Keyboard,Clavier,键盘
+admin.dt.keyboard_shortcuts,Keyboard Shortcuts,Raccourcis clavier,键盘快捷键
+admin.dt.log_in,Log in,Se connecter,登录
+admin.dt.logged_in,Logged in,Connecté,已登录
+admin.dt.may_be_a_bug,This may be a bug.,Ceci est peut-être un bogue.,这可能是一个程序错误。
+admin.dt.mismatch_schema_message,BUG. Check the logs and submit a bug report.,BUG. Consultez les journaux et soumettez un rapport de bug.,BUG。请检查日志并提交错误报告。
+admin.dt.mismatch_schema_title,Mismatching data/schema,Schéma et données non concordants,数据与架构不匹配
+admin.dt.model_changed_confirm,Model changed. Click 'Cancel' to discard changes.,Le modèle a changé. Cliquez sur « Annuler » pour abandonner les modifications.,模型已更改。点击“取消”以放弃更改。
+admin.dt.network_error,Network error,Erreur réseau,网络错误
+admin.dt.no_response_from_server,No response from server,Aucune réponse du serveur,服务器无响应
+admin.dt.no_result,No result,Aucun résultat,无结果
+admin.dt.no_results_try_else,No results. Try something else.,Aucun résultat. Essayez autre chose.,无结果。请尝试其他内容。
+admin.dt.not_enough_permissions,Not enough permissions (?),Autorisations insuffisantes (?),权限不足（？）
+admin.dt.not_sending,Not sending to DB!,Envoi vers la base de données annulé !,未发送至数据库！
+admin.dt.not_sending_message,Did not pass the validation on this side...,N'a pas passé la validation de ce côté...,未通过此端的验证……
+admin.dt.nullify_element,Nullify element,Mettre l'élément à nul,将元素置空
+admin.dt.password_confirmation,Password confirmation,Confirmation du mot de passe,密码确认
+admin.dt.password_confirmation_message,"Your email can also be confirmed by resetting your password <u><strong><a href=""{{url}}"">here</a><strong></u>","Votre adresse e-mail peut aussi être confirmée en réinitialisant votre mot de passe <u><strong><a href=""{{url}}"">ici</a><strong></u>","您也可以通过重置密码来确认电子邮件 <u><strong><a href=""{{url}}"">点击此处</a><strong></u>"
+admin.dt.password_placeholder,password,mot de passe,密码
+admin.dt.patched,Patched,Mis à jour,已更新
+admin.dt.probably_a_bug,This is probably a bug,Ceci est probablement un bogue,这很可能是一个程序错误
+admin.dt.reading_file_failed,Reading file failed,Échec de la lecture du fichier,读取文件失败
+admin.dt.required_pattern,The required pattern is: {{pattern}},Le modèle requis est : {{pattern}},所需模式：{{pattern}}
+admin.dt.save,Save,Enregistrer,保存
+admin.dt.saved_as,Saved as:,Enregistré :,保存为：
+admin.dt.schema_changed_message,The data and UI need to sync. Please review ({{changes}}) and save the form.,Les données et l'interface doivent se synchroniser. Veuillez vérifier ({{changes}}) et enregistrer le formulaire.,数据与界面需要同步。请检查（{{changes}}）并保存表单。
+admin.dt.schema_changed_title,Schema changed. Save needed.,Le schéma a changé. Un enregistrement est nécessaire.,架构已更改。需要保存。
+admin.dt.search_model,Search model,Rechercher un modèle,搜索模型
+admin.dt.select_key,Select a key,Sélectionner une clé,选择键
+admin.dt.select_option,select: {{key}},sélectionner : {{key}},选择：{{key}}
+admin.dt.server_crash,Server crash,Crash du serveur,服务器崩溃
+admin.dt.server_error,Server Error!,Erreur serveur !,服务器错误！
+admin.dt.service_not_running,Service is not running!,Le service n'est pas en cours d'exécution !,服务未运行！
+admin.dt.status_code,Status code: {{status}},Code de statut : {{status}},状态码：{{status}}
+admin.dt.storage_upload,Storage upload,Téléversement vers le stockage,存储上传
+admin.dt.too_many_results,Too many results,Trop de résultats,结果过多
+admin.dt.unauthorized,Unauthorized,Non autorisé,未授权
+admin.dt.unexpected_error,This should NOT be happening!,Cela ne devrait JAMAIS arriver !,这不应发生！
+admin.dt.unsaved_changes,Unsaved changes,Modifications non enregistrées,未保存的更改
+admin.dt.upload_button,Upload,Téléverser,上传
+admin.dt.validation_failed_for,Validation failed for {{attribute}},Échec de la validation pour {{attribute}},{{attribute}} 验证失败
+admin.follows.col_dataset,Dataset,Jeu de données,数据集
+admin.follows.col_email,Email,E-mail,邮箱
+admin.follows.dataset_id.label,Dataset ID,ID du jeu de données,数据集 ID
+admin.follows.email.label,Admin's email,E-mail de l'administrateur,管理员电子邮箱
+admin.follows.header,Follows,Abonnements,关注
+admin.geographies.adm.hint,Indicates the level of an administrative boundary,Indique le niveau d'une limite administrative,表示行政边界的级别
+admin.geographies.adm.label,Adm. Level,Niveau administratif,行政级别
+admin.geographies.area.hint,Area of the geography in km<sup>2</sup>,Superficie de la géographie en km<sup>2</sup>,地理区域的面积，单位为 km<sup>2</sup>
+admin.geographies.area.label,area,Superficie,面积
+admin.geographies.circles.label,circles,Cercles,分组
+admin.geographies.configuration.divisions.*.dataset_id.hint,Outline or Admin boundaries dataset id,ID du jeu de données de contour ou de limites administratives,轮廓或行政边界数据集的 ID
+admin.geographies.configuration.divisions.*.dataset_id.label,dataset_id,ID du jeu de données,数据集 ID
+admin.geographies.configuration.divisions.*.name.hint,Provinces/Territories/States? County/Municipality?,Provinces/Territoires/États ? Comtés/Municipalités ?,省/地区/州？县/市？
+admin.geographies.configuration.divisions.*.name.label,name,Nom,名称
+admin.geographies.configuration.divisions.hint,The national/subnational administrative level that corresponds with the geography boundaries.,Le niveau administratif national ou infranational qui correspond aux limites administratives de la géographie.,与该地理区域边界对应的国家/地方行政级别。
+admin.geographies.configuration.divisions.label,divisions,Divisions,分区
+admin.geographies.configuration.exclude_sector_presets.label,exclude_sector_presets,Exclure les préréglages de secteurs,排除行业预设
+admin.geographies.configuration.filtered_geographies.hint,Whether to enable the filtered tab on the tool for this geography,Indique s'il faut activer l'onglet filtré de l'outil pour cette géographie,是否在工具中为此地理区域启用筛选标签页
+admin.geographies.configuration.filtered_geographies.label,filtered_geographies,Géographies filtrées,已筛选地理区域
+admin.geographies.configuration.flag.aspect-ratio.label,aspect-ratio,Ratio d'aspect,宽高比
+admin.geographies.configuration.flag.height.label,height,Hauteur,高度
+admin.geographies.configuration.flag.label,flag,Drapeau,标记
+admin.geographies.configuration.flag.width.label,width,Largeur,宽度
+admin.geographies.configuration.flag.x.label,x,Coordonnée X,X 坐标
+admin.geographies.configuration.flag.y.label,y,y,y
+admin.geographies.configuration.introduction.label,introduction,Introduction,简介
+admin.geographies.configuration.label,Configuration,Configuration,配置
+admin.geographies.configuration.sort_branches.hint,Configuration of dataset branches within the geography,Configuration des branches de jeux de données dans la géographie,地理区域内数据集分支的配置
+admin.geographies.configuration.sort_branches.label,sort_branches,Ordre des branches,分支顺序
+admin.geographies.configuration.sort_datasets.hint,Configuration of dataset order within the geography,Configuration de l'ordre des jeux de données dans la géographie,地理区域内数据集顺序的配置
+admin.geographies.configuration.sort_datasets.label,sort_datasets,Tri des jeux de données,数据集排序
+admin.geographies.configuration.sort_subbranches.hint,Configuration of dataset sub-branches within the geography,Configuration des sous-branches de jeux de données dans la géographie,地理区域内数据集子分支的配置
+admin.geographies.configuration.sort_subbranches.label,sort_subbranches,Tri des sous-branches,子分支排序
+admin.geographies.configuration.timeline.label,timeline,Chronologie,时间轴
+admin.geographies.configuration.timeline_dates.hint,Configuration of dates for historical timeline component (optional),Configuration des dates pour la composante chronologique historique (facultatif),历史时间轴组件的日期配置（可选）
+admin.geographies.configuration.timeline_dates.label,timeline_dates,Dates de la chronologie,时间轴日期
+admin.geographies.created.label,Created,Créé,创建时间
+admin.geographies.created_by.label,Created by,Créé par,创建者
+admin.geographies.deployment.hint,Select the environments where the geography will be deployed,Sélectionnez les environnements où la géographie sera déployée,选择将部署该地理区域的环境
+admin.geographies.deployment.label,deployment,Déploiement,部署
+admin.geographies.envelope.hint,Geography extent coordinates (4 coordinates values),Coordonnées d'emprise de la géographie (4 valeurs de coordonnées),地理区域的边界坐标（4 个坐标值）
+admin.geographies.envelope.label,envelope,Enveloppe,包络框
+admin.geographies.flagged.hint,Flagging a geography will automatically remove it from the public environment for revision. Flagged geographies can be reviewed in the protected environment. Unflagging does not add the geography back into the public environment,Signaler une géographie la retire automatiquement de l'environnement public pour révision. Les géographies signalées peuvent être examinées dans l'environnement protégé. Le fait de retirer le signalement ne remet pas la géographie dans l'environnement public,标记地理区域将自动将其从公共环境中移除以供修订。已标记的地理区域可在受保护环境中查看。取消标记不会将地理区域重新添加到公共环境。
+admin.geographies.flagged.label,flagged,Signalé,已标记
+admin.geographies.name.hint,The short name of the geography.,Le nom court de la géographie.,该地理区域的简称。
+admin.geographies.name.label,Geography Name,Nom de la géographie,地理区域名称
+admin.geographies.parent_id.hint,"The name of the parent geography. This applies to adm. 1, 2, 3 divisions. For instance, for a adm.1 geography, the parent geography is the name of the country.","Le nom de la géographie parente. S'applique aux divisions adm. 1, 2, 3. Par exemple, pour une géographie adm.1, la géographie parente est le nom du pays.",父级地理区域的名称。适用于行政级别 adm. 1、2、3 的分区。例如，对于 adm.1 地理区域，其父级地理区域是该国家的名称。
+admin.geographies.parent_id.label,Parent Geography,Géographie parente,上级地理区域
+admin.geographies.resolution.hint,Raster resolution in meters,Résolution du raster en mètres,栅格分辨率（米）
+admin.geographies.resolution.label,resolution,Résolution,分辨率
+admin.geographies.updated.label,Last update,Dernière mise à jour,最后更新
+admin.geographies.updated_by.label,Last update by,Dernière mise à jour par,最后更新者
+admin.geographies_ui.build_offline_export,Build offline export,Créer l'export hors ligne,创建离线导出
+admin.geographies_ui.cancel,Cancel,Annuler,取消
+admin.geographies_ui.col_deployment,Deployment,Déploiement,部署
+admin.geographies_ui.col_name,Name,Nom,名称
+admin.geographies_ui.col_updated,Updated,Mis à jour,已更新
+admin.geographies_ui.datasets,Datasets,Jeux de données,数据集
+admin.geographies_ui.deployed_in_protected,deployed in protected,Déployée dans l'environnement protected,已部署到 protected 环境
+admin.geographies_ui.deployed_in_public,deployed in public,Déployée dans l'environnement public,已部署到 public 环境
+admin.geographies_ui.deployed_in_test,deployed in test,Déployée dans l'environnement test,已部署到 test 环境
+admin.geographies_ui.deployed_in_training,deployed in training,Déployée dans l'environnement training,已部署到 training 环境
+admin.geographies_ui.deployments_changed_confirm,"DEPLOYMENTS CHANGED
+
+Select 'OK' if ALL of {{name}}'s the __datasets__ deployments be updated to match.
+
+Select 'Cancel' if you are unsure or if someone has already customised some datasets to appear in certain deployments but not others.","DÉPLOIEMENTS MODIFIÉS
+
+Sélectionnez « OK » si les déploiements de tous les __jeux de données__ de {{name}} doivent être mis à jour pour correspondre.
+
+Sélectionnez « Annuler » si vous n'êtes pas sûr ou si quelqu'un a déjà personnalisé certains jeux de données pour qu'ils apparaissent dans certains déploiements mais pas dans d'autres.","部署已更改
+
+如果希望 {{name}} 的所有 __数据集__ 部署都更新为一致，请选择“确定”。
+
+如果不确定，或已有人员将某些数据集自定义为仅在部分部署中显示，请选择“取消”。"
+admin.geographies_ui.header,Geographies,Géographies,地理区域
+admin.geographies_ui.inherit,Inherit,Hériter,继承
+admin.geographies_ui.inherit_errors_message,The following datasets were created and flagged.,Les jeux de données suivants ont été créés et signalés.,以下数据集已创建并被标记。
+admin.geographies_ui.inherit_errors_title,Inheritance errors,Erreurs d'héritage,继承错误
+admin.geographies_ui.inherit_routine_error,Routine: {{routine}} - {{error}},Routine : {{routine}} - {{error}},例程：{{routine}} - {{error}}
+admin.geographies_ui.not_deployed_in_protected,NOT deployed in protected,Non déployée dans l'environnement protected,未部署到 protected 环境
+admin.geographies_ui.not_deployed_in_public,NOT deployed in public,Non déployée dans l'environnement public,未部署到 public 环境
+admin.geographies_ui.not_deployed_in_test,NOT deployed in test,Non déployée dans l'environnement test,未部署到 test 环境
+admin.geographies_ui.not_deployed_in_training,NOT deployed in training,Non déployée dans l'environnement training,未部署到 training 环境
+admin.geographies_ui.offroad_build,Offroad Build,Génération Offroad,Offroad 构建
+admin.geographies_ui.offroad_deepest_adm_level,Deepest ADM level:,Niveau administratif le plus profond :,最深行政级别：
+admin.geographies_ui.offroad_export,Offroad export,Export Offroad,Offroad 导出
+admin.geographies_ui.offroad_export_cancelled,Export cancelled.,Export annulé.,导出已取消。
+admin.geographies_ui.offroad_export_failed,Export failed: {{message}},Échec de l'export : {{message}},导出失败：{{message}}
+admin.geographies_ui.offroad_kit_load_failed,Could not load the offline kit ({{status}}),Impossible de charger le kit hors ligne ({{status}}),无法加载离线套件（{{status}}）
+admin.geographies_ui.offroad_kit_unavailable,The offline kit is not available in this deployment.,Le kit hors ligne n'est pas disponible dans ce déploiement.,此部署中无法使用离线套件。
+admin.geographies_ui.offroad_loading_kit,Loading the offline kit…,Chargement du kit hors ligne…,正在加载离线套件…
+admin.geographies_ui.offroad_os,OS,Système d'exploitation,操作系统
+admin.geographies_ui.offroad_progress,{{done}}/{{planned}} files · {{bytes}},{{done}}/{{planned}} fichiers · {{bytes}},{{done}}/{{planned}} 个文件 · {{bytes}}
+admin.geographies_ui.offroad_progress_total, of {{total}}, sur {{total}},，共 {{total}}
+admin.geographies_ui.offroad_saved,Saved {{filename}}.,Enregistré : {{filename}}.,已保存 {{filename}}。
+admin.geographies_ui.offroad_saved_streamed,Saved {{filename}} (streamed download).,Enregistré : {{filename}} (téléchargement en flux).,已保存 {{filename}}（流式下载）。
+admin.geographies_ui.offroad_select_geographies,Select geographies for the export:,Sélectionnez les géographies à exporter :,选择要导出的地理区域：
+admin.geographies_ui.offroad_select_geography,Select at least one geography.,Sélectionnez au moins une géographie.,请至少选择一个地理区域。
+admin.geographies_ui.offroad_unzip,Unzip it and run runme from the unzipped folder.,Décompressez-le et exécutez runme depuis le dossier décompressé.,请将其解压，并在解压后的文件夹中运行 runme。
+admin.geographies_ui.offroad_warning,Warning: {{warnings}},Avertissement : {{warnings}},警告：{{warnings}}
+admin.geographies_ui.sort_datasets_configuration,Configuration -> sort_datasets,Configuration -> sort_datasets,配置 -> sort_datasets
+admin.geographies_ui.sort_datasets_not_found,'{{value}}' not found,« {{value}} » introuvable,未找到“{{value}}”
+admin.geographies_ui.subgeographies,Subgeographies,Sous-géographies,下级地理区域
+admin.nav.analytics,Analytics,Statistiques,统计分析
+admin.nav.back_to_website,Back to website,Retour au site,返回网站
+admin.nav.categories,Categories,Catégories,类别
+admin.nav.geographies,Geographies,Géographies,地理区域
+admin.nav.guest_message,"As a <strong>guest</strong> account, you are not allowed to access the admin panel.<br><br>","En tant que compte <strong>invité</strong>, vous n'êtes pas autorisé à accéder au panneau d'administration.<br><br>",作为<strong>访客</strong>账户，您无权访问管理后台。<br><br>
+admin.nav.logout,Log Out,Déconnecter,登出
+admin.nav.status,System Status,État du système,系统状态
+admin.nav.title,Admin :: Energy Access Explorer,Administration :: Energy Access Explorer,管理后台 :: Energy Access Explorer
+admin.nav.users,Users,Utilisateurs,用户
+admin.paver.admin_level,Admin level,Niveau administratif,行政级别
+admin.paver.all,All,Tout,全部
+admin.paver.areas,Areas,Zones,区域
+admin.paver.attribute_missing,Attribute '{{attribute}}' does not exist.,L'attribut « {{attribute}} » n'existe pas.,属性“{{attribute}}”不存在。
+admin.paver.config_failed,Failed. Looks like a configuration error.,Échec. Il semble s'agir d'une erreur de configuration.,失败。看起来是配置错误。
+admin.paver.configuration_error,Configuration error,Erreur de configuration,配置错误
+admin.paver.connection_dropped,Connection dropped ({{message}}). Re-attaching...,Connexion interrompue ({{message}}). Reconnexion en cours...,连接中断（{{message}}）。正在重新连接...
+admin.paver.could_not_connect,Could not connect to Paver,Impossible de se connecter à Paver,无法连接到 Paver
+admin.paver.could_not_create_some_subgeographies,Could not create some subgeographies,Impossible de créer certaines sous-géographies,无法创建部分下级地理区域
+admin.paver.could_not_create_subgeographies,Could not create subgeographies,Impossible de créer les sous-géographies,无法创建下级地理区域
+admin.paver.could_not_load_division,Could not load division '{{name}}',Impossible de charger la division « {{name}} »,无法加载分区“{{name}}”
+admin.paver.dissolve,dissolve,Dissoudre,融合
+admin.paver.fields,fields,Champs,字段
+admin.paver.header_admin_boundaries,Admin Boundaries,Limites administratives,行政边界
+admin.paver.header_clip_proximity,Clip Proximity,Découpage et proximité,裁剪与邻近度
+admin.paver.header_crop_raster,Crop Raster,Découpe du raster,裁剪栅格
+admin.paver.header_csv_points,CSV -> points,CSV -> points,CSV -> 点
+admin.paver.header_csv_raster,CSV -> raster,CSV -> raster,CSV -> 栅格
+admin.paver.header_outline,Outline,Contour,轮廓
+admin.paver.header_simplify,Simplify,Simplifier,简化
+admin.paver.id_property,ID property,Propriété ID,ID 属性
+admin.paver.incorrect_fields_selection,Incorrect Fields Selection,Sélection des champs incorrecte,字段选择不正确
+admin.paver.incorrect_lnglat_selection,Incorrect long/lat Selection,Sélection longitude/latitude incorrecte,经度/纬度选择不正确
+admin.paver.inherit_confirm,Inherit to {{count}} subgeographies?,Hériter vers {{count}} sous-géographies ?,继承到 {{count}} 个下级地理区域？
+admin.paver.inspect_error_messages,Inspect the error messages,Consultez les messages d'erreur,请查看错误信息
+admin.paver.lnglat_columns,lng/lat columns,Colonnes lng/lat,经度/纬度列
+admin.paver.missing_configuration_dataset,MISSING: {{name}} -> configuration -> divisions -> 0 -> dataset_id,MANQUANT : {{name}} -> configuration -> divisions -> 0 -> dataset_id,缺失：{{name}} -> configuration -> divisions -> 0 -> dataset_id
+admin.paver.missing_source_endpoint,Could not get endpoint for the {{func}} source file. Check that...,Impossible d'obtenir le point de terminaison pour le fichier source {{func}}. Vérifiez que...,无法获取 {{func}} 源文件的端点。请检查...
+admin.paver.multiselect_hint,"Ctrl-click to toggle areas, Shift-click to select a range","Ctrl-clic pour basculer des zones, Maj-clic pour sélectionner une plage",按住 Ctrl 点击可切换区域，按住 Shift 点击可选择范围
+admin.paver.multiselect_hint_html,<strong>Hint:</strong> Hold the CTRL key to toggle items without losing the current selection.<br>Hold SHIFT key to select a contiguous range of items.,<strong>Astuce :</strong> Maintenez la touche CTRL enfoncée pour basculer des éléments sans perdre la sélection en cours.<br>Maintenez la touche MAJ enfoncée pour sélectionner une plage contiguë d'éléments.,<strong>提示：</strong>按住 CTRL 键可切换项目而不丢失当前选择。<br>按住 SHIFT 键可选择连续范围内的项目。
+admin.paver.multiselect_hint_mac,"⌘-click to toggle areas, ⇧-click to select a range","⌘-clic pour basculer des zones, ⇧-clic pour sélectionner une plage",按住 ⌘ 点击可切换区域，按住 ⇧ 点击可选择范围
+admin.paver.pave_it,Pave it!,Paver !,铺装！
+admin.paver.paver_unreachable_message,PAVER UNREACHABLE: {{message}},PAVER INJOIGNABLE : {{message}},PAVER 无法访问：{{message}}
+admin.paver.paver_unreachable_retry,Paver unreachable ({{status}}). Re-attaching...,Paver injoignable ({{status}}). Reconnexion en cours...,Paver 无法访问（{{status}}）。正在重新连接...
+admin.paver.paver_unreachable_status,PAVER UNREACHABLE: {{status}},PAVER INJOIGNABLE : {{status}},PAVER 无法访问：{{status}}
+admin.paver.pavering_progress,Pavering {{name}} ({{count}}/{{total}}),Pavage de {{name}} ({{count}}/{{total}}),正在铺装 {{name}}（{{count}}/{{total}}）
+admin.paver.paving,Paving...,Pavage en cours...,正在铺装...
+admin.paver.raster_config_missing,'{{category}}' category raster->paver configuration is not setup!,La configuration raster->paver de la catégorie « {{category}} » n'est pas définie !,“{{category}}”类别的 raster->paver 配置尚未设置！
+admin.paver.resolution,Resolution,Résolution,分辨率
+admin.paver.routine_failed,{{routine}} failed,Échec de {{routine}},{{routine}} 失败
+admin.paver.select_one,Select one,Sélectionnez-en un,请选择一个
+admin.paver.simplify,simplify,Simplifier,简化
+admin.paver.status_code,Status code {{status}},Code d'état {{status}},状态码 {{status}}
+admin.paver.unreachable_message,Paver unreachable: {{message}},Paver injoignable : {{message}},Paver 无法访问：{{message}}
+admin.paver.unreachable_status,Paver unreachable: {{status}},Paver injoignable : {{status}},Paver 无法访问：{{status}}
+admin.paver.value_column,Value column,Colonne de valeurs,数值列
+admin.status.date_at,{{date}} at {{time}},{{date}} à {{time}},{{date}} {{time}}
+admin.status.header,System Status,État du système,系统状态
+admin.tasks.col_last_info,last info,dernière info,最新信息
+admin.tasks.col_last_run,last run,dernière exécution,上次运行
+admin.tasks.col_name,name,nom,名称
+admin.tasks.col_runs_every,runs every,s'exécute toutes les,运行间隔
+admin.tasks.col_state,state,état,状态
+admin.tasks.id.label,id,ID,ID
+admin.tasks.info.label,info,Informations,信息
+admin.tasks.seconds,seconds,secondes,秒
+admin.tasks.status.label,status,Statut,状态
+admin.translations.editing_banner,Editing {{language}} translations. All other fields are edited in English.,Modification des traductions en {{language}}. Tous les autres champs se modifient en anglais.,正在编辑{{language}}翻译。所有其他字段均在英语语言环境下编辑。
+admin.translations.english_source,English,Anglais,英文
+admin.translations.language_fr,French,français,法语
+admin.translations.language_zh,Chinese,chinois,中文
+admin.upload.register_failed,Failed to register file,Échec de l'enregistrement du fichier,登记文件失败
+admin.upload.registered,File registered,Fichier enregistré,文件已登记
+admin.upload.registering,Registering file...,Enregistrement du fichier...,正在登记文件...
+admin.upload.verification_failed_title,Upload verification failed,Échec de la vérification du téléversement,上传验证失败
+admin.upload.verification_status_message,"The file uploaded, but its public URL returned {{status}}. Verify it before saving.","Le fichier a été téléversé, mais son URL publique a renvoyé {{status}}. Vérifiez-le avant d'enregistrer.",文件已上传，但其公开 URL 返回了 {{status}}。保存前请先验证。
+admin.upload.verification_unreachable_message,"The file uploaded, but its public URL could not be checked. Verify it before saving.","Le fichier a été téléversé, mais son URL publique n'a pas pu être vérifiée. Vérifiez-le avant d'enregistrer.",文件已上传，但无法检查其公开 URL。保存前请先验证。
+admin.upload.verifying,Verifying file upload...,Vérification du fichier téléversé...,正在验证文件上传...
+admin.users.about.label,about,À propos,关于
+admin.users.access,access,accès,访问权限
+admin.users.col_aoi,primary area of interest,zone d'intérêt principale,主要关注区域
+admin.users.col_country,country,pays,国家
+admin.users.col_email_name,email (name),e-mail (nom),邮箱（姓名）
+admin.users.col_role,role,rôle,角色
+admin.users.disabled.label,disabled,Désactivé,已禁用
+admin.users.email.label,email,E-mail,电子邮件
+admin.users.follows,follows,abonnements,关注
+admin.users.header,Users,Utilisateurs,用户
+admin.users.not_following_datasets,Not following any datasets,Ne suit aucun jeu de données,未关注任何数据集
+admin.users.nothing_granted,Nothing granted,Aucune autorisation accordée,未授予任何权限
+admin.users.role.label,role,Rôle,角色

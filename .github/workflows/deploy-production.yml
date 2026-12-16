@@ -171,7 +171,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: cache/go
-          key: go-${{ runner.os }}-${{ matrix.app }}-${{ hashFiles('flake.lock', 'offroad/go.mod', 'offroad/go.sum', 'website/go.mod', 'website/go.sum', 'tool/go.mod') }}
+          key: go-${{ runner.os }}-${{ matrix.app }}-${{ hashFiles('flake.lock', 'offroad/go.mod', 'offroad/go.sum', 'website/go.mod', 'website/go.sum', 'tool/go.mod', 'locales/go.mod') }}
           restore-keys: |
             go-${{ runner.os }}-${{ matrix.app }}-
       # Kit components are content-addressed by deploy/offroad.sh; each cache
@@ -190,7 +190,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: cache/kit/tool
-          key: kit-tool-${{ runner.os }}-main-${{ hashFiles('tool/**', 'offroad/tool.mk', 'deploy/offroad.sh', 'flake.lock') }}
+          key: kit-tool-${{ runner.os }}-main-${{ hashFiles('tool/**', 'locales/**', 'offroad/tool.mk', 'deploy/offroad.sh', 'flake.lock') }}
       - name: Render environments/production.json from repository variables
         run: bash deploy/env-file.sh production
       - run: nix run ".#deploy-${{ matrix.app }}" -- production "${{ matrix.app }}"

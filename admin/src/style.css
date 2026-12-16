@@ -589,3 +589,57 @@ bubble-message .bubble-message-close-button::before {
   width: 30em;
   height: 28em;
 }
+
+.translations-banner {
+  contain: inline-size;
+  margin: 0 0 1em;
+  padding: 0.6em 1em;
+  border-left: 3px solid var(--a-foreground);
+  background: var(--details-background);
+}
+
+label .locale-badge {
+  margin-left: 0.4em;
+  padding: 0 0.3em;
+  border-radius: 2px;
+  font-size: 0.7em;
+  font-weight: bold;
+  color: var(--background);
+  background: var(--a-foreground);
+}
+
+/* Takes the row's width instead of widening the modal to the English text. */
+.translation-source {
+  contain: inline-size;
+  margin-top: 0.3em;
+  font-size: 0.9em;
+  opacity: 0.8;
+  white-space: pre-wrap;
+}
+
+textarea ~ .translation-source {
+  text-align: left;
+}
+
+.translation-source small {
+  display: block;
+  font-weight: bold;
+}
+
+.form-locale {
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+  margin: 0 0 1em;
+}
+
+.form-locale span {
+  margin-right: 0.4em;
+}
+
+.form-locale button.active {
+  color: var(--background);
+  background-color: var(--a-foreground);
+  border-color: var(--a-foreground);
+  opacity: 1;
+}

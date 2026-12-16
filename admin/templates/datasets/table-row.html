@@ -1,6 +1,6 @@
 <tr bind-attr-class="ok"
     bind-not="disabled">
-  <td title="edit">
+  <td title="edit" data-t-title="admin.datasets_ui.edit">
     <a dt-edit class="bi-pencil-fill"></a>
   </td>
 
@@ -22,46 +22,55 @@
 
   <td>
     <span title="private"
+          data-t-title="admin.datasets_ui.private"
           class="bi-lock"
           bind-cond="private"></span>
   </td>
 
   <td>
     <span title="deployed in public"
+          data-t-title="admin.datasets_ui.deployed_in_public"
           class="bi-globe2"
           bind-cond="inpublic"></span>
 
     <span title="NOT deployed in public"
+          data-t-title="admin.datasets_ui.not_deployed_in_public"
           class="bi-empty"
           bind-unless="inpublic"></span>
   </td>
 
   <td>
     <span title="deployed in protected"
+          data-t-title="admin.datasets_ui.deployed_in_protected"
           class="bi-box2"
           bind-cond="inprotected"></span>
 
     <span title="NOT deployed in protected"
+          data-t-title="admin.datasets_ui.not_deployed_in_protected"
           class="bi-empty"
           bind-unless="inprotected"></span>
   </td>
 
   <td>
     <span title="deployed in training"
+          data-t-title="admin.datasets_ui.deployed_in_training"
           class="bi-bounding-box-circles"
           bind-cond="intraining"></span>
 
     <span title="NOT deployed in training"
+          data-t-title="admin.datasets_ui.not_deployed_in_training"
           class="bi-empty"
           bind-unless="intraining"></span>
   </td>
 
   <td>
     <span title="deployed in test"
+          data-t-title="admin.datasets_ui.deployed_in_test"
           class="bi-cone"
           bind-cond="intest"></span>
 
     <span title="NOT deployed in test"
+          data-t-title="admin.datasets_ui.not_deployed_in_test"
           class="bi-empty"
           bind-unless="intest"></span>
   </td>

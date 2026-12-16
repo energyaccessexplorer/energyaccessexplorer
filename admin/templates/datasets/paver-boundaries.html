@@ -1,13 +1,14 @@
 <form id="form-"
       style="text-align: right;">
   <div class="input-group">
-    <label>ID property</label>
+    <label data-t="admin.paver.id_property">ID property</label>
 
     <select name="attr"
             bind-value="attr"
             required>
       <option selected
-              disabled>Select one</option>
+              disabled
+              data-t="admin.paver.select_one">Select one</option>
 
       <option bind-each="_available_properties"
               bind-value="v"

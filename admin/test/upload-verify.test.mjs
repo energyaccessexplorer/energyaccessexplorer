@@ -1,11 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 
-import {
+// translations.js is generated into dist/ by the build; t() falls back to the key.
+registerHooks({
+	resolve(specifier, context, next) {
+		if (specifier === "../translations.js")
+			return { "url": "data:text/javascript,export const translations = {};", "shortCircuit": true };
+		return next(specifier, context);
+	},
+});
+
+const {
 	etag_checksum,
 	register_upload,
 	verify_upload,
-} from "../src/upload-verify.js";
+} = await import("../src/upload-verify.js");
 
 const URL_PUBLIC = "https://storage.example/storage/v1/object/public/bucket/EnergyAccess/uploads/file.tif";
 const PATH_PUBLIC = "/storage/v1/object/public/bucket/EnergyAccess/uploads/file.tif";
@@ -127,7 +137,7 @@ test("HEAD 200 without ETag registers the file with a null checksum", async () =
 	assert.deepEqual(deps.flash_events.at(-1), {
 		"type":    "success",
 		"timeout": 3000,
-		"message": "File registered",
+		"message": "admin.upload.registered",
 	});
 });
 
@@ -156,7 +166,7 @@ test("register success posts the exposed ETag checksum and returns the public pa
 	assert.deepEqual(deps.flash_events.at(-1), {
 		"type":    "success",
 		"timeout": 3000,
-		"message": "File registered",
+		"message": "admin.upload.registered",
 	});
 });
 
@@ -174,8 +184,8 @@ test("HEAD network error warns, skips registration and keeps the URL", async () 
 	assert.equal(deps.warnings.length, 1);
 	assert.deepEqual(deps.flash_events.at(-1), {
 		"type":    "warn",
-		"title":   "Upload verification failed",
-		"message": "The file uploaded, but its public URL could not be checked. Verify it before saving.",
+		"title":   "admin.upload.verification_failed_title",
+		"message": "admin.upload.verification_unreachable_message",
 	});
 });
 
@@ -191,8 +201,8 @@ test("HEAD non-200 status warns distinctly and skips registration", async () => 
 	assert.equal(deps.warnings.length, 1);
 	assert.deepEqual(deps.flash_events.at(-1), {
 		"type":    "warn",
-		"title":   "Upload verification failed",
-		"message": "The file uploaded, but its public URL returned 404. Verify it before saving.",
+		"title":   "admin.upload.verification_failed_title",
+		"message": "admin.upload.verification_status_message",
 	});
 });
 

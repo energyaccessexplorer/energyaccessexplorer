@@ -1,8 +1,10 @@
 // import modal from '/common/assets/lib/modal.js';
 
+import { t } from './i18n.js';
+
 export const base = 'follows';
 
-export const header = "Follows";
+export const header = t('admin.follows.header');
 
 export const model = {
 	"base": base,

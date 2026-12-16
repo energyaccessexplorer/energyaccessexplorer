@@ -3,11 +3,13 @@ import {
 	qs,
 } from '../lib/helpers.js';
 
+import { t } from './i18n.js';
+
 import 'https://cdn.jsdelivr.net/npm/chart.js';
 
 export const base = "analytics";
 
-export var header = "Analytics";
+export var header = t('admin.analytics.header');
 
 const colors = ['#4e79a7', '#f28e2c', '#e15759', '#76b7b2', '#59a14f', '#edc949', '#af7aa1', '#ff9da7', '#9c755f', '#bab0ab'];
 
@@ -25,7 +27,7 @@ async function datasets_count(geo) {
 			$[d.id] = $[d.id] ? $[d.id] + 1 : 1;
 
 	let _$ = [];
-	for (const t in $) _$.push([t, $[t]]);
+	for (const k in $) _$.push([k, $[k]]);
 	_$ = _$.sort((a,b) => a[1] < b[1] ? 1 : -1).slice(0, 10);
 
 	if (!_$.length) return;
@@ -37,10 +39,10 @@ async function datasets_count(geo) {
 	new Chart(canvas, {
 		"type": "pie",
 		"data": {
-			"labels":   _$.map(t => t[0] + "        "),
+			"labels":   _$.map(([label]) => label + "        "),
 			"datasets": [{
 				"backgroundColor": colors,
-				"data":            _$.map(t => t[1]),
+				"data":            _$.map(([, count]) => count),
 			}],
 		},
 		"options": {
@@ -79,7 +81,7 @@ export async function init() {
 	for (const g of geographies) datasets_count(g);
 
 	const count = geographies.reduce((a,c) => a + c.snapshots.length, 0);
-	header = `Analytics (${count} snapshots)`;
+	header = t('admin.analytics.header_snapshots', { count });
 
 	return false;
 };

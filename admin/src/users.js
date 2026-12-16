@@ -5,6 +5,8 @@ import {
 	until,
 } from '../lib/helpers.js';
 
+import { t } from './i18n.js';
+
 // Use the DB role from SELF, not the JWT (always "guest"); wait for it since
 // pre_view sets SELF after this module imports.
 until(_ => maybe(window.SELF, 'role'))
@@ -45,7 +47,7 @@ export const model = {
 				"email":  `eq.${object.data.email}`,
 			});
 			const d = ce('details');
-			d.append(ce('summary', ce('label', 'follows')));
+			d.append(ce('summary', ce('label', t('admin.users.follows'))));
 
 			const x = ce('div', null, { "id": "badges" });
 			x.append(...follows.map(f => ce(
@@ -57,7 +59,7 @@ export const model = {
 			d.append(x);
 
 			if (follows.length === 0)
-				d.append(ce('p', "Not following any datasets"));
+				d.append(ce('p', t('admin.users.not_following_datasets')));
 
 			qs('fieldset', form).append(d);
 		},
@@ -67,7 +69,7 @@ export const model = {
 				"user_id": `eq.${object.data.id}`,
 			});
 			const d = ce('details', null, { "open": '' });
-			d.append(ce('summary', ce('label', ce('a', 'access', { "href": `./?model=access&user_id=${object.data.id}` }))));
+			d.append(ce('summary', ce('label', ce('a', t('admin.users.access'), { "href": `./?model=access&user_id=${object.data.id}` }))));
 
 			const x = ce('div', null, { "id": "badges" });
 			x.append(...access.map(a => ce(
@@ -79,7 +81,7 @@ export const model = {
 			d.append(x);
 
 			if (access.length === 0)
-				d.append(ce('p', "Nothing granted"));
+				d.append(ce('p', t('admin.users.nothing_granted')));
 
 			qs('fieldset', form).append(d);
 		},
@@ -120,6 +122,6 @@ export const collection = {
 
 export const base = 'users';
 
-export const header = "Users";
+export const header = t('admin.users.header');
 
 export const new_disabled = true;

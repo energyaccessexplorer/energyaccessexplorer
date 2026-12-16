@@ -58,7 +58,7 @@ templates:
 	@ go build -o ${BIN}/templates ./templates
 
 locales:
-	@ go build -o ${BIN}/locales ./locales
+	@ go build -C ../locales -o ${.CURDIR}/bin/locales .
 
 clean:
 	@ rm -rf ${LIB} ${DIST} ${TS} ${BIN}/templates ${BIN}/locales
@@ -123,7 +123,7 @@ build-m:
 
 	@ echo "window.EAE = {};" | cat - \
 		settings.tmp.json \
-		locales/translations.js.tmp \
+		translations.js.tmp \
 		${JS}/eae.part.js \
 		> ${DIST}/m/main.js
 
@@ -155,7 +155,7 @@ build-p:
 
 	@ echo "window.EAE = {};" | cat - \
 		settings.tmp.json \
-		locales/translations.js.tmp \
+		translations.js.tmp \
 		${JS}/eae.part.js \
 		> ${DIST}/p/main.js
 
@@ -251,7 +251,7 @@ build-a:
 
 	@ echo "window.EAE = {};" | cat - \
 		settings.tmp.json \
-		locales/translations.js.tmp \
+		translations.js.tmp \
 		${JS}/eae.part.js \
 		> ${DIST}/a/main.js
 
@@ -302,7 +302,7 @@ build-s:
 
 	@ echo "window.EAE = {};" | cat - \
 		settings.tmp.json \
-		locales/translations.js.tmp \
+		translations.js.tmp \
 		> ${DIST}/s/main.js
 
 	@ cat \
@@ -364,12 +364,13 @@ deploy:
 
 	@ bmake reconfig build env=development
 
-build-translations: locales/translations.csv locales/units.csv
+build-translations: locales ../locales/translations.csv ../locales/units.csv
 	@ echo "Building translations"
 	@ ${BIN}/locales \
-		-translations=locales/translations.csv \
-		-units=locales/units.csv \
-		-output=locales/translations.js.tmp
+		-translations=../locales/translations.csv \
+		-units=../locales/units.csv \
+		-exclude=admin. \
+		-output=translations.js.tmp
 
 reconfig:
 	@ echo "Building settings.tmp.json - ${env}"

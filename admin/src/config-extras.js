@@ -1,6 +1,8 @@
 /* eslint no-undef: "off" */
 // this file will be "cat'ed" with another "config" is there. See the duck-tape.mk
 
+import { t } from './src/i18n.js';
+
 Object.assign(config, {
 	"storage_track_files": false,
 	"storage_use_prefix":  true,
@@ -95,7 +97,7 @@ export const fetchables = {
 };
 
 export const navlist = [
-	["geographies", "Geographies", "globe"],
-	["categories", "Categories", "list-nested"],
-	["users", "Users", "people-fill"],
+	["geographies", t('admin.nav.geographies'), "globe"],
+	["categories", t('admin.nav.categories'), "list-nested"],
+	["users", t('admin.nav.users'), "people-fill"],
 ];
