@@ -14,7 +14,7 @@ set -euo pipefail
 : "${REPAVE_RUN_BUCKET:?}" "${REPAVE_RUN_PREFIX:?}" "${REPAVE_MODE:?}"
 : "${REPAVE_MANIFEST:?}" "${REPAVE_JOBS:?}"
 
-WORK=${REPAVE_WORK:-/work}
+WORK=${REPAVE_WORK:-${TMPDIR:-/tmp}/repave}
 mkdir -p "$WORK/tmp"
 export PAVER_BUCKETS_JSON
 

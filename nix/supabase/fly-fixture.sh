@@ -521,4 +521,21 @@ grep -q '^flyctl ' "$work/local.events" && fail 'local path: Fly was called'
 grep -q '\[1/1\]' "$work/local.log" || fail 'local path: progress count was not printed'
 grep -q 'Repointed' "$work/local.log" || fail 'local path: local report did not run'
 
-printf 'fly-fixture: ok (fly success/reuse/failure, preview refusal, local runner)\n'
+# The machine user cannot create /work; its default workspace belongs in /tmp.
+mkdir -p "$FIXTURE_STORAGE/objects/repave/workspace"
+: >"$FIXTURE_STORAGE/objects/repave/workspace/list.jsonl"
+: >"$FIXTURE_STORAGE/objects/repave/workspace/manifest.jsonl"
+env -u REPAVE_WORK TMPDIR="$work/machine-tmp" \
+  SUPABASE_URL=https://fixture.supabase.co SUPABASE_SECRET_KEY="$secret" \
+  PAVER_BUCKETS_JSON='[]' REPAVE_RUN_BUCKET=repave REPAVE_RUN_PREFIX=workspace \
+  REPAVE_MODE=repave REPAVE_MANIFEST=manifest.jsonl REPAVE_JOBS=1 \
+  REPAVE_BUCKET=paver-outputs PATH="$work/bin:$PATH" \
+  bash workers/repave-run.sh >"$work/workspace.log" 2>&1 || {
+  cat "$work/workspace.log" >&2
+  fail 'machine workspace: repave-run failed with its default workspace'
+}
+[ -d "$work/machine-tmp/repave/tmp" ] ||
+  fail 'machine workspace: the default workspace was not created under TMPDIR'
+grep -q '^paver repave$' "$FIXTURE_LOG" || fail 'machine workspace: paver did not run'
+
+printf 'fly-fixture: ok (fly success/reuse/failure, preview refusal, local runner, machine workspace)\n'
