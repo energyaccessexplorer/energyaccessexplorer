@@ -333,7 +333,8 @@
   transition: opacity 150ms ease-in;
 }
 
-.index-graphs-section.pending {
+.index-graphs-section.pending,
+#analysis-locations-section.pending {
   opacity: 0.45;
   transition: opacity 200ms ease-out;
 }

@@ -1,4 +1,4 @@
-import { copy_to_clipboard } from './utils.js';
+import { after_paint, copy_to_clipboard } from './utils.js';
 import { show_export_modal } from './export.js';
 import { t, translateNode } from './translate.js';
 
@@ -75,6 +75,7 @@ const user_id = user_extract('sub');
 
 let has_data = false;
 let was_busy = false;
+let locations_pending = false;
 
 // The panel's whole visible state is a function of (busy, has_data, active
 // tab, active layers); nothing else may toggle these elements.
@@ -94,10 +95,14 @@ function render() {
 	// inert, instead of giving way to the spinner.
 	const stale = busy && has_data;
 
-	for (const id of ['#save-snapshot-button', '#share-snapshot-button', '#export-button']) {
+	for (const id of ['#save-snapshot-button', '#share-snapshot-button']) {
 		const button = qs(id);
 		if (button) button.disabled = !idle_with_data;
 	}
+
+	// The export reads the priority list.
+	const exp = qs('#export-button');
+	if (exp) exp.disabled = !idle_with_data || locations_pending;
 
 	qs('#right-panel-content').classList.toggle('stale', stale);
 
@@ -133,6 +138,12 @@ function summary_pending(pending) {
 		qs(id)?.closest('.index-graphs-section')?.classList.toggle('pending', pending);
 }
 
+function list_pending(pending) {
+	locations_pending = pending;
+	qs('#analysis-locations-section')?.classList.toggle('pending', pending);
+	render();
+}
+
 export async function graphs(raster) {
 	summary_generation += 1;
 
@@ -141,6 +152,7 @@ export async function graphs(raster) {
 	if (STATE.datasets.every(d => d === OUTLINE)) {
 		data_tab_actions.analysisCompleted(data_tab_cell(), {}, {});
 		summary_pending(false);
+		list_pending(false);
 		update_analysis(false);
 		return;
 	}
@@ -169,18 +181,24 @@ export async function graphs(raster) {
 	// wherever no layer feeds the index (and returns an all -1 raster for a
 	// filters-only analysis, deliberately).
 	update_analysis(raster.some(v => v !== -1));
-	analysis_locations_panel_update();
 
-	// Not awaited: the results above show without the population download.
-	// A newer analysis supersedes this summary, which keeps the
-	// analysis-window mask.
+	// Not awaited: the cards above show without the population raster the
+	// shares wait on, then the priority list, which sorts every analysed cell,
+	// fills in after the shares. A newer analysis supersedes both.
 	const generation = summary_generation;
+	const current = () => generation === summary_generation;
+
 	summary_pending(true);
+	list_pending(true);
 
 	summary_analyse(raster, national_layer_data)
-		.then(summary => { if (generation === summary_generation) render_graphs(summary); })
+		.then(summary => { if (current()) render_graphs(summary); })
 		.catch(err => console.error(err))
-		.finally(() => { if (generation === summary_generation) summary_pending(false); });
+		.finally(() => { if (current()) summary_pending(false); })
+		.then(after_paint)
+		.then(() => current() && analysis_locations_panel_update())
+		.catch(err => console.error(err))
+		.finally(() => { if (current()) list_pending(false); });
 };
 
 export function init() {

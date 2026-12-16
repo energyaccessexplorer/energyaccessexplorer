@@ -287,9 +287,11 @@ export async function raster_fetch(signal) {
 		console.warn(`geotiff: range read failed for ${url}; downloading the whole file`, err);
 	}
 
-	const blob = await fetchcheck.call(this, url, "TIFF").then(r => r.blob());
+	// A Blob source reads every strip with its own asynchronous slice: seconds
+	// on a file of one-row strips.
+	const buffer = await fetchcheck.call(this, url, "TIFF").then(r => r.arrayBuffer());
 
-	return GeoTIFF.fromBlob(blob);
+	return GeoTIFF.fromArrayBuffer(buffer);
 };
 
 export function raster() {
