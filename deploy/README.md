@@ -56,9 +56,10 @@ deleted.
 - `environments/<environment>.json` at the repository root: every setting,
   rendered from `environments/<environment>.example.json` by
   `deploy/env-file.sh`, shared with `migrate-data`. The Supabase project is
-  named by `supabase.organization`, `supabase.name` and `supabase.region`; its
-  ref, URL, keys and pooler are looked up at run time, never pinned. Where a
-  frontend or workers setting needs the project URL it writes
+  named by `supabase.organization`, `supabase.name` and `supabase.region`, and
+  `supabase.ref` pins its ref (the staging, production and feature-branch
+  GitHub environments set it); its URL, keys and pooler are looked up at run
+  time. Where a frontend or workers setting needs the project URL it writes
   `{supabase_url}`.
 - `CLOUDFLARE_API_TOKEN`, for Cloudflare deploys: Account · Workers Scripts ·
   Edit and Account · Account Settings · Read, on the environment's account. Add
@@ -66,13 +67,19 @@ deleted.
   `cloudflare.routes` is used: a route with `"custom_domain": true` makes
   Cloudflare create the hostname's DNS record and certificate. The zone must
   already be active in the account.
-- `SUPABASE_ACCESS_TOKEN`, for the supabase, Auth and workers steps: a scoped
-  personal access token over the organization's projects with Organization
-  projects, Project settings, Auth config, Data API config, Migrations and
-  Storage config read and write, and API keys, API key secrets and Connection
-  pooling read only. It needs no SQL access. The project's secret API key is
-  read through it for Storage and staged as a Fly secret, never written into
-  the environment file or build context.
+- `SUPABASE_ACCESS_TOKEN`, for the supabase, Auth and workers steps: a personal
+  access token scoped to the one project, with no organization permission.
+  Grant Project settings, Auth config, Data API config and Storage config read
+  and write, and Data API JWT secret, Migrations, API keys, API key secrets and
+  Connection pooling read only. Project settings read and write is required by
+  the Auth config update and to restore a paused project, Data API JWT secret
+  read by the PostgREST config read, and API key secrets read to read the
+  project's secret API key for Storage and to stage it as a Fly secret; the key
+  is never written into the environment file or build context. It needs no SQL
+  access. Only creating a project or looking one up by name when `supabase.ref`
+  is empty needs Organization projects. Scoped tokens are created per project
+  in the Supabase Dashboard; the staging and production GitHub environments
+  each hold their own under this name.
 - `SUPABASE_DB_PASSWORD`, for the supabase step: `supabase db push` applies
   the migrations, recording the files' own versions, and the seeds, whose
   hashes it compares to know which changed.
@@ -93,8 +100,9 @@ GitHub account, so the repository carries only the templates: the workflows
 render `environments/staging.json` and `environments/production.json` from
 repository variables with `deploy/env-file.sh <environment>` before deploying,
 and a rendered file is gitignored. Every `${NAME}` in a template is the
-environment variable `NAME`; a substitution is never rescanned, so a value may
-hold `$` and `{supabase_url}`, which the deploy expands. A boolean,
+environment variable `NAME`, and `${NAME:-}` may be empty (unset or empty
+renders as `""`); a substitution is never rescanned, so a value may hold `$`
+and `{supabase_url}`, which the deploy expands. A boolean,
 number or array is written bare in the template and the variable holds its
 JSON, so `EAE_CLOUDFLARE_WORKERS_DEV=true` renders a boolean.
 
@@ -108,6 +116,7 @@ JSON, so `EAE_CLOUDFLARE_WORKERS_DEV=true` renders a boolean.
 | `EAE_ORIGIN` | `origin` | `https://eae-staging.example.workers.dev` |
 | `EAE_SUPABASE_ORGANIZATION` | `supabase.organization` | `abcdefghijklmnopqrst` |
 | `EAE_SUPABASE_NAME` | `supabase.name` | `eae-staging` |
+| `EAE_SUPABASE_REF` | `supabase.ref` | `abcdefghijklmnopqrst` |
 | `EAE_SUPABASE_REGION` | `supabase.region` | `eu-west-1` |
 | `EAE_SUPABASE_API_MAX_ROWS` | `supabase.api.max_rows` | `10000` |
 | `EAE_SUPABASE_API_SCHEMAS` | `supabase.api.schemas` | `["public","graphql_public"]` |
@@ -212,9 +221,10 @@ nix run .#deploy-tool -- staging tool         # one app, its own tools only
 ```
 
 `setup` makes sure the account has the environment's workers.dev subdomain.
-The supabase step finds `supabase.name` in `supabase.organization` or creates
-it in `supabase.region` (optionally at `supabase.instance_size`), restores it
-when paused, and waits until its services are healthy. It then sets the API,
+The supabase step uses `supabase.ref` when pinned, else finds `supabase.name`
+in `supabase.organization` or creates it in `supabase.region` (optionally at
+`supabase.instance_size`); it restores it when paused and waits until its
+services are healthy. It then sets the API,
 Storage and Auth settings that differ, applies the committed `database/`
 migrations its history lacks and the seeds (`database/supabase/seeds/`, the
 reference data such as `countries`) whose content changed, creates or corrects
@@ -380,9 +390,12 @@ Copy `environments/staging.example.json` to
 Configuration above): its own `cloudflare.name`, `origin`, `supabase.name` and
 `supabase.region`, endpoints and, for a custom domain, `EAE_CLOUDFLARE_ROUTES`
 (for example `[{"pattern": "www.example.org", "custom_domain": true}]`) with
-`EAE_CLOUDFLARE_WORKERS_DEV=false`. Set `SUPABASE_DB_PASSWORD` for the first
-deploy, which creates the project. `nix flake check` renders every template
-and validates it and any rendered file present, rejecting pinned project URLs.
+`EAE_CLOUDFLARE_WORKERS_DEV=false`. Leave `EAE_SUPABASE_REF` unset for the first
+deploy, which creates the project, then set it to the new project's ref so the
+project-scoped token needs no organization permission. Set
+`SUPABASE_DB_PASSWORD` for that first deploy. `nix flake check` renders every
+template and validates it and any rendered file present, rejecting pinned
+project URLs.
 
 ## Main and feature-branch CI
 

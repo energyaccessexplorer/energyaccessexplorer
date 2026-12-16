@@ -35,7 +35,11 @@ fail() {
 
 state="$work/state.json"
 ref=$(sha256sum <<<'fixture' | cut -c1-20)
-export FIXTURE_STATE="$state" FIXTURE_REF="$ref" FIXTURE_ENV="$env_file"
+fixture_env=environments/plan-fixture.json
+base_env="$work/fixture-env.json"
+jq --arg ref "$ref" '.supabase.ref = $ref' "$env_file" >"$base_env" || exit 1
+cp "$base_env" "$fixture_env"
+export FIXTURE_STATE="$state" FIXTURE_REF="$ref" FIXTURE_ENV="$fixture_env"
 export FIXTURE_LOG="$work/urls.log"
 
 # curl, answering from $FIXTURE_STATE and logging every URL it is asked for.
@@ -114,10 +118,6 @@ case $url in
       --arg declared "$(field .cloudflare.workers_subdomain)" \
       '{success: true, result: {subdomain: (if $s == "" then $declared else $s end)}}')
     ;;
-  */organizations/*/projects\?search=*)
-    body=$(jq -cn --arg n "$(field .supabase.name)" --arg ref "$FIXTURE_REF" \
-      '{projects: [{name: $n, ref: $ref}]}')
-    ;;
   */config/database/pooler)
     body='[{"database_type":"PRIMARY","db_host":"pooler.fixture","db_port":5432}]'
     ;;
@@ -159,7 +159,8 @@ case $url in
     ;;
   */v1/projects/*)
     body=$(jq -c --arg ref "$FIXTURE_REF" \
-      '{ref: $ref, region: .supabase.region, status: "ACTIVE_HEALTHY"}' "$env_file")
+      '{ref: $ref, name: .supabase.name, region: .supabase.region,
+       status: "ACTIVE_HEALTHY"}' "$env_file")
     ;;
   */v1/apps/*/machines)
     body=$(jq -c '.machines // []' "$state")
@@ -223,7 +224,7 @@ STUB
 chmod +x "$work/bin/curl"
 
 run_plan() {
-  local environment=${1:-staging}
+  local environment=${1:-plan-fixture}
   CLOUDFLARE_API_TOKEN=fixture SUPABASE_ACCESS_TOKEN=fixture FLY_API_TOKEN=fixture \
     PATH="$work/bin:$PATH" bash deploy/deploy.sh --plan "$environment" all
 }
@@ -318,6 +319,7 @@ jq -cn --arg name "$name" '{
   subdomain: "stale",
   markers: {}}' >"$state"
 
+: >"$FIXTURE_LOG"
 first=$(run_plan 2>"$work/first.log")
 code=$?
 if [ "$code" -ne 0 ]; then
@@ -331,6 +333,10 @@ printf '%s\n' "$first" | jq -e '.deploy | length == 10' >/dev/null || {
   cat "$work/first.log" >&2
   exit 1
 }
+if grep -qF '/organizations/' "$FIXTURE_LOG"; then
+  cat "$work/urls.log" >&2
+  fail 'a plan with supabase.ref pinned read the organization'
+fi
 
 # What the plan computed, read back from the reasons it gave.
 tags=$(
@@ -412,7 +418,7 @@ grep -c 'eae-deploy: plan: .*: up to date' "$work/second.log" | grep -qx 10 || {
 # setup, supabase and auth are decided by the hashes the plan records instead.
 while read -r app tag; do
   [ -n "$app" ] || continue
-  run_deploy staging "$app" >"$work/agree-$app.log" 2>&1 || {
+  run_deploy plan-fixture "$app" >"$work/agree-$app.log" 2>&1 || {
     cat "$work/agree-$app.log" >&2
     fail "agree: deploying ${app} against the state the plan described failed"
   }
@@ -441,7 +447,7 @@ grep -q 'router: binding LOGIN missing or changed' "$work/router-unbound.log" ||
   cat "$work/router-unbound.log" >&2
   fail 'router-bindings: the plan did not name the binding that differs'
 }
-run_deploy staging router >"$work/router-rebind.log" 2>&1 || {
+run_deploy plan-fixture router >"$work/router-rebind.log" 2>&1 || {
   cat "$work/router-rebind.log" >&2
   fail 'router-bindings: the router deploy failed'
 }
@@ -545,7 +551,7 @@ jq -e '.deploy == ["workers"]' <<<"$legacy" >/dev/null || {
 jq -e '.reasons.workers | test("Fly secrets differ from the last deploy")' \
   <<<"$legacy" >/dev/null ||
   fail "legacy: the reason did not name Fly secrets: $(jq -c .reasons <<<"$legacy")"
-run_deploy staging workers >"$work/legacy-deploy.log" 2>&1 || {
+run_deploy plan-fixture workers >"$work/legacy-deploy.log" 2>&1 || {
   cat "$work/legacy-deploy.log" >&2
   fail 'legacy: the workers deploy failed'
 }
@@ -595,9 +601,9 @@ refused cloudflare-denied workers/scripts \
   '{"status": 401, "body": {"success": false, "errors": [{"code": 10000, "message": "Authentication error"}]}}' \
   'Cloudflare API GET /accounts/.*/workers/scripts.*: HTTP 401 10000 Authentication error'
 
-refused supabase-denied /v1/organizations/ \
+refused supabase-denied /v1/projects/ \
   '{"status": 401, "body": {"message": "Unauthorized"}}' \
-  'Supabase Management API GET /organizations/.*: HTTP 401 Unauthorized'
+  'Supabase Management API GET /projects/.*: HTTP 401 Unauthorized'
 
 # Storage answers a missing object with a 400 whose body says not_found, so that
 # is a record nobody has written yet, and the apps it records are planned.
@@ -639,7 +645,7 @@ jq -n --arg router "$cf_name" --arg common "${cf_name}-common" \
 origin=$(jq -r .origin "$env_file")
 
 : >"$FIXTURE_LOG"
-run_deploy staging common >"$work/common-deploy.log" 2>&1 || {
+run_deploy plan-fixture common >"$work/common-deploy.log" 2>&1 || {
   cat "$work/common-deploy.log" >&2
   fail 'common: its own deploy failed'
 }
@@ -653,7 +659,7 @@ grep -qE '^eae-deploy: common: .* runs [0-9a-f]{16}$' "$work/common-deploy.log" 
 }
 
 : >"$FIXTURE_LOG"
-run_deploy staging router >"$work/router-deploy.log" 2>&1 || {
+run_deploy plan-fixture router >"$work/router-deploy.log" 2>&1 || {
   cat "$work/router-deploy.log" >&2
   fail 'router: its own deploy failed'
 }
@@ -670,11 +676,8 @@ done
 # is attached, an out-of-band detach is replanned and repaired, and reverting
 # the environment detaches a domain it no longer declares.
 cp "$work/state-good.json" "$state"
-fixture_env=environments/plan-fixture.json
-jq -n --slurpfile env "$env_file" '$env[0]
-  | .cloudflare.routes = [{"pattern": "custom.example.org", "custom_domain": true}]
-  | .cloudflare.workers_dev = false' >"$fixture_env"
-export FIXTURE_ENV="$fixture_env"
+jq '.cloudflare.routes = [{"pattern": "custom.example.org", "custom_domain": true}]
+  | .cloudflare.workers_dev = false' "$base_env" >"$fixture_env"
 
 routes_plan=$(run_plan plan-fixture 2>"$work/custom-plan.log")
 code=$?
@@ -741,10 +744,10 @@ jq -e '(.domains // []) | length == 1' "$state" >/dev/null || {
   fail 'custom-domain: the deploy did not repair the detached domain'
 }
 
-# Reverting to staging's original shape (no custom routes, workers.dev on)
-# removes the now undeclared custom domain and turns workers.dev back on.
-export FIXTURE_ENV="$env_file"
-rollback=$(run_plan staging 2>"$work/custom-rollback.log")
+# Reverting to the original shape (no custom routes, workers.dev on) removes
+# the now undeclared custom domain and turns workers.dev back on.
+cp "$base_env" "$fixture_env"
+rollback=$(run_plan plan-fixture 2>"$work/custom-rollback.log")
 code=$?
 [ "$code" -eq 0 ] || {
   cat "$work/custom-rollback.log" >&2
@@ -759,7 +762,7 @@ grep -q 'router: custom domains not declared: custom.example.org' \
   cat "$work/custom-rollback.log" >&2
   fail 'custom-domain: the rollback plan did not report the stale domain'
 }
-run_deploy staging router >"$work/custom-rollback-deploy.log" 2>&1 || {
+run_deploy plan-fixture router >"$work/custom-rollback-deploy.log" 2>&1 || {
   cat "$work/custom-rollback-deploy.log" >&2
   fail 'custom-domain: the rollback deploy failed'
 }
@@ -768,7 +771,7 @@ jq -e --arg n "$cf_name" '(.domains // []) == [] and .subdomains[$n] == true' \
   cat "$work/custom-rollback-deploy.log" >&2
   fail 'custom-domain: the rollback deploy did not detach the stale domain'
 }
-rolled=$(run_plan staging 2>"$work/custom-rolled.log")
+rolled=$(run_plan plan-fixture 2>"$work/custom-rolled.log")
 code=$?
 [ "$code" -eq 0 ] || {
   cat "$work/custom-rolled.log" >&2

@@ -10,8 +10,8 @@ usage: deploy/env-file.sh [--check] <environment>
 
   Renders environments/<environment>.json from its template
   environments/<environment>.example.json, substituting every ${NAME} with the
-  value of the environment variable NAME. Names unset or empty are all reported
-  and nothing is written.
+  value of the environment variable NAME, or the empty string for ${NAME:-}.
+  Names unset or empty are all reported and nothing is written.
 
   --check  render to a temporary file, diff it against the environment file and
            exit 3 on a difference; writes nothing.
@@ -57,7 +57,7 @@ rendered=""
 # One pass over the template: a substituted value is never rescanned, so a
 # setting holding a literal $ or {placeholder} survives.
 render() {
-  local text=$1 out="" head rest name value
+  local text=$1 out="" head rest name value optional
   while [[ $text == *'${'* ]]; do
     head=${text%%'${'*}
     rest=${text#*'${'}
@@ -67,10 +67,14 @@ render() {
       break
     fi
     name=${rest%%\}*}
+    optional=0
+    case $name in
+      *:-) optional=1; name=${name%:-} ;;
+    esac
     [[ $name =~ ^[A-Z][A-Z0-9_]*$ ]] ||
       die "$template: \${$name} is not a place for an environment variable"
     value=${!name-}
-    if [ -z "$value" ]; then
+    if [ -z "$value" ] && [ "$optional" -eq 0 ]; then
       case " $missing " in
         *" $name "*) ;;
         *) missing="$missing $name" ;;

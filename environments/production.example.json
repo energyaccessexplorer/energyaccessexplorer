@@ -10,6 +10,7 @@
   "supabase": {
     "organization": "${EAE_SUPABASE_ORGANIZATION}",
     "name": "${EAE_SUPABASE_NAME}",
+    "ref": "${EAE_SUPABASE_REF:-}",
     "region": "${EAE_SUPABASE_REGION}",
     "api": {
       "max_rows": ${EAE_SUPABASE_API_MAX_ROWS},

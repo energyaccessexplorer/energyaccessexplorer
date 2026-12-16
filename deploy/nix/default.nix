@@ -151,6 +151,7 @@ let
     EAE_ORIGIN = "https://dummy.example";
     EAE_SUPABASE_ORGANIZATION = "dummy";
     EAE_SUPABASE_NAME = "dummy";
+    EAE_SUPABASE_REF = "dummy";
     EAE_SUPABASE_REGION = "dummy";
     EAE_SUPABASE_API_MAX_ROWS = "1000";
     EAE_SUPABASE_API_SCHEMAS = ''["public"]'';

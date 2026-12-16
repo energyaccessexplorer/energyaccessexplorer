@@ -1,20 +1,23 @@
-# supabase-project — an environment's Supabase project, looked up by name.
+# supabase-project — an environment's Supabase project: supabase.ref when
+# pinned, else looked up by supabase.name in supabase.organization.
 #
 #   supabase-project show <environment-file>
 #       JSON {ref, url, region, status, pooler, anon_key}; exit 3 when the
-#       organization has no project of that name
+#       project is absent (an unknown pinned ref, or no project of that name)
 #   supabase-project ensure <environment-file>
-#       creates the project when missing (SUPABASE_DB_PASSWORD), restores it
-#       when paused, waits until it and its services are healthy, then shows it
+#       creates the project when unpinned and missing (SUPABASE_DB_PASSWORD),
+#       restores it when paused, waits until it and its services are healthy,
+#       then shows it
 #   supabase-project secret-key <ref>
 #       the project's secret API key, for command substitution only
 #
 # The environment file names the project: supabase.organization (slug),
 # supabase.name, supabase.region and, optionally, supabase.instance_size.
-# A project already provisioned may also give supabase.ref, which skips the
-# organization lookup and needs no organization permission on the token.
-# SUPABASE_ACCESS_TOKEN needs Organization projects, Project settings, API
-# keys, API key secrets and Connection pooling.
+# supabase.ref pins a provisioned project, skipping the organization lookup. A
+# token scoped to that project needs Project settings read (read and write to
+# restore), Connection pooling read, API keys read and API key secrets read;
+# creating or looking a project up by name also needs Organization projects,
+# read and read-write respectively.
 
 set -euo pipefail
 
@@ -28,13 +31,16 @@ die() {
 : "${SUPABASE_ACCESS_TOKEN:?a Supabase personal access token}"
 
 # Responses, which can hold secret keys, stay in memory and out of the
-# terminal: an error prints only the status and the API's message.
+# terminal: an error prints only the status and the API's message. The status
+# stays in CALL_STATUS for a caller that distinguishes 404 from a failure.
+CALL_STATUS=000
 call() {
 	local method=$1 path=$2 body=${3:-} out status
 	out=$(printf '%s' "$body" | curl -sS -w '\n%{http_code}' -X "$method" \
 		-H @<(printf 'Authorization: Bearer %s\n' "$SUPABASE_ACCESS_TOKEN") -H 'Content-Type: application/json' \
 		${body:+--data-binary @-} "$API$path") || return 1
 	status=${out##*$'\n'}
+	CALL_STATUS=$status
 	out=${out%$'\n'*}
 	if [ "${status:0:1}" != 2 ]; then
 		printf 'supabase-project: %s %s: HTTP %s %s\n' "$method" "$path" "$status" \
@@ -66,7 +72,8 @@ find_ref() {
 
 show() {
 	local ref=$1 project pooler anon
-	project=$(call GET "/projects/$ref") || die "could not read project $ref"
+	project=$(call GET "/projects/$ref") ||
+		{ [ "$CALL_STATUS" != 404 ] || exit 3; die "could not read project $ref"; }
 	[ "$(jq -r .name <<<"$project")" = "$NAME" ] || die "$ref is not named $NAME"
 	# The pooler host and its port differ per project; both come from the API.
 	pooler=$(call GET "/projects/$ref/config/database/pooler" 2>/dev/null |

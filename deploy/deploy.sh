@@ -44,8 +44,9 @@ usage: eae-deploy [--dry-run | --check | --plan] [--force] <environment> <app>..
   The workers image is built and pushed by Fly's remote builders from
   workers/Dockerfile and the committed tree, so nothing is built here.
 
-  SUPABASE_ACCESS_TOKEN looks the Supabase project up by name; a dry run
-  without it builds against a placeholder project.
+  SUPABASE_ACCESS_TOKEN reads the Supabase project supabase.ref points at, or
+  looks supabase.name up in supabase.organization when no ref is pinned; a dry
+  run without it builds against a placeholder project.
 EOF
   exit 2
 }
@@ -1024,18 +1025,31 @@ storage_get() {
 
 # The project as the Management API reports it, which is what
 # `supabase-project show` prints: the plan runs without that CLI. Exit 3 when
-# the organization has no project of that name; a read that fails is an error,
-# never an absence.
+# the project is absent: a pinned supabase.ref the API does not know, or no
+# project of that name in supabase.organization when no ref is pinned. A read
+# that fails is an error, never an absence.
 project_show() {
   local org name ref body project pooler anon status=0
-  org=$(require .supabase.organization)
   name=$(require .supabase.name)
-  body=$(management_read supabase "/organizations/${org}/projects?search=${name}") || exit 1
-  ref=$(jq -er --arg n "$name" '[.projects[] | select(.name == $n)]
-      | if length > 1 then error("several projects are named \($n)") else (first.ref // "") end' \
-    <<<"$body") || die "supabase: could not choose the project named ${name}"
-  [ -n "$ref" ] || return 3
-  project=$(management_read supabase "/projects/${ref}") || exit 1
+  ref=$(jq -r '.supabase.ref // empty' "$ENV_FILE")
+  if [ -n "$ref" ]; then
+    project=$(management_read supabase "/projects/${ref}" 404) || status=$?
+    case $status in
+      0) ;;
+      3) return 3 ;;
+      *) exit 1 ;;
+    esac
+    [ "$(jq -r .name <<<"$project")" = "$name" ] ||
+      die "supabase: ${ref} is not named ${name}"
+  else
+    org=$(require .supabase.organization)
+    body=$(management_read supabase "/organizations/${org}/projects?search=${name}") || exit 1
+    ref=$(jq -er --arg n "$name" '[.projects[] | select(.name == $n)]
+        | if length > 1 then error("several projects are named \($n)") else (first.ref // "") end' \
+      <<<"$body") || die "supabase: could not choose the project named ${name}"
+    [ -n "$ref" ] || return 3
+    project=$(management_read supabase "/projects/${ref}") || exit 1
+  fi
   # A 404 is a project without that config yet, which the client reports as
   # absent; anything else is an error.
   status=0
@@ -1110,12 +1124,13 @@ drift() {
   note "$*"
 }
 
-# Looks the project up by name, once; `project ensure` creates it when
+# Reads the project, once: the pinned supabase.ref, or supabase.name looked up
+# in supabase.organization; `project ensure` creates it when unpinned and
 # missing. Every step that builds against the project calls this first. A dry
 # run without a token, or of a project not created yet, builds against a
 # placeholder; under --check a missing project is drift and returns 1.
 project() {
-  local mode=${1:-show} name info status=0
+  local mode=${1:-show} name info ref status=0
   [ -z "$SUPABASE_REF" ] || return 0
   [ "$PROJECT_MISSING" -eq 0 ] || return 1
   name=$(require .supabase.name)
@@ -1143,8 +1158,12 @@ project() {
       return 1
       ;;
     3:*)
-      [ "$PLAN" -eq 0 ] ||
+      if [ "$PLAN" -eq 1 ]; then
+        ref=$(jq -r '.supabase.ref // empty' "$ENV_FILE")
+        [ -z "$ref" ] ||
+          die "supabase: ${name}'s pinned project ${ref} does not exist"
         die "supabase: there is no project ${name} yet; the supabase step creates it"
+      fi
       PROJECT_MISSING=1
       drift "supabase: project ${name} is missing" || true
       return 1
