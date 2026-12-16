@@ -38,6 +38,8 @@ import {
 	analysis_result,
 } from './analysis.ts';
 
+import { createRevisionGuard } from './analysis-state.js';
+
 import {
 	init as prioritization_tab_init,
 } from './right-panel-prioritization-tab.js';
@@ -76,6 +78,7 @@ const user_id = user_extract('sub');
 let has_data = false;
 let was_busy = false;
 let locations_pending = false;
+const locations_revisions = createRevisionGuard();
 
 // The panel's whole visible state is a function of (busy, has_data, active
 // tab, active layers); nothing else may toggle these elements.
@@ -140,11 +143,14 @@ function summary_pending(pending) {
 
 function list_pending(pending) {
 	locations_pending = pending;
-	qs('#analysis-locations-section')?.classList.toggle('pending', pending);
+	const section = qs('#analysis-locations-section');
+	section?.classList.toggle('pending', pending);
+	section?.toggleAttribute('inert', pending);
 	render();
 }
 
 export async function graphs(raster) {
+	const revision = locations_revisions.begin();
 	summary_generation += 1;
 
 	// The outline alone gives the panel nothing but its blank state, and the
@@ -163,12 +169,15 @@ export async function graphs(raster) {
 	let national_layer_data;
 	try {
 		const result = await analysis_result(STATE.index, OUTLINE_TIER);
+		if (!locations_revisions.isCurrent(revision)) return;
 
 		const layer_data = layer_data_from_values(result.analysed.values);
 		national_layer_data = layer_data_from_values(result.national.values);
 
 		data_tab_actions.analysisCompleted(data_tab_cell(), layer_data, national_layer_data);
 	} catch (e) {
+		if (!locations_revisions.isCurrent(revision)) return;
+		list_pending(false);
 		update_analysis(false);
 		throw e;
 	}
@@ -186,7 +195,7 @@ export async function graphs(raster) {
 	// shares wait on, then the priority list, which sorts every analysed cell,
 	// fills in after the shares. A newer analysis supersedes both.
 	const generation = summary_generation;
-	const current = () => generation === summary_generation;
+	const current = () => generation === summary_generation && locations_revisions.isCurrent(revision);
 
 	summary_pending(true);
 	list_pending(true);
