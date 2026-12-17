@@ -4,11 +4,16 @@ One tree of presentation assets shared by the website, the tool and admin.
 There is no version and no release artifact: `nix run .#deploy -- <env> common`
 deploys this tree as its own Worker, and the router serves it at `/common/` on
 every environment's origin. Consumers reference `/common/assets/…`; being one
-origin, the path is the same on staging, production and `eae.localhost`.
+origin, the path is the same on staging, production and `eae.localhost`. The
+Worker also answers CORS for `common.cors_origins` in the environment file
+(default `https://www.energyaccessexplorer.org`), so a page served elsewhere
+can load these modules and fonts cross-origin.
 
 ## What is here
 
 ```
+worker.js                  Worker wrapper around the static assets and CORS policy
+worker.test.mjs            node:test for the CORS policy
 UPSTREAMS.tsv              third-party files: upstream URL, sha256, license
 assets/stylesheets/        style, nav, thumbnails, env
 assets/javascripts/        nav, locale picker
@@ -56,6 +61,8 @@ dependencies) and their page CSS; only the files listed above come from here.
 `checks.common` verifies the manifest against the packaged tree (paths, no
 extras, every hash), that no file under `assets/` is left unpackaged, parses
 every JS file with `node --check`, and rejects absolute CSS asset URLs.
+`checks.common-worker` parses `worker.js` and runs its CORS tests; run them
+directly with `node --test common/worker.test.mjs`.
 
 ## Runtime expectations
 

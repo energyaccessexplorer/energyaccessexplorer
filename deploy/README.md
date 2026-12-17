@@ -17,7 +17,7 @@ nixpkgs.
 | Worker | Serves |
 |---|---|
 | `<name>` | router: `/paver/*` to the Fly app, `/common/*`, `/tool/*` and `/admin/*` to their Workers, the rest to the website |
-| `<name>-common` | the common web assets, at `/common/` |
+| `<name>-common` | the common web assets, at `/common/`, with CORS for the allowlisted origins |
 | `<name>-website` | the website, at `/` |
 | `<name>-tool` | the tool, at `/tool/` |
 | `<name>-admin` | admin, at `/admin/` |
@@ -34,8 +34,15 @@ deploy --image`. The build context is the committed tree of `paver` and
 `workers`, so nothing local is ever deployed, and the builder keeps its layers
 between builds. A Machine that already runs the tree's tag is left alone.
 
-The Fly app is a different origin, and neither it nor the app Workers answer
-CORS. The router therefore proxies `/paver/*` to
+The common Worker serves the same static assets with a restrictive CORS
+policy: a request whose `Origin` is in `common.cors_origins` gets
+`Access-Control-Allow-Origin` and `Vary: Origin`; every other request,
+same-origin included, is returned unchanged. There is no wildcard. This lets
+a website built with an absolute common-assets URL load modules and fonts
+from the legacy host; it defaults to `["https://www.energyaccessexplorer.org"]`.
+
+The Fly app is a different origin, and neither it nor the other app Workers
+answer CORS. The router therefore proxies `/paver/*` to
 `https://<workers.fly.app>.fly.dev`, so the browser only ever talks to the
 site's own origin and admin's endpoint defaults to `/paver` there. The proxy
 streams both ways and forwards WebSocket upgrades, so uploads and paver's
@@ -114,6 +121,7 @@ JSON, so `EAE_CLOUDFLARE_WORKERS_DEV=true` renders a boolean.
 | `EAE_CLOUDFLARE_WORKERS_DEV` | `cloudflare.workers_dev` | `true` |
 | `EAE_CLOUDFLARE_ROUTES` | `cloudflare.routes` | `[{"pattern":"www.example.org","custom_domain":true}]` |
 | `EAE_ORIGIN` | `origin` | `https://eae-staging.example.workers.dev` |
+| — | `common.cors_origins` (optional) | `["https://www.energyaccessexplorer.org"]` |
 | `EAE_SUPABASE_ORGANIZATION` | `supabase.organization` | `abcdefghijklmnopqrst` |
 | `EAE_SUPABASE_NAME` | `supabase.name` | `eae-staging` |
 | `EAE_SUPABASE_REF` | `supabase.ref` | `abcdefghijklmnopqrst` |
@@ -279,8 +287,9 @@ as absence would create, or worse recreate, what it could not see.
 | `supabase` | pending migrations and the API, Storage, Auth and bucket settings as the Management and Storage APIs report them |
 | `auth` | the rendered templates' hash below |
 
-`common`'s tag hashes the trees `common/nix/default.nix` packages, so it needs
-no Nix to compute it.
+`common`'s tag hashes the trees `common/nix/default.nix` packages,
+`common/worker.js` and `common.cors_origins`, so it needs no Nix to compute
+it.
 
 The router's tag covers its own code and the environment it reads, never the
 app Workers it binds by name, so a binding removed or repointed outside a

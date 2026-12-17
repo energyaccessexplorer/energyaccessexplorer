@@ -75,6 +75,17 @@ in
 {
   packages.common = common;
 
+  checks.common-worker = pkgs.runCommand "eae-common-worker-check" {
+    nativeBuildInputs = [ pkgs.nodejs ];
+  } ''
+    cp ${src}/worker.js worker.js
+    cp ${src}/worker.js worker.mjs
+    node --check worker.mjs
+    cp ${src}/worker.test.mjs worker.test.mjs
+    node --test worker.test.mjs
+    touch $out
+  '';
+
   checks.common = pkgs.stdenvNoCC.mkDerivation {
     name = "eae-common-check";
 

@@ -7,6 +7,9 @@
     "routes": ${EAE_CLOUDFLARE_ROUTES}
   },
   "origin": "${EAE_ORIGIN}",
+  "common": {
+    "cors_origins": ["https://www.energyaccessexplorer.org"]
+  },
   "supabase": {
     "organization": "${EAE_SUPABASE_ORGANIZATION}",
     "name": "${EAE_SUPABASE_NAME}",

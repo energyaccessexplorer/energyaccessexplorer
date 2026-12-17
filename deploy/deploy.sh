@@ -326,6 +326,26 @@ assets_config() {
     >"$WORK/${app}.wrangler.json"
 }
 
+# The common Worker serves its static tree and answers CORS only for the
+# origins the environment declares, so the website can load these assets from
+# another origin.
+common_config() {
+  local directory=$1 origins
+  origins=$(jq -c '.common.cors_origins // ["https://www.energyaccessexplorer.org"]' "$ENV_FILE")
+  jq -n \
+    --arg name "${CF_NAME}-common" \
+    --arg account "$CF_ACCOUNT" \
+    --arg compat "$COMPAT_DATE" \
+    --arg directory "$directory" \
+    --arg main "$PWD/common/worker.js" \
+    --argjson origins "$origins" \
+    '{name: $name, account_id: $account, main: $main, compatibility_date: $compat,
+      assets: {directory: $directory, binding: "ASSETS", run_worker_first: true},
+      vars: {CORS_ORIGINS: $origins},
+      workers_dev: false, preview_urls: false}' \
+    >"$WORK/common.wrangler.json"
+}
+
 # A hash of what a deploy is built from: its source and the part of the
 # environment it reads. Every deploy carries it, so a deploy, a check and a
 # plan can tell a stale deploy without building or waking anything.
@@ -340,8 +360,8 @@ $(declare -f do_router router_config router_bindings router_differences router_r
     workers) source="$(workers_source)
 $(declare -f do_workers push_workers_image workers_source)" ;;
     common) source="$(git ls-tree -r HEAD -- common/assets common/UPSTREAMS.tsv common/licenses common/nix/default.nix)
-$(git hash-object flake.lock)
-$(declare -f do_common assets_config prefixed_root deploy)" ;;
+$(git hash-object common/worker.js flake.lock)
+$(declare -f do_common common_config prefixed_root deploy)" ;;
     admin) source="$(git rev-parse HEAD:admin)
 $(git rev-parse HEAD:locales)
 $(git rev-parse HEAD:offroad)
@@ -361,7 +381,7 @@ $(declare -f "do_${app}" extract assets_config prefixed_root deploy)"
       ;;
   esac
   case $app in
-    common) settings='{}' ;;
+    common) settings='{common: {cors_origins: (.common.cors_origins // ["https://www.energyaccessexplorer.org"])}}' ;;
     login) settings='{login}' ;;
     website) settings='{website, origin}' ;;
     tool) settings='{tool}' ;;
@@ -839,7 +859,7 @@ do_common() {
   cp -R "$COMMON/." "$STAGE/common/"
   chmod -R u+w "$STAGE/common"
   staged common
-  assets_config common "$(prefixed_root common)"
+  common_config "$(prefixed_root common)"
   deploy common
 }
 do_login() {
