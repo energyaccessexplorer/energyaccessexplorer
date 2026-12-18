@@ -38,8 +38,10 @@ The common Worker serves the same static assets with a restrictive CORS
 policy: a request whose `Origin` is in `common.cors_origins` gets
 `Access-Control-Allow-Origin` and `Vary: Origin`; every other request,
 same-origin included, is returned unchanged. There is no wildcard. This lets
-a website built with an absolute common-assets URL load modules and fonts
-from the legacy host; it defaults to `["https://www.energyaccessexplorer.org"]`.
+a legacy website load modules and fonts across origins from its environment's
+common Worker: staging allows `https://test.energyaccessexplorer.org` and
+production `https://www.energyaccessexplorer.org`; a monorepo deployment served
+from its own origin needs no allowlist entry.
 
 The Fly app is a different origin, and neither it nor the other app Workers
 answer CORS. The router therefore proxies `/paver/*` to
@@ -121,7 +123,7 @@ JSON, so `EAE_CLOUDFLARE_WORKERS_DEV=true` renders a boolean.
 | `EAE_CLOUDFLARE_WORKERS_DEV` | `cloudflare.workers_dev` | `true` |
 | `EAE_CLOUDFLARE_ROUTES` | `cloudflare.routes` | `[{"pattern":"www.example.org","custom_domain":true}]` |
 | `EAE_ORIGIN` | `origin` | `https://eae-staging.example.workers.dev` |
-| — | `common.cors_origins` (optional) | `["https://www.energyaccessexplorer.org"]` |
+| — | `common.cors_origins` (optional) | `["https://test.energyaccessexplorer.org"]` |
 | `EAE_SUPABASE_ORGANIZATION` | `supabase.organization` | `abcdefghijklmnopqrst` |
 | `EAE_SUPABASE_NAME` | `supabase.name` | `eae-staging` |
 | `EAE_SUPABASE_REF` | `supabase.ref` | `abcdefghijklmnopqrst` |

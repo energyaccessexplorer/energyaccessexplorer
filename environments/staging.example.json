@@ -8,7 +8,7 @@
   },
   "origin": "${EAE_ORIGIN}",
   "common": {
-    "cors_origins": ["https://www.energyaccessexplorer.org"]
+    "cors_origins": ["https://test.energyaccessexplorer.org"]
   },
   "supabase": {
     "organization": "${EAE_SUPABASE_ORGANIZATION}",
