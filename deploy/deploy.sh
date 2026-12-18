@@ -369,11 +369,11 @@ $(git ls-tree -r HEAD -- common/assets)
 $(git rev-parse HEAD:website)
 $(git rev-parse HEAD:tool)
 $(git hash-object flake.lock deploy/package-lock.json deploy/offroad.sh)
-$(declare -f do_admin build_offroad_kit extract assets_config prefixed_root deploy deps_restore deps_keep)" ;;
+$(declare -f do_admin build_offroad_kit extract assets_config prefixed_root deploy deps_restore deps_keep version_json)" ;;
     tool) source="$(git rev-parse HEAD:tool)
 $(git rev-parse HEAD:locales)
 $(git hash-object flake.lock deploy/package-lock.json)
-$(declare -f do_tool extract assets_config prefixed_root deploy)" ;;
+$(declare -f do_tool extract assets_config prefixed_root deploy version_json)" ;;
     *)
       source="$(git rev-parse "HEAD:$app")
 $(git hash-object flake.lock deploy/package-lock.json)
@@ -793,6 +793,15 @@ prefixed_root() {
   printf '%s' "$root"
 }
 
+version_json() {
+  local app=$1 tag=$2
+  if jq -e --arg app "$app" '.[$app].force_reload == "true"' "$ENV_FILE" >/dev/null; then
+    printf '{"tag":"%s","force":true}\n' "$tag"
+  else
+    printf '{"tag":"%s"}\n' "$tag"
+  fi
+}
+
 staged() {
   printf 'eae-deploy: %s: %s files staged\n' "$1" \
     "$(find "$STAGE/$1" -type f | wc -l | tr -d ' ')"
@@ -900,7 +909,7 @@ do_website() {
 }
 
 do_tool() {
-  local src="$WORK/src/tool" env_name
+  local src="$WORK/src/tool" env_name tag root
   project
   env_name=$(require .tool.env)
   extract tool
@@ -922,8 +931,12 @@ do_tool() {
   mkdir -p "$STAGE/tool"
   cp -R "$src/dist/." "$STAGE/tool/"
   chmod -R u+w "$STAGE/tool"
+  tag=$(inputs_tag tool)
+  version_json tool "$tag" >"$STAGE/tool/version.json"
   staged tool
-  assets_config tool "$(prefixed_root tool)"
+  root=$(prefixed_root tool)
+  printf '/tool/version.json\n  Cache-Control: no-store\n' >"$root/_headers"
+  assets_config tool "$root"
   deploy tool
 }
 
@@ -936,7 +949,7 @@ build_offroad_kit() {
 }
 
 do_admin() {
-  local src="$WORK/src/admin" tag
+  local src="$WORK/src/admin" tag root
   project
   extract admin
   extract offroad
@@ -976,8 +989,11 @@ do_admin() {
   mkdir -p "$STAGE/admin"
   cp -R "$src/dist/." "$STAGE/admin/"
   build_offroad_kit "$STAGE/admin/kit/$tag"
+  version_json admin "$tag" >"$STAGE/admin/version.json"
   staged admin
-  assets_config admin "$(prefixed_root admin)"
+  root=$(prefixed_root admin)
+  printf '/admin/version.json\n  Cache-Control: no-store\n' >"$root/_headers"
+  assets_config admin "$root"
   deploy admin
 }
 

@@ -144,9 +144,11 @@ JSON, so `EAE_CLOUDFLARE_WORKERS_DEV=true` renders a boolean.
 | `EAE_TOOL_WORLD` | `tool.world` | `{supabase_url}/rest/v1` |
 | `EAE_TOOL_MAPBOX_TOKEN` | `tool.mapbox_token` | `pk.…` |
 | `EAE_TOOL_MAPBOX_THEME` | `tool.mapbox_theme` | `mapbox/basic-v9` |
+| `EAE_TOOL_FORCE_RELOAD` | `tool.force_reload` | empty, or `true` to reload open tabs |
 | `EAE_ADMIN_UPLOAD` | `admin.upload` | `s3` |
 | `EAE_ADMIN_UPLOAD_BUCKET` | `admin.upload_bucket` | `paver-outputs` |
 | `EAE_ADMIN_UPLOAD_PREFIX` | `admin.upload_prefix` | `EnergyAccess/uploads` |
+| `EAE_ADMIN_FORCE_RELOAD` | `admin.force_reload` | empty, or `true` to reload open tabs |
 | `EAE_WORKERS_FLY_ORG` | `workers.fly.org` | `example-org` |
 | `EAE_WORKERS_FLY_APP` | `workers.fly.app` | `eae-staging-workers` |
 | `EAE_WORKERS_FLY_REGION` | `workers.fly.region` | `lhr` |
@@ -168,6 +170,14 @@ sets these variables in each GitHub environment its workflows run in, and
 renders with the same command. `staging`, `production` and `feature-branch`
 each need their own values; a feature-branch deploy renders staging's file and
 derives the ticket's names from it.
+
+`tool` and `admin` publish their deploy tag as `version.json`, which loaded
+pages poll; a changed tag shows a reload banner. Setting
+`EAE_TOOL_FORCE_RELOAD=true` or `EAE_ADMIN_FORCE_RELOAD=true` marks that app's
+file with `"force": true`, so every open tab whose loaded build differs
+reloads on its next check instead of offering the banner. The flag is part of
+the app's inputs tag, so toggling it redeploys the app. Turn it off again once
+the deploy has landed; it reloads tabs with unsaved work too.
 
 ## Country buckets
 

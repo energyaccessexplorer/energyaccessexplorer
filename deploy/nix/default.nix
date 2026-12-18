@@ -169,9 +169,11 @@ let
     EAE_TOOL_WORLD = "{supabase_url}/rest/v1";
     EAE_TOOL_MAPBOX_TOKEN = "dummy";
     EAE_TOOL_MAPBOX_THEME = "dummy";
+    EAE_TOOL_FORCE_RELOAD = "";
     EAE_ADMIN_UPLOAD = "dummy";
     EAE_ADMIN_UPLOAD_BUCKET = "dummy";
     EAE_ADMIN_UPLOAD_PREFIX = "dummy";
+    EAE_ADMIN_FORCE_RELOAD = "";
     EAE_WORKERS_FLY_ORG = "dummy";
     EAE_WORKERS_FLY_APP = "dummy-workers";
     EAE_WORKERS_FLY_REGION = "dummy";
