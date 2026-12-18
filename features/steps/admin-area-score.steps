@@ -1,0 +1,231 @@
+# Vocabulary for the admin-area score pin (EAE-521).
+#
+# Covers the area-score surfaces features/admin-area-score.feature pins:
+#   - the map popup for a selected admin area   (tool/src/mapbox.js show_admin_area_info
+#     -> tool/src/area-analysis.js area_info/get_admin_area_layer_data)
+#   - the Low…High label + Priority score row  (tool/src/area-analysis.js
+#     analysis_entries — the published area table bucket from area_score_table;
+#     score_bucket covers raster popups)
+#   - the on-screen Priority areas listing     (tool/src/right-panel-high-priority-areas.js
+#     get_division_results/update, score-descending)
+#
+# Same execution constraints as features/steps/analysis.steps (verified here):
+# one shell command per leaf with a 30s cap, `agent-browser eval` must not run
+# a single in-page script longer than ~4s, and `find text click` is
+# single-shot — it also misfires on the listing rows (it clicks the <html>
+# root instead of the row), so rows are clicked through a snapshot ref, the
+# golden-loop real click that does land (verified: opens the popup).
+#
+# The numeric comparisons have no UI path (the popup renders rounded display
+# values, never the operands), so they are `step:` leaves that compare
+# in-page and publish a one-line verdict into the fixed #qa-verdict banner,
+# exactly like analysis.steps. The Then that follows reads that banner as
+# ordinary visible text.
+
+# ---------------------------------------------------------------- setup ----
+
+step: the area-score checks are ready
+  ```js
+  (() => {
+    window.QA_AREA = {
+      // Parsed popup values per area, filled by the popup-values compare
+      // step and ranked by the score-vs-total step.
+      "areas": {},
+
+      "verdict": function(label, ok, detail) {
+        let el = document.getElementById('qa-verdict');
+
+        if (!el) {
+          el = document.createElement('div');
+          el.id = 'qa-verdict';
+          el.style.cssText = 'position:fixed;z-index:99999;top:0;left:0;right:0;background:#ffe;color:#000;font:13px monospace;padding:6px;border-bottom:2px solid #333';
+          document.body.append(el);
+        }
+
+        el.textContent = label + ': ' + (ok ? 'OK' : 'MISMATCH') + (detail ? ' — ' + detail : '');
+        return el.textContent;
+      },
+    };
+
+    ({ "installed": true })
+  })()
+  ```
+
+# The Priority areas listing renders collapsed (panel-section.css zeroes
+# .card-body), so its rows are invisible and unclickable until the section's
+# visibility toggle is flipped — exactly as a user must. Unlike analysis.steps'
+# "the high-priority data table is opened", this stays on the listing and
+# never opens the modal: the pin reads the on-screen list itself.
+step: the priority areas listing is expanded
+  ```bash
+  agent-browser eval '(() => { const sec = document.querySelector("#analysis-locations-section .card-section"); if (!sec) throw new Error("no priority areas section"); if (sec.dataset.collapsed === "false") return "already"; const t = sec.querySelector(".visibility-toggle-switch"); if (!t) throw new Error("no section toggle"); t.click(); return "toggled"; })()' > /dev/null
+  agent-browser wait --fn 'document.querySelector("#analysis-locations-section .card-section").dataset.collapsed === "false"' --timeout "${EAE_QA_TIMEOUT_MS:-10000}" > /dev/null
+  agent-browser wait --fn 'document.querySelectorAll("#analysis-locations-section .locations-list li.admin-area-item").length > 0' --timeout "${EAE_QA_TIMEOUT_MS:-15000}" > /dev/null
+  echo '{"listing": "expanded"}'
+  ```
+
+# The listing paginates 10 rows at a time (create_paginated_list
+# itemsPerPage = 10). Click the numbered pagination button and wait until the
+# first rendered rank matches that page, so the next step reads fresh rows.
+#
+# "Listing rows are populated" wait first (EAE-521 stabilisation): the
+# listing renders asynchronously since get_division_results awaits
+# analysis_result, and every reload hides #analysis-sections-wrapper while
+# its analysis recomputes — so the first pagination click can land on a
+# stale render of the previous listing and race the render that is still
+# coming ("no priority area ... on the current listing page"). Wait until
+# the rows are populated and hold still across polls (no pending render
+# replacing them) before clicking. Wait only — no expectation/number
+# changes.
+step: the priority areas page "{n}" is shown
+  ```bash
+  agent-browser wait --fn '(() => { const w = document.querySelector("#analysis-sections-wrapper"); const rows = document.querySelectorAll("#analysis-locations-section .locations-list li.admin-area-item"); if (!w || w.style.display === "none" || rows.length === 0) { window.__qa_listing_sig = null; return false; } const active = document.querySelector("#analysis-locations-section .pagination-btn.page-number.active"); const sig = [...rows].map(r => r.textContent.trim()).join("|") + "#" + (active ? active.textContent : ""); const now = Date.now(); if (window.__qa_listing_sig !== sig) { window.__qa_listing_sig = sig; window.__qa_listing_sig_at = now; return false; } return (now - window.__qa_listing_sig_at) >= 1000; })()' --timeout "${EAE_QA_TIMEOUT_MS:-15000}" > /dev/null
+
+  agent-browser eval '(() => { const b = [...document.querySelectorAll("#analysis-locations-section .pagination-btn.page-number")].find(x => x.textContent.trim() === "{n}"); if (!b) throw new Error("no page {n} button in the priority areas listing"); b.click(); return "page {n}"; })()' > /dev/null
+
+  FIRST=$(( ({n} - 1) * 10 + 1 ))
+  agent-browser wait --fn '(() => { const r = document.querySelector("#analysis-locations-section .locations-list li.admin-area-item .admin-area-rank"); return !!r && r.textContent.trim() === "'"$FIRST"'"; })()' --timeout "${EAE_QA_TIMEOUT_MS:-10000}" > /dev/null
+  echo '{"page": "{n}"}'
+  ```
+
+# ------------------------------------------------------------ behaviours ----
+
+# Opens the map popup for one listed district through the row's own click
+# handler (mapbox.js show_admin_info_on_click -> fit -> show_admin_area_info),
+# then presses its "Analyse selected area" button to reveal the detailed rows
+# the per-area values live in. `find text click` cannot reach these rows (it
+# misfires on the document root), so the row is clicked via its snapshot ref —
+# a real click on the listitem, same as a user's. Any popup left open from a
+# previous area is closed first (its close button is the real dismissal path).
+step: the popup for the priority area "{name}" is opened
+  ```bash
+  agent-browser eval '(() => { const m = document.querySelector("map-info"); if (!m) return "none"; m.querySelector(".close-button").click(); return "closed"; })()' > /dev/null
+
+  REF=$(agent-browser snapshot -i -s "#analysis-locations-section .locations-list" | grep -F '{name}" [level=' | grep -o 'ref=e[0-9]*' | head -1 | cut -d= -f2)
+  if [ -z "$REF" ]; then
+    echo 'no priority area "{name}" on the current listing page - show its page first' >&2
+    exit 1
+  fi
+
+  agent-browser click "@$REF" > /dev/null
+  agent-browser wait --fn '(() => { const m = document.querySelector("map-info"); const t = m && m.querySelector("header .title span"); return !!(t && t.textContent.trim() === "{name}"); })()' --timeout "${EAE_QA_TIMEOUT_MS:-15000}" > /dev/null
+  agent-browser eval '(() => { const b = document.querySelector("map-info .analyse-button"); if (!b) throw new Error("the popup has no Analyse selected area button"); b.click(); return "expanded"; })()' > /dev/null
+  agent-browser wait --fn '(() => { const d = document.querySelector("map-info .detailed-data"); return !!(d && !d.classList.contains("hidden")); })()' --timeout "${EAE_QA_TIMEOUT_MS:-5000}" > /dev/null
+  echo '{"popup": "{name}"}'
+  ```
+
+# Everything the report's table pins for one area, read out
+# of the rendered popup and compared against quoted values: the three SUM
+# totals (irrigated / rainfed / all production — the per-area sums
+# aggregate_layer_values folds into the published result), the "Priority
+# score" percentage string, and the Low…High label (the published area
+# table's bucket: natural breaks over the tier's area scores, with the fixed
+# 20% bands as the small/flat-tier fallback).
+# Rows are matched by label, so the STATE.datasets order they render in does
+# not matter. Parsed values are stored for the score-vs-total step.
+step: the "{area}" popup values are compared with "{irrigated}" / "{rainfed}" / "{all}" tons at "{score}" labelled "{label}"
+  ```js
+  (() => {
+    const m = document.querySelector('map-info');
+    if (!m) throw new Error('no area popup is open - open one with the popup step first');
+    if (!window.QA_AREA) throw new Error('run "the area-score checks are ready" first');
+
+    const title_el = m.querySelector('header .title span');
+    const title = title_el ? title_el.textContent.trim() : '';
+    if (title !== '{area}') throw new Error('popup shows "' + title + '", expected "{area}"');
+
+    const rows = [...m.querySelectorAll('.detailed-data tr')].map(tr => {
+      const td = tr.querySelectorAll('td');
+      return td.length === 2 ? [td[0].textContent.trim(), td[1].textContent.trim()] : null;
+    }).filter(Boolean);
+
+    const value_of = label => {
+      const r = rows.find(r => r[0] === label);
+      if (!r) throw new Error('the popup has no "' + label + '" row; rows: ' + rows.map(r => r[0]).join(' | '));
+      return r[1];
+    };
+
+    const first_number = s => {
+      const mm = String(s).match(/[\d][\d,]*(?:\.\d+)?/);
+      return mm ? parseFloat(mm[0].replace(/,/g, '')) : NaN;
+    };
+
+    const expected = {
+      'Tomatoes Irrigated Production': parseInt('{irrigated}'.replace(/,/g, ''), 10),
+      'Rainfed Tomato Production':     parseInt('{rainfed}'.replace(/,/g, ''), 10),
+      'Tomato All Production':         parseInt('{all}'.replace(/,/g, ''), 10),
+    };
+
+    const bad = [];
+    for (const name in expected) {
+      const shown = first_number(value_of(name));
+      if (shown !== expected[name]) bad.push(name + ' ' + shown + ' tons, expected ' + expected[name]);
+    }
+
+    const shown_score = value_of('Priority score');
+    if (shown_score !== '{score}') bad.push('Priority score ' + shown_score + ', expected {score}');
+
+    const shown_label = rows.length ? rows[0][1] : '(missing)';
+    if (shown_label !== '{label}') bad.push('label ' + shown_label + ', expected {label}');
+
+    const all_total = first_number(value_of('Tomato All Production'));
+    QA_AREA.areas['{area}'] = { "total": all_total, "score": first_number(shown_score), "label": shown_label };
+
+    const detail = '{area}: Tomato All Production ' + all_total + ' t at ' + shown_score + ' "' + shown_label + '"';
+    QA_AREA.verdict('popup-values', bad.length === 0, bad.length ? bad.join('; ') : detail);
+  })()
+  ```
+
+# The fix this pin exists for, as an executable claim: with values compared
+# for both areas, "{a}" carries the larger "Tomato All Production" popup
+# total AND the larger priority score — the rankings agree.
+step: the "{a}" and "{b}" popup values rank totals and scores in the same order
+  ```js
+  (() => {
+    const areas = window.QA_AREA && QA_AREA.areas;
+    if (!areas) throw new Error('run "the area-score checks are ready" first');
+    const a = areas['{a}'];
+    const b = areas['{b}'];
+    if (!a || !b) throw new Error('compare the "{a}" and "{b}" popups first - this step ranks their stored values');
+
+    const ok = a.total > b.total && a.score > b.score;
+    const detail = '{a} ' + a.total + ' t at ' + a.score + '% vs {b} ' + b.total + ' t at ' + b.score + '%'
+      + (ok ? ' - larger total, larger score' : ' - totals and scores do not follow one order');
+    QA_AREA.verdict('score-vs-total', ok, detail);
+  })()
+  ```
+
+# The on-screen Priority areas listing, exactly as rendered: names in DOM
+# order (score-descending, ties as get_division_results leaves them). The
+# expected list is a comma-joined quoted string so the scenario file carries
+# the whole pinned order.
+step: the priority areas list order is compared with "{names}"
+  ```js
+  (() => {
+    const ul = document.querySelector('#analysis-locations-section .locations-list');
+    if (!ul) throw new Error('no priority areas listing on screen - is the Prioritization tab shown?');
+    if (!window.QA_AREA) throw new Error('run "the area-score checks are ready" first');
+
+    const shown = [...ul.querySelectorAll('li.admin-area-item .location-name')].map(x => x.textContent.trim()).join(', ');
+    QA_AREA.verdict('list-order', shown === '{names}', 'listing shows ' + shown);
+  })()
+  ```
+
+# The row-set size behind the listing (its pagination "Showing x-y of N"
+# total) — the count of districts that carry a score at this level. Its own
+# step rather than analysis.steps' "the table size is compared with", which
+# reads the modal's line from the whole page.
+step: the priority areas count is compared with "{count}"
+  ```js
+  (() => {
+    const el = document.querySelector('#analysis-locations-section .pagination-info');
+    if (!el) throw new Error('no pagination line in the priority areas listing');
+    if (!window.QA_AREA) throw new Error('run "the area-score checks are ready" first');
+
+    const m = el.textContent.match(/Showing [\d,]+-[\d,]+ of ([\d,]+)/);
+    if (!m) throw new Error('no "Showing x-y of N" line, read: ' + el.textContent.trim());
+    const shown = parseInt(m[1].replace(/,/g, ''), 10);
+    const expected = parseInt('{count}'.replace(/,/g, ''), 10);
+    QA_AREA.verdict('priority-count', shown === expected, shown + ' scored districts, expected ' + expected);
+  })()
+  ```

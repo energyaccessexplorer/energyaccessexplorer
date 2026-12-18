@@ -12,7 +12,12 @@
 #
 # The dataset under test ("eae500-test-tomato") lives in geography
 # "EAE-500 Paver Test" (deployment: test) and reuses the Uganda outline as its
-# crop reference and the Tomato All source raster as its source.
+# crop reference and the Tomato All source raster as its source. Both rows
+# (and the source raster bytes) are part of the versioned fixture under
+# features/fixtures/, re-asserted by its seed.py before every run; the paver
+# job reads its source/base rasters from the S3 URLs in the dataset rows and
+# uploads its result to local Supabase Storage, the suite's one documented
+# network dependency (features/fixtures/README.md).
 
 @EAE-500 @paver @regression
 Feature: Re-paving a raster yields a 3-band Float32 GeoTIFF

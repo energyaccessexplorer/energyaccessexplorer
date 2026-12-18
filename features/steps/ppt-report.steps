@@ -18,8 +18,14 @@ step: the PowerPoint download is intercepted
       window.PPT_QA = { "blobs": [], "errors": [] };
       const create = URL.createObjectURL.bind(URL);
       URL.createObjectURL = function(blob) {
-        if (blob) window.PPT_QA.blobs.push(blob);
+        const type = String((blob && blob.type) || '');
+        if (type.includes('presentationml')) window.PPT_QA.blobs.push(blob);
         return create(blob);
+      };
+      const original_fetch = window.fetch.bind(window);
+      window.fetch = function(url, options) {
+        if (String(url).includes('api.mapbox.com')) return Promise.reject(new Error('basemap offline'));
+        return original_fetch(url, options);
       };
     }
     return { "intercepted": true };
@@ -181,6 +187,44 @@ step: the presentation's share legend colours are compared
     const shown    = PPT_QA.legend.map(c => c[1]).join(',');
     const expected = PPT_QA.cards.map(c => c[1]).join(',');
     return QA.verdict('ppt-legend-colours', PPT_QA.legend.every((c, i) => c[1] === PPT_QA.cards[i][1]), 'presentation ' + shown + ', cards ' + expected);
+  })()
+  ```
+
+# The deck's own Data cards (report.js selected_data) — the figures on the
+# "Data" slides. They read the same analysed-area bucket as the on-screen
+# Data cards (result.areas['0'].values), so the
+# quoted figures must be the cards' figures. Read out of the downloaded
+# deck's own slide XML, exactly like the share legend above: the card body
+# is split into runs around its formatted value ("<sentence>" | "<value>",
+# e.g. "1,113 tons"), so the value is the run after the sentence prefix.
+# The spec is "<dataset name> <tons>" entries separated by "|"; names are
+# matched the way describe() renders them (lower-cased).
+step: the presentation's data cards are compared with "{spec}"
+  ```js
+  (async () => {
+    if (!PPT_QA.zip) throw new Error('the presentation has not been unzipped');
+
+    const figures = {};
+    for (const name of PPT_QA.slides) {
+      const xml = await PPT_QA.zip.file(name).async('string');
+      const texts = [...xml.matchAll(/<a:t>([^<]*)<\/a:t>/g)].map(m => m[1]);
+      texts.forEach((t, i) => {
+        const m = t.match(/^The total (.+) in the analysed area is\s*$/);
+        if (m) figures[m[1].trim().toLowerCase()] = (texts[i + 1] || '').replace(/\s*tons?$/, '').trim();
+      });
+    }
+
+    const num = s => String(s ?? '').replace(/,/g, '');
+    const bad = [];
+
+    for (const entry of '{spec}'.split('|')) {
+      const m = entry.trim().match(/^(.*\S) +([0-9,.]+)$/);
+      if (!m) throw new Error('bad data-card spec entry: ' + entry);
+      const shown = figures[m[1].trim().toLowerCase()];
+      if (num(shown) !== num(m[2])) bad.push(m[1].trim() + ': ' + (shown ?? 'absent') + ', expected ' + m[2]);
+    }
+
+    return QA.verdict('ppt-data-cards', bad.length === 0, bad.join('; ') || Object.keys(figures).length + ' data cards read');
   })()
   ```
 

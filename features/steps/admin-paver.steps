@@ -6,8 +6,8 @@
 # click "Pave it!" -> poll the job to DONE -> check the uploaded GeoTIFF.
 #
 # The job is verified with gdalinfo (ground truth), not by trusting the admin's
-# own success message. The dataset is re-paved into a fresh S3 object each run,
-# so re-running is additive.
+# own success message. The dataset is re-paved into a fresh Storage object each
+# run, so re-running is additive.
 #
 # Execution constraints (verified in this sandbox): the harness runs each leaf
 # as one shell command with a 30s cap, and a single `agent-browser eval` dies
@@ -89,7 +89,7 @@ step: the paver job should finish
 # Writes a one-line verdict banner so the following Then can read it as text.
 step: I check the resulting raster for 3 Float32 bands
   ```bash
-  EP=$(psql -h /tmp/eae-postgres -U maca -d eae -t -A -c "SELECT processed_files->0->>'endpoint' FROM datasets WHERE name='eae500-test-tomato' AND processed_files IS NOT NULL AND jsonb_array_length(processed_files) > 0 ORDER BY updated DESC NULLS LAST LIMIT 1;")
+  EP=$(psql -h /tmp/eae-postgres -U maca -d eae_supabase -t -A -c "SELECT processed_files->0->>'endpoint' FROM datasets WHERE name='eae500-test-tomato' AND processed_files IS NOT NULL AND jsonb_array_length(processed_files) > 0 ORDER BY updated DESC NULLS LAST LIMIT 1;")
 
   INFO=$(gdalinfo "/vsicurl/$EP" 2>&1)
   BANDS=$(printf '%s\n' "$INFO" | grep -c '^Band ')

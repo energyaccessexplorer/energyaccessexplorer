@@ -1,0 +1,16 @@
+# Fixture lifecycle (features/fixtures/).
+#
+# The pre-suite hook for the versioned fixtures is the documented pre-command
+# `python3 features/fixtures/seed.py` (features/fixtures/README.md — the
+# runner/CI task calls it once per suite). This step exists for features that
+# prefer the check in-scenario: it runs the very same idempotent seeder, which
+# UPSERTS the fixture rows, ensures the fixture Auth user and re-asserts the
+# versioned payload bytes in local Supabase Storage. Safe to run any number of
+# times.
+step: the fixture data is seeded
+  ```bash
+  set -e
+  F="$(git rev-parse --show-toplevel)/features/fixtures/seed.py"
+  python3 "$F" > /dev/null
+  echo '{"fixtures": "seeded"}'
+  ```

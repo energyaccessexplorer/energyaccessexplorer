@@ -1,0 +1,25 @@
+[
+ {
+  "about": {
+   "account": true,
+   "areas_of_interest": [
+    "Other"
+   ],
+   "city": "",
+   "country": "Mexico",
+   "e2e_fixture": "features/fixtures",
+   "email": "eae@macario.fastmail.com",
+   "first_name": "Macario",
+   "gender": "Gender",
+   "job_title": "",
+   "last_name": "O",
+   "mailing": false,
+   "organization": "EAE"
+  },
+  "disabled": false,
+  "email": "eae@macario.fastmail.com",
+  "id": "57377577-7c30-4057-aa9a-a65bae634b68",
+  "role": "director",
+  "rwid": null
+ }
+]

@@ -1,0 +1,129 @@
+[
+ {
+  "adm": 0,
+  "area": null,
+  "circles": [
+   "uganda"
+  ],
+  "configuration": {
+   "divisions": [
+    {
+     "dataset_id": "33918aef-e90e-4279-a6a7-7e21a455e5a1",
+     "name": "Outline"
+    },
+    {
+     "dataset_id": "2c6f2c4b-a832-4592-9548-0f06d2432615",
+     "name": "Region"
+    },
+    {
+     "dataset_id": "a4708d5e-5e4c-43a9-988b-0679b6add5b3",
+     "name": "Subregion"
+    },
+    {
+     "dataset_id": "ca3263eb-0e66-4b5b-95c7-2a29d1ab6e7e",
+     "name": "District"
+    },
+    {
+     "dataset_id": "2cbba2e1-2232-40eb-b382-18b82673843a",
+     "name": "County"
+    },
+    {
+     "dataset_id": "0ed5324a-c2d2-4ca6-ba96-047d0e1766bc",
+     "name": "Subcounty"
+    },
+    {
+     "dataset_id": "7bb05236-ae0c-4889-bdd9-d9348a59ae05",
+     "name": "Parish"
+    }
+   ],
+   "e2e_fixture": "features/fixtures",
+   "exclude_sector_presets": false,
+   "filtered_geographies": false,
+   "flag": {
+    "aspect-ratio": "none",
+    "height": 16,
+    "width": 24,
+    "x": -4,
+    "y": 0
+   },
+   "introduction": "A collaboration between Uganda's Energy Sector GIS Working Group, IKEA Foundation and the World Resources Institute",
+   "sort_branches": [
+    "census",
+    "demand",
+    "supply",
+    "other",
+    "onsset"
+   ],
+   "sort_datasets": [
+    "ghi",
+    "windspeed",
+    "health",
+    "schools",
+    "region",
+    "subregion",
+    "district",
+    "county",
+    "subcounty",
+    "parish",
+    "transmission-lines-operating",
+    "transmission-lines-planned"
+   ],
+   "sort_subbranches": [
+    "demographics",
+    "resources",
+    "energy-consumption",
+    "environment",
+    "finance",
+    "lighting-subregion",
+    "lighting-district",
+    "lighting-subcounty",
+    "cooking-source-region",
+    "cooking-source-subregion",
+    "cooking-firewood-source-subregion",
+    "energy-transitions-modelling",
+    "crops-crops-rainfed"
+   ],
+   "timeline": false,
+   "timeline_dates": null
+  },
+  "deployment": [
+   "public",
+   "protected",
+   "test"
+  ],
+  "envelope": [
+   29.57216169711963,
+   -1.481357208050813,
+   35.000984141475236,
+   4.231366957927357
+  ],
+  "flagged": false,
+  "id": "5d137d39-e46d-4abc-bfc9-76254501fa09",
+  "name": "Uganda",
+  "parent_id": null,
+  "resolution": 1000
+ },
+ {
+  "adm": 0,
+  "area": null,
+  "circles": [],
+  "configuration": {
+   "divisions": [
+    {
+     "dataset_id": "33918aef-e90e-4279-a6a7-7e21a455e5a1",
+     "name": "Outline"
+    }
+   ],
+   "e2e_fixture": "features/fixtures"
+  },
+  "deployment": [
+   "test"
+  ],
+  "envelope": [],
+  "flagged": false,
+  "id": "d755ca3e-9c77-41d4-9a09-8ff3997c77db",
+  "name": "EAE-500 Paver Test",
+  "parent_id": null,
+  "resolution": 1000
+ }
+]

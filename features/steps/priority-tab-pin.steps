@@ -1,0 +1,609 @@
+# Vocabulary for the EAE-521 extended pin (Prioritization per-index card,
+# pixel variant, summary/PPT path) — features/priority-tab-pin.feature.
+#
+# Covers the three surfaces that features/admin-area-score.feature does not:
+#
+#   - the "Index Priority" card of the Prioritization tab for an opened admin
+#     area (tool/src/right-panel-prioritization-tab.ts adminAreaEntry/makeRow),
+#     whose row labels are the published area-table buckets (natural breaks
+#     over the tier's area scores, fixed 20% bands fallback)
+#   - the same card for the pixel variant (pixelEntry + score_bucket on the
+#     fixed 20% bands — reached via the 'raster' analysis level where map
+#     clicks never resolve to an admin feature —
+#     tool/src/mapbox.js get_clicked_admin_area_item)
+#   - the summary presentation's map slides, prioritised-districts table and
+#     the published per-area index scores (tool/src/report.js, summary.js)
+#
+# Reuses the setup and drive vocabulary of auth.steps / analysis.steps /
+# admin-area-score.steps / ppt-report.steps untouched; the verdicts follow
+# analysis.steps' pattern (numeric comparisons with no UI path compute
+# in-page and publish one line into the fixed #qa-verdict banner, which the
+# following Then reads as ordinary visible text).
+#
+# What the card renders: BUCKET LABELS ONLY. makeRow writes the translated
+# bucket label into .index-priority-value; adminAreaEntry's raw value is
+# computed and bucketed but never printed. The published per-area index scores
+# are pinned in the mirror step below: summary presentation generation runs
+# every index's analysis and publishes its area table (summary.js
+# generate_summary_data), and the mirror reads those published scores and
+# independently derives the bucket label with natural breaks fitted to the
+# areas present (falling back to the fixed 20% bands for a small or flat
+# tier) — plain in-page arithmetic, never imported. It compares the published
+# score, the independently derived label AND the published bucket label
+# against quoted values; if a consumer migration changes which quantity gets
+# bucketed (sum vs average, wrong index, wrong scale), the quoted values or
+# labels move and the pin trips.
+#
+# Spec grammar (documented here so the feature lines stay readable):
+#   map spec    "AREA #rrggbb LABEL | AREA #rrggbb LABEL | ..."
+#   table spec  "AREA RANK SCORE LABEL | ..."   (SCORE like 24.2%)
+#   values spec "AREA VALUE LABEL | ..."        (VALUE compared at 1e-6)
+# Pipe-separated tuples; whitespace-separated fields; the Low..High labels
+# contain no spaces. AREA is the District-tier area name.
+#
+# Execution constraints (same as the sibling vocabularies, verified here):
+# one shell command per bash leaf with a 30s cap, `agent-browser eval` must
+# not run a single in-page script longer than ~4s (the map extraction decodes
+# three 605x637 PNGs in one eval and measures well under that), and element
+# clicks land through snapshot refs where `find text click` misfires.
+
+# ------------------------------------------------------------- readiness ----
+
+# The card renders asynchronously: opening a map-info empties
+# #index-priority-container synchronously (right-panel-prioritization-tab.ts
+# renderCard), and the rows only reappear once the per-index analyses for the
+# NEW selection resolve (computeEntries -> buildEntries). Waiting for exactly
+# four rows therefore cannot observe the previous area's card.
+step: the index priority card has rendered
+  ```bash
+  set -e
+  agent-browser wait --fn 'document.querySelectorAll("#index-priority-container .index-priority-row").length === 4' --timeout 20000 > /dev/null
+  echo '{"card": true}'
+  ```
+
+# -------------------------------------------------------- admin area card ----
+
+# Everything the card and the location-summary strip show for one opened
+# district, compared against quoted values: the four row labels in card order
+# (current index, Demand and Supply as subordinate rows, Assistance Need),
+# the row names and their subordinate flags (both part of the card's shape),
+# the "NN.N% priority score" badge and the area's full location name. Row
+# labels are the published area buckets of each index's OWN score (natural
+# breaks over the tier's area scores, fixed 20% bands fallback) — pinned
+# verbatim even where a row's label differs from the badge percentage beside
+# it (the row reads its own index's score, the badge the current index's).
+# The parsed score and labels are stored on QA.card_areas for the inversion
+# claim (QA is the analysis.steps helper; "I select the use case" installs it
+# before any of these steps run, same as the sibling vocabularies rely on).
+step: the "{area}" index priority card is compared with "{eai}" / "{demand}" / "{supply}" / "{ani}" at "{badge}" named "{name}"
+  ```js
+  (() => {
+    const rows = [...document.querySelectorAll('#index-priority-container .index-priority-row')].map(r => ({
+      "name":       (r.querySelector('.index-priority-name')  || { "textContent": '' }).textContent.trim(),
+      "value":      (r.querySelector('.index-priority-value') || { "textContent": '' }).textContent.trim(),
+      "subordinate": r.classList.contains('subordinate'),
+    }));
+
+    const EXPECTED_NAMES = ['Energy Access Potential', 'Demand Index', 'Supply Index', 'Assistance Need Index'];
+    const EXPECTED_SUB   = [false, true, true, false];
+    const expected = ['{eai}', '{demand}', '{supply}', '{ani}'];
+
+    const bad = [];
+
+    if (rows.length !== 4) {
+      bad.push(rows.length + ' rows on the card, expected 4');
+    } else {
+      rows.forEach((r, i) => {
+        if (r.name !== EXPECTED_NAMES[i]) bad.push('row ' + i + ' is named "' + r.name + '", expected "' + EXPECTED_NAMES[i] + '"');
+        if (r.value !== expected[i]) bad.push(EXPECTED_NAMES[i] + ' "' + r.value + '", expected "' + expected[i] + '"');
+        if (r.subordinate !== EXPECTED_SUB[i]) bad.push(EXPECTED_NAMES[i] + ' subordinate=' + r.subordinate + ', expected ' + EXPECTED_SUB[i]);
+      });
+    }
+
+    const badge = (document.querySelector('#location-summary .location-priority-badge') || { "textContent": '' }).textContent.trim();
+    const name  = (document.querySelector('#location-summary .location-name span')   || { "textContent": '' }).textContent.trim();
+
+    if (badge !== '{badge}') bad.push('badge "' + badge + '", expected "{badge}"');
+    if (name  !== '{name}')  bad.push('location "' + name + '", expected "{name}"');
+
+    if (!window.QA) throw new Error('the QA helpers are not installed');
+    window.QA.card_areas = window.QA.card_areas || {};
+    QA.card_areas['{area}'] = {
+      "score": parseFloat(badge),
+      "eai":   rows[0] ? rows[0].value : null,
+      "ani":   rows[3] ? rows[3].value : null,
+    };
+
+    const detail = '{area}: ' + rows.map(r => r.value).join(' / ') + ' at "' + badge + '" for "' + name + '"';
+    QA.verdict('index-card', bad.length === 0, bad.length ? bad.join('; ') : detail);
+  })()
+  ```
+
+# The oddity made executable: with both cards compared, the Assistance Need
+# scores rank the two districts in the OPPOSITE order to their priority scores
+# (IGANGA 60.7% against KASESE 57.4%, while KASESE's ANI score is higher;
+# NAMISINDWA 100.0% against JINJA 30.4%, while JINJA's ANI score is higher).
+# The inversion lives in the values — the assistance-need index ranks the
+# districts differently from the current index. If a refactor starts bucketing
+# the assistance-need row from the priority score, this flips even before any
+# quoted label is touched.
+step: the "{a}" and "{b}" assistance-need scores run opposite to their priority scores
+  ```js
+  (async () => {
+    const areas = window.QA && QA.card_areas;
+    if (!areas) throw new Error('compare the two index priority cards first - this claim ranks their stored values');
+
+    const a = areas['{a}'];
+    const b = areas['{b}'];
+    if (!a || !b) throw new Error('the cards for "{a}" and "{b}" have not both been compared');
+
+    const m = await import('/tool/a/analysis.js');
+    const result = await m.analysis_scores('ani', STATE.variant);
+    const table = GEOGRAPHY.divisions[3].csv.table;
+    const id_of = name => Object.keys(table).find(k => table[k] === name);
+    const ani_score = name => {
+      const id = id_of(name);
+      const entry = id === undefined ? null : result.areas[String(id)];
+      return entry ? entry.score : null;
+    };
+    const a_ani = ani_score('{a}');
+    const b_ani = ani_score('{b}');
+    if (typeof a_ani !== 'number' || typeof b_ani !== 'number') throw new Error('no published Assistance Need score for "{a}" / "{b}"');
+
+    const ok = a.score !== b.score && a_ani !== b_ani
+      && Math.sign(a.score - b.score) !== Math.sign(a_ani - b_ani);
+
+    const detail = '{a} ' + a.score + '% (ANI ' + a_ani.toFixed(6) + ' "' + a.ani + '") vs {b} ' + b.score + '% (ANI ' + b_ani.toFixed(6) + ' "' + b.ani + '")'
+      + (ok ? ' - the assistance-need scores run opposite to the priority scores' : ' - assistance-need scores do not run opposite to the priority scores');
+    QA.verdict('ani-vs-score', ok, detail);
+  })()
+  ```
+
+# ---------------------------------------------------------- pixel variant ----
+
+# The pixel card's entry point. The reused "the analysis area level is set to"
+# step cannot select the "Prioritized Areas - 1km²" option: its readiness
+# wait polls the published analysis result for the current area level, and
+# the 'raster' variant never has one published. This step selects the option
+# by its stable value and waits on the raster-variant readiness instead
+# (loading overlay gone,
+# output raster present, checked twice ~1s apart like "the analysis has
+# finished loading").
+step: the analysis switches to the pixel-area level
+  ```bash
+  set -e
+  agent-browser eval '(() => { const s = document.getElementById("output-variant-select"); s.value = "raster"; s.dispatchEvent(new Event("change")); return "raster"; })()' > /dev/null
+
+  P='(() => { const o = document.getElementById("app-loading"); if (o && o.offsetParent !== null) return false; if (STATE.variant !== "raster") return false; const r = window.MAPBOX && MAPBOX.getSource("output-source") && MAPBOX.getSource("output-source").raster; return !!(r && r.length); })()'
+  agent-browser wait --fn "$P" --timeout 25000 > /dev/null
+  sleep 1
+  agent-browser wait --fn "$P" --timeout 5000 > /dev/null
+  echo '{"level": "pixel"}'
+  ```
+
+# Opens a pixel inspection on a deterministic pixel: the first analysed cell
+# (row-major, analysis value > 0) of the named District-tier area. The click
+# is fired as the map's OWN click event at the cell's exact grid position (the
+# inverse of utils.js coordinates_to_raster_pixel: the index-rounding maps
+# the grid point itself back to the same cell), so the app's full handler
+# chain runs — at the 'raster' level get_clicked_admin_area_item short-
+# circuits and show_location_info's raster_index feeds buildEntries'
+# pixelEntry. Two probe findings the shape of this step is built around:
+#
+#   - dispatching a DOM MouseEvent at MAPBOX.project()'s screen point drifts
+#     by several pixels through mapbox's own client-rect math (kilometres at
+#     national zoom) and lands in unanalysed cells — the card then stays
+#     empty. MAPBOX.fire('click', {lngLat, point, originalEvent}) carries the
+#     exact lngLat to the same handler, verified to open the popup and fill
+#     all four rows.
+#   - resolve_click_selection snaps to the nearest rendered Point feature
+#     (a map label anchor kilometres away), and the popup's score row is
+#     computed from that snapped cell — so the score row and the summary
+#     badge are NOT deterministic for a pixel and are deliberately not part
+#     of the pixel card comparison.
+step: the "{district}" pixel is opened for inspection
+  ```bash
+  set -e
+  agent-browser eval --stdin > /dev/null <<'EOF'
+  (() => {
+    const table = GEOGRAPHY.divisions[3].csv.table;
+    const key = Object.keys(table).find(k => table[k] === '{district}');
+    if (key === undefined) throw new Error('no District tier area named "{district}"');
+
+    const W = OUTLINE.raster.width;
+    const div = GEOGRAPHY.divisions[3].raster.data;
+    const prio = MAPBOX.getSource('output-source').raster;
+    const pick = div.findIndex((v, i) => v === Number(key) && prio[i] > 0);
+    if (pick < 0) throw new Error('no analysed pixel inside "{district}"');
+
+    // Inverse of utils.js coordinates_to_raster_pixel (SphericalMercator
+    // forward over EPSG:3857 metres at GEOGRAPHY.resolution).
+    const x = pick % W, y = Math.floor(pick / W);
+    const R = 6378137, res = GEOGRAPHY.resolution;
+    const bx = GEOGRAPHY.envelope[0] * Math.PI / 180 * R;
+    const by = Math.log(Math.tan(Math.PI / 4 + GEOGRAPHY.envelope[3] * Math.PI / 360)) * R;
+    const lng = (bx + x * res) / R * 180 / Math.PI;
+    const lat = (2 * Math.atan(Math.exp((by - y * res) / R)) - Math.PI / 2) * 180 / Math.PI;
+
+    const box = document.querySelector('#maparea').getBoundingClientRect();
+    const pt = MAPBOX.project([lng, lat]);
+    MAPBOX.fire('click', {
+      "lngLat": { "lng": lng, "lat": lat },
+      "point": pt,
+      "originalEvent": { "pageX": box.x + pt.x, "pageY": box.y + pt.y },
+    });
+    return { "cell": pick, "lng": lng, "lat": lat };
+  })()
+  EOF
+
+  agent-browser wait --fn '!!document.querySelector("map-info") && document.querySelectorAll("#index-priority-container .index-priority-row").length === 4' --timeout 20000 > /dev/null
+  echo '{"pixel": "{district}"}'
+  ```
+
+# The pixel card: the four row labels in card order (current index, Demand
+# and Supply as subordinate rows, Assistance Need), the row names and their
+# subordinate flags. pixelEntry buckets each index's per-cell value through
+# score_bucket (the fixed 20% bands), not the admin-area table's
+# natural-breaks buckets. No badge and no name line: the pixel popup's score
+# row is computed from the POI-snapped cell (see the pixel-open step) and is
+# not deterministic, and the strip has no admin Location entry.
+step: the pixel index priority card is compared with "{eai}" / "{demand}" / "{supply}" / "{ani}"
+  ```js
+  (() => {
+    const rows = [...document.querySelectorAll('#index-priority-container .index-priority-row')].map(r => ({
+      "name":       (r.querySelector('.index-priority-name')  || { "textContent": '' }).textContent.trim(),
+      "value":      (r.querySelector('.index-priority-value') || { "textContent": '' }).textContent.trim(),
+      "subordinate": r.classList.contains('subordinate'),
+    }));
+
+    const EXPECTED_NAMES = ['Energy Access Potential', 'Demand Index', 'Supply Index', 'Assistance Need Index'];
+    const EXPECTED_SUB   = [false, true, true, false];
+    const expected = ['{eai}', '{demand}', '{supply}', '{ani}'];
+
+    const bad = [];
+
+    if (rows.length !== 4) {
+      bad.push(rows.length + ' rows on the card, expected 4');
+    } else {
+      rows.forEach((r, i) => {
+        if (r.name !== EXPECTED_NAMES[i]) bad.push('row ' + i + ' is named "' + r.name + '", expected "' + EXPECTED_NAMES[i] + '"');
+        if (r.value !== expected[i]) bad.push(EXPECTED_NAMES[i] + ' "' + r.value + '", expected "' + expected[i] + '"');
+        if (r.subordinate !== EXPECTED_SUB[i]) bad.push(EXPECTED_NAMES[i] + ' subordinate=' + r.subordinate + ', expected ' + EXPECTED_SUB[i]);
+      });
+    }
+
+    const detail = 'pixel: ' + rows.map(r => r.value).join(' / ');
+    QA.verdict('pixel-card', bad.length === 0, bad.length ? bad.join('; ') : detail);
+  })()
+  ```
+
+# ------------------------------------------------------- summary/PPT path ----
+
+# Reads the deck's own map slides. Per index (Demand Index, Energy Access
+# Potential, Assistance Need Index — supply has no slide in this fixture) the
+# slide is found by its exact title text, its relationships are followed to
+# the slide's media, and two artefacts are kept:
+#
+#   - the choropleth: the one PNG on the slide whose IHDR dimensions equal
+#     the OUTLINE raster grid (the report draws SUMMARY[index].canvas, which
+#     plot.js outputcanvas sizes at OUTLINE.raster.width x .height). Every
+#     cell of a district is painted with that district's area-scale bucket
+#     colour (report.js variant_raster), so a district's colour is read as
+#     the modal pixel colour over the district's own cells (GEOGRAPHY
+#     divisions[3].raster), cell i at pixel (i % W, floor(i / W)) — the
+#     row/column order is irrelevant to a modal over uniform cells.
+#   - the scale legend: the slide's svg-interval gradient (analysis.js
+#     analysis_colorscale_svg), whose five fills in document order are the
+#     five bucket colours of the Low..High scale, plus the slide's printed
+#     Low | Medium | High table row (report.js analysis_left).
+#
+# Bucket labels are DERIVED from the deck's own gradient order, so the
+# comparison never trusts a hard-coded colour->label table.
+step: the presentation's map slides are extracted
+  ```js
+  (async () => {
+    if (!window.PPT_QA || !PPT_QA.zip) throw new Error('run "the presentation is unzipped" first');
+
+    const W = OUTLINE.raster.width;
+    const H = OUTLINE.raster.height;
+
+    // District-tier area ids (the fixture pins the District analysis level).
+    const table = GEOGRAPHY.divisions[3].csv.table;
+    const wanted = ['IGANGA', 'JINJA', 'KASESE', 'NAMISINDWA'];
+    const id_of = {};
+    for (const area of wanted) {
+      const key = Object.keys(table).find(k => table[k] === area);
+      if (key === undefined) throw new Error('no District tier area named "' + area + '"');
+      id_of[area] = Number(key);
+    }
+
+    const div = GEOGRAPHY.divisions[3].raster.data;
+    const name_of_id = {};
+    for (const area of wanted) name_of_id[id_of[area]] = area;
+    const cells_of = {};
+    for (const area of wanted) cells_of[area] = [];
+    for (let i = 0; i < div.length; i++) {
+      const area = name_of_id[div[i]];
+      if (area) cells_of[area].push(i);
+    }
+
+    const TITLE_OF = { "eai": 'Energy Access Potential', "demand": 'Demand Index', "ani": 'Assistance Need Index' };
+
+    const find_slide = async title => {
+      for (const name of PPT_QA.slides) {
+        const xml = await PPT_QA.zip.file(name).async('string');
+        const first = (xml.match(/<a:t>([^<]*)<\/a:t>/) || [])[1];
+        if (first === title) return { name, xml };
+      }
+      throw new Error('the presentation carries no slide titled "' + title + '"');
+    };
+
+    PPT_QA.maps = {};
+
+    for (const key of ['eai', 'demand', 'ani']) {
+      const { name, xml } = await find_slide(TITLE_OF[key]);
+
+      const rels = await PPT_QA.zip.file(name.replace('slides/', 'slides/_rels/') + '.rels').async('string');
+      const targets = [...rels.matchAll(/Target="([^"]+)"/g)].map(m => 'ppt/media/' + m[1].split('/').pop());
+
+      let stops = null;
+      let png = null;
+
+      for (const target of targets) {
+        const entry = PPT_QA.zip.file(target);
+        if (!entry) continue;
+
+        if (/\.png$/.test(target)) {
+          const buf = await entry.async('uint8array');
+          const w = (buf[16] << 24 | buf[17] << 16 | buf[18] << 8 | buf[19]) >>> 0;
+          const h = (buf[20] << 24 | buf[21] << 16 | buf[22] << 8 | buf[23]) >>> 0;
+          if (w === W && h === H) png = await entry.async('blob');
+        }
+      }
+
+      const boxes = [...xml.matchAll(/<p:sp>[\s\S]*?<\/p:sp>/g)].map(m => {
+        const s = m[0];
+        const off = s.match(/<a:off x="(\d+)" y="(\d+)"\/>/);
+        const ext = s.match(/<a:ext cx="(\d+)" cy="(\d+)"\/>/);
+        const fill = s.match(/<a:solidFill><a:srgbClr val="([0-9A-Fa-f]{6})"/);
+        const text = [...s.matchAll(/<a:t>([^<]*)<\/a:t>/g)].map(t => t[1]).join('');
+        if (!off || !ext || !fill || text) return null;
+        return { "x": +off[1], "y": +off[2], "cx": +ext[1], "cy": +ext[2], "fill": '#' + fill[1].toLowerCase() };
+      }).filter(Boolean);
+      const ramp = boxes
+        .filter(b => b.cx > 400000 && b.cx < 700000 && b.cy > 60000 && b.cy < 150000)
+        .sort((a, b) => a.x - b.x)
+        .slice(0, 5);
+      if (ramp.length === 5) stops = ramp.map(b => b.fill);
+
+      if (!stops || stops.length !== 5) throw new Error('the ' + key + ' map slide carries no 5-stop scale legend');
+      if (!png) throw new Error('the ' + key + ' map slide carries no ' + W + 'x' + H + ' choropleth');
+
+      const legend_rows = xml.split('<a:tr').slice(1).map(row =>
+        [...row.matchAll(/<a:tc(?=[ >])[\s\S]*?(?=<a:tc[ >]|<\/a:tr>)/g)]
+          .map(m => [...m[0].matchAll(/<a:t>([^<]*)<\/a:t>/g)].map(t => t[1]).join('').trim()));
+      const legend = legend_rows.find(cells =>
+        cells.length === 3 && cells.every((c, i) => c === ['Low', 'Medium', 'High'][i])) || null;
+
+      const bmp = await createImageBitmap(png);
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(bmp, 0, 0);
+      const px = ctx.getImageData(0, 0, W, H).data;
+
+      const colours = {};
+      for (const area of wanted) {
+        const tally = {};
+        for (const i of cells_of[area]) {
+          const x = i % W, y = Math.floor(i / W);
+          const o = (y * W + x) * 4;
+          const hex = '#' + [px[o], px[o + 1], px[o + 2]].map(v => v.toString(16).padStart(2, '0')).join('');
+          tally[hex] = (tally[hex] || 0) + 1;
+        }
+        const best = Object.entries(tally).sort((p, q) => q[1] - p[1])[0];
+        if (!best) throw new Error('no ' + key + ' map pixels inside ' + area);
+        colours[area] = best[0];
+      }
+
+      PPT_QA.maps[key] = { "stops": stops, "legend": legend, "colours": colours };
+    }
+
+    return JSON.stringify(PPT_QA.maps);
+  })()
+  ```
+
+# The map's per-area colouring per index, compared as AREA #hex LABEL tuples.
+# Each colour is matched against the deck's own gradient order to a Low..High
+# label (analysis.js priority() paints result.areas[].bucket.colour from the
+# published area table's natural-breaks buckets), and both the colour and the
+# derived label must equal the quoted values. The slides' printed
+# "Low | Medium | High" scale rows are asserted with the same verdict.
+step: the presentation's map colouring is compared with eai "{eai_spec}" demand "{demand_spec}" ani "{ani_spec}"
+  ```js
+  (() => {
+    if (!window.PPT_QA || !PPT_QA.maps) throw new Error('run "the presentation\'s map slides are extracted" first');
+
+    const ORDER = ['Low', 'Low-Medium', 'Medium', 'Medium-High', 'High'];
+    const bad = [];
+    const detail = [];
+
+    for (const [key, spec] of [['eai', '{eai_spec}'], ['demand', '{demand_spec}'], ['ani', '{ani_spec}']]) {
+      const map = PPT_QA.maps[key];
+
+      for (const tuple of spec.split('|')) {
+        const [area, hex, label] = tuple.trim().split(/\s+/);
+        const shown = map.colours[area];
+        const shown_label = map.stops.indexOf(shown) === -1 ? '?' : ORDER[map.stops.indexOf(shown)];
+
+        if (shown !== hex.toLowerCase()) bad.push(key + '/' + area + ' painted ' + shown + ', expected ' + hex.toLowerCase());
+        if (shown_label !== label) bad.push(key + '/' + area + ' bucket "' + shown_label + '", expected "' + label + '"');
+        detail.push(key + ' ' + area + ' ' + shown + ' "' + shown_label + '"');
+      }
+
+      const legend = (map.legend || []).join(' | ');
+      if (legend !== 'Low | Medium | High') bad.push(key + ' map legend "' + legend + '", expected "Low | Medium | High"');
+    }
+
+    return QA.verdict('ppt-map', bad.length === 0, bad.length ? bad.join('; ') : detail.join('; '));
+  })()
+  ```
+
+# The prioritised-districts table the deck prints (report.js toplocations_table
+# via pptx()): the slide whose header row carries '#' and 'Priority Score'.
+# Per quoted tuple AREA RANK SCORE LABEL the row is located by its area name
+# cell and the rank (first cell), score (the percent-shaped cell) and
+# Low..High label (the scale-shaped cell) are read out of the deck bytes —
+# the file a user gets, not a re-render with the test's own parameters.
+step: the presentation's prioritised districts are compared with "{rows_spec}"
+  ```js
+  (async () => {
+    if (!window.PPT_QA || !PPT_QA.zip) throw new Error('run "the presentation is unzipped" first');
+
+    const ORDER = ['Low', 'Low-Medium', 'Medium', 'Medium-High', 'High'];
+
+    let table = null;
+    for (const name of PPT_QA.slides) {
+      const xml = await PPT_QA.zip.file(name).async('string');
+      const parsed = xml.split('<a:tr').slice(1).map(row =>
+        [...row.matchAll(/<a:tc(?=[ >])[\s\S]*?(?=<a:tc[ >]|<\/a:tr>)/g)]
+          .map(m => [...m[0].matchAll(/<a:t>([^<]*)<\/a:t>/g)].map(t => t[1]).join('').trim()));
+      if (parsed.length > 2 && parsed[0][0] === '#' && parsed[0].some(c => /priority score/i.test(c))) {
+        table = parsed;
+        break;
+      }
+    }
+    if (!table) throw new Error('the presentation carries no prioritised-districts table');
+
+    const bad = [];
+    const detail = [];
+
+    for (const tuple of '{rows_spec}'.split('|')) {
+      const [area, rank, score, label] = tuple.trim().split(/\s+/);
+      const row = table.slice(1).find(r => r.includes(area));
+      if (!row) { bad.push('no table row for ' + area); continue; }
+
+      const shown_rank  = row[0];
+      const shown_score = row.find(c => /^\d+(\.\d+)?%$/.test(c)) ?? '(missing)';
+      const shown_label = row.find(c => ORDER.includes(c)) ?? '(missing)';
+
+      if (shown_rank  !== rank)  bad.push(area + ' ranked #' + shown_rank + ', expected #' + rank);
+      if (shown_score !== score) bad.push(area + ' score ' + shown_score + ', expected ' + score);
+      if (shown_label !== label) bad.push(area + ' labelled "' + shown_label + '", expected "' + label + '"');
+      detail.push('#' + shown_rank + ' ' + area + ' ' + shown_score + ' "' + shown_label + '"');
+    }
+
+    return QA.verdict('ppt-table', bad.length === 0, bad.length ? bad.join('; ') : detail.join('; '));
+  })()
+  ```
+
+# The per-area index scores as the analysis publishes them (area_score_table
+# over the per-area layer values; the arithmetic is unit-tested with
+# hand-computed shares in tool/test/area-scores.test.ts). What this step
+# independently verifies at the feature level: the published score matches
+# the quoted golden number (1e-6), the published bucket label matches the
+# quoted label, and an independent natural-breaks bucket derivation over all
+# published area scores for that index — Jenks' within-class-variance
+# partition, falling back to the fixed 20% bands when fewer than five scores
+# or distinct values exist — yields the same label.
+#
+# Each quoted tuple AREA SCORE LABEL must match the published score (at
+# 1e-6) and the independently derived bucket label. Quoted scores are rounded
+# to 6 decimals; the detail line prints the full observed value for diagnosis.
+step: the per-area index scores are read back and compared with eai "{eai_spec}" demand "{demand_spec}" ani "{ani_spec}"
+  ```js
+  (() => {
+    const m = window.__qa_analysis_state;
+    if (!m) throw new Error('run "the analysis area level is set to ..." first - it installs the analysis-state module');
+
+    const ORDER = ['Low', 'Low-Medium', 'Medium', 'Medium-High', 'High'];
+    const specs = [['eai', '{eai_spec}'], ['demand', '{demand_spec}'], ['ani', '{ani_spec}']];
+
+    const wanted = [...new Set(specs.flatMap(([, spec]) => spec.split('|').map(t => t.trim().split(/\s+/)[0])))];
+
+    const table = GEOGRAPHY.divisions[3].csv.table;
+    const id_of = {};
+    for (const area of wanted) {
+      const key = Object.keys(table).find(k => table[k] === area);
+      if (key === undefined) throw new Error('no District tier area named "' + area + '"');
+      id_of[area] = Number(key);
+    }
+
+    const subdiv = (typeof STATE.subdiv === 'number') ? STATE.subdiv : null;
+    const bad = [];
+    const detail = [];
+
+    // Independent natural breaks: minimise within-class variance over the
+    // published area scores (QGIS "Natural Breaks (Jenks)"), edges are class
+    // lower bounds; null when the tier cannot form five classes.
+    const jenks = (values, k) => {
+      const data = values.filter(Number.isFinite).slice().sort((a, b) => a - b);
+      const n = data.length;
+      if (n < k || new Set(data).size < k) return null;
+      const sum = new Array(n + 1).fill(0);
+      const sumsq = new Array(n + 1).fill(0);
+      for (let i = 0; i < n; i++) {
+        sum[i + 1] = sum[i] + data[i];
+        sumsq[i + 1] = sumsq[i] + data[i] * data[i];
+      }
+      const ssd = (a, b) => {
+        const s = sum[b + 1] - sum[a];
+        return (sumsq[b + 1] - sumsq[a]) - (s * s) / (b - a + 1);
+      };
+      const best = Array.from({ length: n + 1 }, () => new Array(k + 1).fill(Infinity));
+      const start = Array.from({ length: n + 1 }, () => new Array(k + 1).fill(0));
+      for (let l = 1; l <= n; l++) { best[l][1] = ssd(0, l - 1); start[l][1] = 1; }
+      for (let c = 2; c <= k; c++) {
+        for (let l = c; l <= n; l++) {
+          for (let m = c; m <= l; m++) {
+            const v = best[m - 1][c - 1] + ssd(m - 1, l - 1);
+            if (v < best[l][c]) { best[l][c] = v; start[l][c] = m; }
+          }
+        }
+      }
+      const edges = new Array(k + 1);
+      edges[0] = data[0];
+      edges[k] = data[n - 1];
+      let l = n;
+      for (let c = k; c > 1; c--) {
+        const m = start[l][c];
+        edges[c - 1] = data[m - 1];
+        l = m - 1;
+      }
+      return edges;
+    };
+    const fixed_bucket = value => ORDER[Math.min(4, Math.max(0, Math.floor(Math.min(1, Math.max(0, value)) * 5)))];
+    const natural_bucket = (value, edges) => {
+      let i = 0;
+      for (let e = 1; e < edges.length - 1; e++) if (edges[e] <= value) i = e;
+      return ORDER[i];
+    };
+
+    for (const [key, spec] of specs) {
+      const entry = m.cell().state.results[m.resultKey(key, 3, subdiv)];
+      const result = entry && entry.result;
+      if (!result) throw new Error('no published analysis result for "' + key + '"');
+
+      const scores = Object.values(result.areas).map(a => a && a.score).filter(s => typeof s === 'number');
+      const edges = jenks(scores, ORDER.length);
+
+      for (const tuple of spec.split('|')) {
+        const [area, value, label] = tuple.trim().split(/\s+/);
+        const area_entry = result.areas[String(id_of[area])];
+        const score = area_entry && area_entry.score;
+        if (typeof score !== 'number') { bad.push(key + '/' + area + ' has no score'); continue; }
+
+        const shown_label = edges ? natural_bucket(score, edges) : fixed_bucket(score);
+        const app_label = area_entry.bucket ? area_entry.bucket.label : null;
+
+        if (!(Math.abs(score - parseFloat(value)) <= 1e-6)) bad.push(key + '/' + area + ' value ' + score.toFixed(6) + ', expected ' + value);
+        if (app_label !== label) bad.push(key + '/' + area + ' published bucket "' + app_label + '", expected "' + label + '"');
+        if (shown_label !== label) bad.push(key + '/' + area + ' derived bucket "' + shown_label + '", expected "' + label + '"');
+        detail.push(key + ' ' + area + ' ' + score.toFixed(6) + ' "' + shown_label + '"');
+      }
+    }
+
+    return QA.verdict('index-values', bad.length === 0, bad.length ? bad.join('; ') : detail.join('; '));
+  })()
+  ```

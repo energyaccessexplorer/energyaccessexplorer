@@ -1,0 +1,476 @@
+{
+ "description": "Versioned E2E fixture for the 15 pinned scenarios. Rows are re-asserted into the database and served payloads into the dev-server's /s3-proxy cache by seed.py before every suite run.",
+ "excluded_dataset_ids": [
+  "74b07234-e4e7-413a-b046-21930509675b"
+ ],
+ "files": [
+  {
+   "bytes": 1530668,
+   "consumer": "rainfed-prod-tomato: source raster (row-referenced, verify-only)",
+   "contentType": "application/octet-stream",
+   "file": "files/uploads__3f7eba0f-4e11-4a33-886d-965c2a468cca.gz",
+   "origin": "download",
+   "served": false,
+   "sha256": "4ead15785fb9972921ea46ef6f64dfe0ea470513beb25550a318ceea52fcba93",
+   "url": "https://s3.amazonaws.com/wri-public-data/EnergyAccess/uploads/3f7eba0f-4e11-4a33-886d-965c2a468cca"
+  },
+  {
+   "bytes": 1530668,
+   "consumer": "eae500-test-tomato: source raster",
+   "contentType": "application/octet-stream",
+   "file": "files/uploads__82413705-68fd-4d8a-a2ca-1a736b25c68e.gz",
+   "origin": "download",
+   "served": false,
+   "sha256": "f4cb795b617b946ca2b76fe9d27c80c597a2fe295a39cbd19aed3e2585def223",
+   "url": "https://s3.amazonaws.com/wri-public-data/EnergyAccess/uploads/82413705-68fd-4d8a-a2ca-1a736b25c68e"
+  },
+  {
+   "bytes": 1530671,
+   "consumer": "irr-prod-tomatoes: source raster (row-referenced, verify-only)",
+   "contentType": "application/octet-stream",
+   "file": "files/uploads__ebf317f0-9079-493d-b76f-ec6763a24faf.gz",
+   "origin": "download",
+   "served": false,
+   "sha256": "3946bcb7a0c022a374c982de8ac1ab08e6f8822e56aeec748e5c1d45e9d40214",
+   "url": "https://s3.amazonaws.com/wri-public-data/EnergyAccess/uploads/ebf317f0-9079-493d-b76f-ec6763a24faf"
+  },
+  {
+   "bytes": 162002,
+   "consumer": "cedbfde9-5d72-435a-87bf-6a240bfc16dc: source csv",
+   "contentType": "application/octet-stream",
+   "file": "files/UGA__Admin_tiers_EAE2.0.csv.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "7c586075c7b30f5a9eed7e5e64bcf9235ab4835698da258102ec990deee08b41",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/UGA/Admin_tiers_EAE2.0.csv"
+  },
+  {
+   "bytes": 3057,
+   "consumer": "county: source csv",
+   "contentType": "application/octet-stream",
+   "file": "files/UGA__county_2022.csv.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "098dd87f5509258354e7023e0fed4590e2fd29389437867829d45a9c3a292488",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/UGA/county_2022.csv"
+  },
+  {
+   "bytes": 1639,
+   "consumer": "district: source csv",
+   "contentType": "application/octet-stream",
+   "file": "files/UGA__district_2022.csv.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "066f17598a36d48110b6cdad8502e3c59c56e61c0caee6b1b52beb3757e4026f",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/UGA/district_2022.csv"
+  },
+  {
+   "bytes": 114722,
+   "consumer": "parish: source csv",
+   "contentType": "application/octet-stream",
+   "file": "files/UGA__parish_2022_EAE2.0.csv.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "cbf33851c2a96eef68551345a044ab46d1e571b81c5f1a4715b3696fe0324354",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/UGA/parish_2022_EAE2.0.csv"
+  },
+  {
+   "bytes": 63,
+   "consumer": "region: source csv",
+   "contentType": "application/octet-stream",
+   "file": "files/UGA__region_2022.csv.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "69d240c1dcecc4ae169d88f172c5a1609d42ac9eddfb091fcdac13cef0002400",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/UGA/region_2022.csv"
+  },
+  {
+   "bytes": 25706,
+   "consumer": "subcounty: source csv",
+   "contentType": "application/octet-stream",
+   "file": "files/UGA__subcounty_id.csv.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "0a78ae4b6e8d8a5efaf79af82475e29d506fc8ffb9947d8e6b3a9eb5aaac84d7",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/UGA/subcounty_id.csv"
+  },
+  {
+   "bytes": 197,
+   "consumer": "subregion: source csv",
+   "contentType": "application/octet-stream",
+   "file": "files/UGA__subregion_2022.csv.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "90a88f03e7f10c88e9c34a881bcd292937bc4d9fc84c6f9e9b1d18328cef14ac",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/UGA/subregion_2022.csv"
+  },
+  {
+   "bytes": 771787,
+   "consumer": "b17c73c2-5786-4e75-a3a6-bdbd3507c39a: processed raster",
+   "contentType": "application/octet-stream",
+   "file": "files/paver-outputs__15887e05-41e9-4513-acd4-0f0f174d48b7.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "e352f830368dce731a1eb61feb008ce51fae41c7f09f7a881fc095d100d77e22",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/15887e05-41e9-4513-acd4-0f0f174d48b7"
+  },
+  {
+   "bytes": 4320531,
+   "consumer": "6adb67b1-b116-4be6-aad5-c6cc6708a7cf: processed vectors",
+   "contentType": "text/plain; charset=utf-8",
+   "file": "files/paver-outputs__1e148701-742a-4944-974b-fa91756a9b52.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "3b4fb6c486f558f755aa8737767b92ee66d95e44b5c0ba95fe3e3ef9d46f26d6",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/1e148701-742a-4944-974b-fa91756a9b52"
+  },
+  {
+   "bytes": 35107,
+   "consumer": "irr-prod-tomatoes: processed raster",
+   "contentType": "binary/octet-stream",
+   "file": "files/paver-outputs__2155ca89-fee4-48c3-abb8-eee7ee7f3dbb.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "a4213b9a77956477e42e595ea61ca62fa011ad6cc259823741cc6066925defdd",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/2155ca89-fee4-48c3-abb8-eee7ee7f3dbb"
+  },
+  {
+   "bytes": 5651,
+   "consumer": "b973d681-bf68-4412-aaba-ffeda878d7f7: processed vectors",
+   "contentType": "text/plain; charset=utf-8",
+   "file": "files/paver-outputs__2ceb1eb1-daee-4ad1-ad1c-7e9958dd5f51.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "e5898b5022658d9aa9ad5da95d0cac6992a06adb11d4dcb197f4b6f80d71c7e7",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/2ceb1eb1-daee-4ad1-ad1c-7e9958dd5f51"
+  },
+  {
+   "bytes": 771787,
+   "consumer": "b973d681-bf68-4412-aaba-ffeda878d7f7: processed raster",
+   "contentType": "application/octet-stream",
+   "file": "files/paver-outputs__2fd9f360-392e-4328-8399-b0673d22bb5c.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "59e78d94ba928bd2db89869dcd7d49e27470423a4ea4f42486b436d591912b7f",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/2fd9f360-392e-4328-8399-b0673d22bb5c"
+  },
+  {
+   "bytes": 12158,
+   "consumer": "c84393d0-d246-4c66-a53b-32f3b190e647: processed vectors",
+   "contentType": "text/plain; charset=utf-8",
+   "file": "files/paver-outputs__355c4d4c-91d3-410b-92e8-8b1193f6ae6a.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "ea8139bcaefe5f96497f710503c10165b9c3b403334512710fa663ebc912bb35",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/355c4d4c-91d3-410b-92e8-8b1193f6ae6a"
+  },
+  {
+   "bytes": 1566389,
+   "consumer": "subcounty: processed vectors",
+   "contentType": "text/plain; charset=utf-8",
+   "file": "files/paver-outputs__37b627a2-6307-4f5d-aba8-1557f79a6be3.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "31a11c4f6b0cf4b0431a3d8aa991e9585a813eb8407dc9823a82db21d24a8200",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/37b627a2-6307-4f5d-aba8-1557f79a6be3"
+  },
+  {
+   "bytes": 20831,
+   "consumer": "33918aef-e90e-4279-a6a7-7e21a455e5a1: processed vectors",
+   "contentType": "text/plain; charset=utf-8",
+   "file": "files/paver-outputs__4e6575f0-1608-475a-814b-b2df39253c5c.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "7c33b3815db892608403a5d96cb89ad77683134b3fdf4b0f477774cbd7788b14",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/4e6575f0-1608-475a-814b-b2df39253c5c"
+  },
+  {
+   "bytes": 575794,
+   "consumer": "rainfed-prod-tomato: processed raster",
+   "contentType": "binary/octet-stream",
+   "file": "files/paver-outputs__506ae300-4957-4876-9a32-a860b9432b81.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "68cd9ed13f9957afc3320e6633ed34119acea2d4c0f8ec6881eadae0dd81f647",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/506ae300-4957-4876-9a32-a860b9432b81"
+  },
+  {
+   "bytes": 20948,
+   "consumer": "district: processed raster",
+   "contentType": "application/octet-stream",
+   "file": "files/paver-outputs__50a40190-b32e-4808-ae00-063fd5109b49.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "f38b87cfa0945d21e611d5fb54b033f1d3e441eda8396930ce7a8b2bd7d960b4",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/50a40190-b32e-4808-ae00-063fd5109b49"
+  },
+  {
+   "bytes": 7272,
+   "consumer": "88005854-c36f-4396-8ab8-c34e88ec579a: processed vectors",
+   "contentType": "text/plain; charset=utf-8",
+   "file": "files/paver-outputs__5c8bad87-3dec-4377-9bec-4f31a85d65fa.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "d2437eb86dc2a1f3863c397c4ad141299ef30a2f1302d2ca18a314596d42bfcf",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/5c8bad87-3dec-4377-9bec-4f31a85d65fa"
+  },
+  {
+   "bytes": 77209,
+   "consumer": "subregion-old: processed vectors",
+   "contentType": "text/plain; charset=utf-8",
+   "file": "files/paver-outputs__603c9d2a-e740-4edd-bad4-7d0472e36bb8.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "e954c24d9e61c3b7a9af87db8538cc7890dc2b18066fe4b8155078a580f04a6f",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/603c9d2a-e740-4edd-bad4-7d0472e36bb8"
+  },
+  {
+   "bytes": 771787,
+   "consumer": "6adb67b1-b116-4be6-aad5-c6cc6708a7cf: processed raster",
+   "contentType": "application/octet-stream",
+   "file": "files/paver-outputs__62a220cb-49fc-4c37-a471-069fb6774cba.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "4b191bd109f8a7f574b3b4da1335f0986f862ce6a1270a1f27b9c580c961dbad",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/62a220cb-49fc-4c37-a471-069fb6774cba"
+  },
+  {
+   "bytes": 54780,
+   "consumer": "region: processed vectors",
+   "contentType": "text/plain; charset=utf-8",
+   "file": "files/paver-outputs__64881ca6-2d44-49b9-a96c-483f3db1f199.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "7c4c2cb95e300066a997400aaa699660e30a7672b6bac5b2ddd09224a6726717",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/64881ca6-2d44-49b9-a96c-483f3db1f199"
+  },
+  {
+   "bytes": 7932743,
+   "consumer": "b17c73c2-5786-4e75-a3a6-bdbd3507c39a: processed vectors",
+   "contentType": "text/plain; charset=utf-8",
+   "file": "files/paver-outputs__74ff793c-98ba-4980-8047-8481c3c2bf67.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "974d14a929c1f69db3c778605c7e9cdf70656aff771bd26c7b9703bf911802a4",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/74ff793c-98ba-4980-8047-8481c3c2bf67"
+  },
+  {
+   "bytes": 576176,
+   "consumer": "all-prod-tomato: processed raster",
+   "contentType": "binary/octet-stream",
+   "file": "files/paver-outputs__82d37b0a-6c85-456e-991e-ed7fd215b704.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "d55a73c3fe2f67f86b58415610ff72813e68f04a604c086a9a2573d04911b8bc",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/82d37b0a-6c85-456e-991e-ed7fd215b704"
+  },
+  {
+   "bytes": 86551,
+   "consumer": "parish: processed raster",
+   "contentType": "application/octet-stream",
+   "file": "files/paver-outputs__8ec82fee-9b79-4230-93ca-524c4928300b.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "60974abd4f336f0adfffdce935e4810937cd13439a852e9b7efa9319c807694e",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/8ec82fee-9b79-4230-93ca-524c4928300b"
+  },
+  {
+   "bytes": 1782394,
+   "consumer": "2d03d527-6679-4f80-9f31-ca241e3b0dc5: processed raster",
+   "contentType": "image/tiff",
+   "file": "files/paver-outputs__a1abd462-8555-4046-8a95-c75818ba90e6.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "fd8d51c63b7c9b7b2973ecaeb8dace051aad72be996a203e870998c9b1bf0f82",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/a1abd462-8555-4046-8a95-c75818ba90e6"
+  },
+  {
+   "bytes": 410054,
+   "consumer": "district: processed vectors",
+   "contentType": "text/plain; charset=utf-8",
+   "file": "files/paver-outputs__a268e08c-55eb-4a1a-bfb8-c9aae2f9d0c8.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "7359f9fbaa3725accd683c3832781b5e74b8815ed8db77afc9fcadd31bd620ea",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/a268e08c-55eb-4a1a-bfb8-c9aae2f9d0c8"
+  },
+  {
+   "bytes": 36451,
+   "consumer": "03cad78f-ffce-4c10-9d15-6ca6a3597c96: processed raster",
+   "contentType": "image/tiff",
+   "file": "files/paver-outputs__a50f3ff3-7be6-4b20-861f-48d4c6b3ee4d.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "ac2fd3c334c47ebf2fd21ae8130aff8b55833b9b7f59a4d6bddec078d97a4e1d",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/a50f3ff3-7be6-4b20-861f-48d4c6b3ee4d"
+  },
+  {
+   "bytes": 7116,
+   "consumer": "33918aef-e90e-4279-a6a7-7e21a455e5a1: processed raster",
+   "contentType": "application/octet-stream",
+   "file": "files/paver-outputs__a8ce4f9e-e71f-4325-8085-4b5ad8a6b248.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "753fb3c459fb16c214ac9bd13112063e348222a53bd1fe37652100e9c9b552fa",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/a8ce4f9e-e71f-4325-8085-4b5ad8a6b248"
+  },
+  {
+   "bytes": 9028,
+   "consumer": "region: processed raster",
+   "contentType": "application/octet-stream",
+   "file": "files/paver-outputs__a90b56ff-6130-4ea0-9eba-929ea5577ea3.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "fc451a931b204ed3819cedfe3af61fa522c80a7f1d0d3ec7eae602f6c7c1adc1",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/a90b56ff-6130-4ea0-9eba-929ea5577ea3"
+  },
+  {
+   "bytes": 982897,
+   "consumer": "subcounty-old: processed vectors",
+   "contentType": "text/plain; charset=utf-8",
+   "file": "files/paver-outputs__b018727a-fc8a-4720-af10-3c79fd11932a.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "bce0e23f3b3229b8ecc59763d9a9faf929e7f8c37e4bd331017e3fb230c36bd7",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/b018727a-fc8a-4720-af10-3c79fd11932a"
+  },
+  {
+   "bytes": 576176,
+   "consumer": "eae500-test-tomato: processed raster",
+   "contentType": "binary/octet-stream",
+   "file": "files/paver-outputs__b5abc001-7db6-4600-ae42-510ae316c2d6.gz",
+   "origin": "download",
+   "served": false,
+   "sha256": "d55a73c3fe2f67f86b58415610ff72813e68f04a604c086a9a2573d04911b8bc",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/b5abc001-7db6-4600-ae42-510ae316c2d6"
+  },
+  {
+   "bytes": 48288,
+   "consumer": "subcounty: processed raster",
+   "contentType": "application/octet-stream",
+   "file": "files/paver-outputs__bd1d597f-bc13-4abc-b4f6-da285f469250.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "6a174d78746ccf2f33c41d90862335dbea524d9743b2b8be62919e0aff1fac9e",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/bd1d597f-bc13-4abc-b4f6-da285f469250"
+  },
+  {
+   "bytes": 521424,
+   "consumer": "county: processed vectors",
+   "contentType": "text/plain; charset=utf-8",
+   "file": "files/paver-outputs__c2c6f6ee-118f-4640-ae20-82df4053abed.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "a1deef5dae991c2aa3cc241e25cf8428d2fcbcdcef1bd6ff969c1345e8c6cd99",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/c2c6f6ee-118f-4640-ae20-82df4053abed"
+  },
+  {
+   "bytes": 23219,
+   "consumer": "county: processed raster",
+   "contentType": "application/octet-stream",
+   "file": "files/paver-outputs__cf518b7a-0824-404d-970e-bef1c341d637.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "53a48fd85322732a7f9dc1057b771a78109d49b1b4d6996111ec233deb810a9d",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/cf518b7a-0824-404d-970e-bef1c341d637"
+  },
+  {
+   "bytes": 122286,
+   "consumer": "subregion: processed vectors",
+   "contentType": "text/plain; charset=utf-8",
+   "file": "files/paver-outputs__e3d05e7b-a398-4724-8260-e14a0b1967c9.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "2ca7b6610c1614083e17056f5495b2b3fa8ecf4d9cbaf3d2c65b4b75c4654aa1",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/e3d05e7b-a398-4724-8260-e14a0b1967c9"
+  },
+  {
+   "bytes": 3702260,
+   "consumer": "parish: processed vectors",
+   "contentType": "text/plain; charset=utf-8",
+   "file": "files/paver-outputs__ed623624-5135-488a-a7ec-5a08ae58d7fc.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "8827bc10c909f8d010306e18da48848485cbfafe97abee571ed4aceed4c527b9",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/ed623624-5135-488a-a7ec-5a08ae58d7fc"
+  },
+  {
+   "bytes": 2046659,
+   "consumer": "bab58981-6a6f-4f6f-855d-4c4ae42bddf8: processed raster",
+   "contentType": "image/tiff",
+   "file": "files/paver-outputs__ef249360-6e3d-412e-bf3a-a635b90d299e.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "dba82b874ff50d5cfe1190c94ac6da326cde2667efe22b4915d5f481d8539852",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/ef249360-6e3d-412e-bf3a-a635b90d299e"
+  },
+  {
+   "bytes": 771787,
+   "consumer": "c84393d0-d246-4c66-a53b-32f3b190e647: processed raster",
+   "contentType": "application/octet-stream",
+   "file": "files/paver-outputs__f02ddb46-d2c0-46a3-b1b6-535ce730f9c5.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "dff3e40ac80ec679e40aaba25544542ffda321a401a1f73d632853b63cf4c9d4",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/f02ddb46-d2c0-46a3-b1b6-535ce730f9c5"
+  },
+  {
+   "bytes": 11752,
+   "consumer": "subregion: processed raster",
+   "contentType": "application/octet-stream",
+   "file": "files/paver-outputs__f0454ac5-8584-4ced-89bf-3efa96ff3d0d.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "fceae151711ae55f38e349891d2e320929196d4c399effe7ff016d5ec0a149cd",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/f0454ac5-8584-4ced-89bf-3efa96ff3d0d"
+  },
+  {
+   "bytes": 771787,
+   "consumer": "88005854-c36f-4396-8ab8-c34e88ec579a: processed raster",
+   "contentType": "application/octet-stream",
+   "file": "files/paver-outputs__f891af0e-0eb5-4b07-ad54-7306343850e6.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "ed39f97e06d68498f1050ee1d7a9e39d4d71126858db95d4e606f0efc68dc6f5",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/f891af0e-0eb5-4b07-ad54-7306343850e6"
+  },
+  {
+   "bytes": 329339,
+   "consumer": "a286e244-aafb-4d5d-8e33-72f4ab734c59: processed raster",
+   "contentType": "image/tiff",
+   "file": "files/paver-outputs__fc71bfaa-aa8a-43ee-996b-28349dd89b08.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "a53ef31d1b8de6a2101bdfaacfeafaa6f783fbd3040fe0119a0abb5a9df711ff",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/fc71bfaa-aa8a-43ee-996b-28349dd89b08"
+  },
+  {
+   "bytes": 40387,
+   "consumer": "region-old: processed vectors",
+   "contentType": "text/plain; charset=utf-8",
+   "file": "files/paver-outputs__fe2378fd-151d-47ff-bab6-05f23e6e8ecc.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "a4b0e5b18f07ff410464f7f2aaf9ac7c82bbb728aa40b931678d690855cc6334",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/paver-outputs/fe2378fd-151d-47ff-bab6-05f23e6e8ecc"
+  },
+  {
+   "bytes": 695,
+   "consumer": "presets.csv: preset-0 default-layer selection",
+   "contentType": "application/octet-stream",
+   "file": "files/presets.csv.gz",
+   "origin": "cache",
+   "served": true,
+   "sha256": "71d011eb4b993341f53dc1ffb6d1c1ca0c2a0f8b27ed5c3c6080b9ca4eba0935",
+   "url": "https://wri-public-data.s3.amazonaws.com/EnergyAccess/presets.csv"
+  }
+ ],
+ "fixture": "features/fixtures",
+ "tables": {
+  "categories": "rows/categories.json",
+  "datasets": "rows/datasets.json",
+  "geographies": "rows/geographies.json",
+  "users": "rows/users.json"
+ },
+ "version": 1
+}

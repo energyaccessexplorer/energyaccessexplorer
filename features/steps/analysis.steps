@@ -100,9 +100,9 @@ step: the analysis has finished loading
   ```bash
   P='(() => { const overlay = document.getElementById("app-loading"); if (overlay && overlay.offsetParent !== null) return false; if (!window.STATE?.datasets?.length) return false; if (!window.MAPBOX?.getSource?.("output-source")?.raster) return false; return STATE.datasets.filter(d => d.on && d.datatype === "raster").every(d => d.raster?.data && d.raster.sum !== undefined); })()'
 
-  agent-browser wait --fn "$P" --timeout 15000 > /dev/null
+  agent-browser wait --fn "$P" --timeout "${EAE_QA_TIMEOUT_MS:-15000}" > /dev/null
   sleep 1
-  agent-browser wait --fn "$P" --timeout 5000 > /dev/null
+  agent-browser wait --fn "$P" --timeout "${EAE_QA_TIMEOUT_MS:-5000}" > /dev/null
   echo '{"datasets": true}'
   ```
 
@@ -149,7 +149,7 @@ step: the Prioritization tab is selected
 # single `wait --fn` that retries inside one agent-browser call.
 step: the analysis summary has rendered
   ```bash
-  agent-browser wait --fn '/areas spanning [0-9,]+ km/.test(document.body.innerText)' --timeout 25000 > /dev/null
+  agent-browser wait --fn '/areas spanning [0-9,]+ km/.test(document.body.innerText)' --timeout "${EAE_QA_TIMEOUT_MS:-25000}" > /dev/null
   echo '{"summary": true}'
   ```
 
@@ -165,22 +165,22 @@ step: the analysis summary has rendered
 step: the high-priority data table is opened
   ```bash
   agent-browser eval '(() => { const t = document.querySelector("#analysis-locations-section .visibility-toggle-switch"); if (!t) throw new Error("no section toggle"); t.click(); return true; })()' > /dev/null
-  agent-browser wait --fn 'document.querySelector("#analysis-locations-section .card-section").dataset.collapsed === "false"' --timeout 10000 > /dev/null
+  agent-browser wait --fn 'document.querySelector("#analysis-locations-section .card-section").dataset.collapsed === "false"' --timeout "${EAE_QA_TIMEOUT_MS:-10000}" > /dev/null
 
   agent-browser find text "View or Download data" click > /dev/null
-  agent-browser wait --fn '!!document.getElementById("high-priority-areas-list-all")' --timeout 20000 > /dev/null
+  agent-browser wait --fn '!!document.getElementById("high-priority-areas-list-all")' --timeout "${EAE_QA_TIMEOUT_MS:-20000}" > /dev/null
   echo '{"opened": true}'
   ```
 
 step: the high-priority table has rendered
   ```bash
-  agent-browser wait --fn '/Showing [0-9]+-[0-9]+ of [0-9,]+/.test(document.body.innerText)' --timeout 25000 > /dev/null
+  agent-browser wait --fn '/Showing [0-9]+-[0-9]+ of [0-9,]+/.test(document.body.innerText)' --timeout "${EAE_QA_TIMEOUT_MS:-25000}" > /dev/null
   echo '{"table": true}'
   ```
 
 step: the data cards have rendered
   ```bash
-  agent-browser wait --fn '/The total .* in the analysed area is/.test(document.body.innerText)' --timeout 25000 > /dev/null
+  agent-browser wait --fn '/The total .* in the analysed area is/.test(document.body.innerText)' --timeout "${EAE_QA_TIMEOUT_MS:-25000}" > /dev/null
   echo '{"cards": true}'
   ```
 
@@ -196,7 +196,7 @@ Composite: I open the tool at "{path}"
 # right element — wait for the text, then one single-shot click.
 step: I select the country "{name}"
   ```bash
-  agent-browser wait --text "{name}" --timeout 20000 > /dev/null
+  agent-browser wait --text "{name}" --timeout "${EAE_QA_TIMEOUT_MS:-20000}" > /dev/null
   agent-browser find text "{name}" click > /dev/null
   echo '{"country": "{name}"}'
   ```
@@ -207,10 +207,10 @@ step: I select the country "{name}"
 # renders in waves; wait for the floor before handing over to the next step.
 step: the use case "{name}" is chosen
   ```bash
-  agent-browser wait --text "{name}" --timeout 20000 > /dev/null
+  agent-browser wait --text "{name}" --timeout "${EAE_QA_TIMEOUT_MS:-20000}" > /dev/null
   agent-browser find text "{name}" click > /dev/null
-  agent-browser wait --url "**/tool/a/**" --timeout 20000 > /dev/null
-  agent-browser wait --fn 'document.querySelectorAll("ds-controls").length > 50' --timeout 20000 > /dev/null
+  agent-browser wait --url "**/tool/a/**" --timeout "${EAE_QA_TIMEOUT_MS:-20000}" > /dev/null
+  agent-browser wait --fn 'document.querySelectorAll("ds-controls").length > 50' --timeout "${EAE_QA_TIMEOUT_MS:-20000}" > /dev/null
   echo '{"use_case": "{name}"}'
   ```
 
@@ -226,7 +226,7 @@ step: I remove the default data layers
   ```bash
   agent-browser eval '(() => { const keep = new Set(["Tomato All Production", "Rainfed Tomato Production", "Tomatoes Irrigated Production"]); let n = 0; for (const d of [...STATE.datasets]) { if (d.on && d.category.name !== "outline" && !keep.has(d.name)) { d.turn(false); n++; } } return "off:" + n; })()' > /dev/null
 
-  agent-browser wait --fn '(() => { const on = STATE.datasets.filter(d => d.on && d.category.name !== "outline").map(d => d.name).sort().join("|"); return on === "Rainfed Tomato Production|Tomato All Production|Tomatoes Irrigated Production"; })()' --timeout 20000 > /dev/null
+  agent-browser wait --fn '(() => { const on = STATE.datasets.filter(d => d.on && d.category.name !== "outline").map(d => d.name).sort().join("|"); return on === "Rainfed Tomato Production|Tomato All Production|Tomatoes Irrigated Production"; })()' --timeout "${EAE_QA_TIMEOUT_MS:-20000}" > /dev/null
   echo '{"removed": true}'
   ```
 
@@ -240,18 +240,18 @@ step: I remove every data layer
   # button sits under the app-loading overlay — a click before that is swallowed
   # (agent-browser refuses to click a covered element). Wait for the datasets,
   # then for the button to actually be the topmost element at its own centre.
-  agent-browser wait --fn '(() => { const o = document.getElementById("app-loading"); return (!o || o.offsetParent === null) && STATE.datasets.length > 0; })()' --timeout 25000 > /dev/null
+  agent-browser wait --fn '(() => { const o = document.getElementById("app-loading"); return (!o || o.offsetParent === null) && STATE.datasets.length > 0; })()' --timeout "${EAE_QA_TIMEOUT_MS:-25000}" > /dev/null
 
-  agent-browser wait --fn '(() => { const b = [...document.querySelectorAll("button")].find(x => /Remove all layers/.test(x.textContent)); if (!b) return false; const r = b.getBoundingClientRect(); if (!r.width) return false; const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!el && (el === b || b.contains(el)); })()' --timeout 25000 > /dev/null
+  agent-browser wait --fn '(() => { const b = [...document.querySelectorAll("button")].find(x => /Remove all layers/.test(x.textContent)); if (!b) return false; const r = b.getBoundingClientRect(); if (!r.width) return false; const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!el && (el === b || b.contains(el)); })()' --timeout "${EAE_QA_TIMEOUT_MS:-25000}" > /dev/null
 
   agent-browser find text "Remove all layers" click > /dev/null
 
-  agent-browser wait --fn 'STATE.datasets.every(d => !d.on || d.category.name === "outline" || d.category.name === "boundaries")' --timeout 20000 > /dev/null
+  agent-browser wait --fn 'STATE.datasets.every(d => !d.on || d.category.name === "outline" || d.category.name === "boundaries")' --timeout "${EAE_QA_TIMEOUT_MS:-20000}" > /dev/null
 
   # Wait for the re-run to land. Both signals are produced by the new run only:
   # the map's priority raster goes empty in plot_active(), and the prioritization
   # tab's title is cleared by render_title() a moment later, in update_analysis().
-  agent-browser wait --fn '(() => { const r = MAPBOX.getSource("output-source").raster; for (let i = 0; i < r.length; i++) if (r[i] !== -1) return false; return document.getElementById("tab-title").textContent.trim() === ""; })()' --timeout 25000 > /dev/null
+  agent-browser wait --fn '(() => { const r = MAPBOX.getSource("output-source").raster; for (let i = 0; i < r.length; i++) if (r[i] !== -1) return false; return document.getElementById("tab-title").textContent.trim() === ""; })()' --timeout "${EAE_QA_TIMEOUT_MS:-25000}" > /dev/null
 
   # graphs() still aggregates the outline and analyses the summary before it
   # hands the result to the panel, so the empty raster precedes the panel's own
@@ -269,11 +269,11 @@ step: I remove every data layer
 # SHORT evals. The ready state typically arrives within ~1-2s.
 step: I add the "{name}" data layer
   ```bash
-  agent-browser wait --fn '!![...document.querySelectorAll("ds-controls")].find(c => { const n = c.querySelector("span[bind=name]"); return n && n.textContent.trim() === "{name}"; })' --timeout 15000 > /dev/null
+  agent-browser wait --fn '!![...document.querySelectorAll("ds-controls")].find(c => { const n = c.querySelector("span[bind=name]"); return n && n.textContent.trim() === "{name}"; })' --timeout "${EAE_QA_TIMEOUT_MS:-15000}" > /dev/null
 
   agent-browser eval '(() => { const c = [...document.querySelectorAll("ds-controls")].find(c => { const n = c.querySelector("span[bind=name]"); return n && n.textContent.trim() === "{name}"; }); if (!c.ds.on) c.ds.turn(true); return "on"; })()' > /dev/null
 
-  for i in $(seq 1 20); do
+  for i in $(seq 1 "${EAE_QA_READY_TRIES:-20}"); do
     R=$(agent-browser eval '(() => { const c = [...document.querySelectorAll("ds-controls")].find(c => { const n = c.querySelector("span[bind=name]"); return n && n.textContent.trim() === "{name}"; }); return (c && c.ds.on && c.ds.raster && c.ds.raster.data) ? "ready" : "no"; })()' 2>/dev/null | tr -d '"')
     if [ "$R" = "ready" ]; then echo '{"layer": "{name}", "active": true}'; exit 0; fi
     sleep 0.5
@@ -440,7 +440,7 @@ step: I export the high-priority areas CSV
   })()
   EOF
 
-  agent-browser wait --fn '!!(window.QA && typeof window.QA.csv_text === "string" && window.QA.csv_text.length > 0)' --timeout 25000 > /dev/null \
+  agent-browser wait --fn '!!(window.QA && typeof window.QA.csv_text === "string" && window.QA.csv_text.length > 0)' --timeout "${EAE_QA_TIMEOUT_MS:-25000}" > /dev/null \
     || { echo 'the export did not hand a CSV to its blob sink' >&2; exit 1; }
   echo '{"exported": true}'
   ```
@@ -562,8 +562,15 @@ step: the analysis area level is set to "{level}"
   ```bash
   agent-browser eval '(() => { const s = document.getElementById("output-variant-select"); const o = [...s.options].find(x => x.textContent.trim() === "{level}"); if (!o) throw new Error("no analysis area named {level}"); s.value = o.value; s.dispatchEvent(new Event("change")); return o.value; })()' > /dev/null
 
-  agent-browser wait --fn '(() => { const o = document.getElementById("app-loading"); if (o && o.offsetParent !== null) return false; const d = GEOGRAPHY.divisions[STATE.variant]; return !!(d && d.priorityData && d.layerData); })()' --timeout 25000 > /dev/null
-  echo '{"level": "{level}"}'
+  agent-browser eval 'import("/tool/a/analysis-state.js").then(m => { window.__qa_analysis_state = m; return true; })' > /dev/null
+
+  for i in $(seq 1 50); do
+    R=$(agent-browser eval '(() => { const o = document.getElementById("app-loading"); if (o && o.offsetParent !== null) return "no"; const d = GEOGRAPHY.divisions[STATE.variant]; if (!(d && d.raster)) return "no"; return import("/tool/a/analysis.js").then(m => m.analysis_result(STATE.index, STATE.variant)).then(r => (r && r.areas && Object.values(r.areas).some(a => a && a.values)) ? "ready" : "no").catch(() => "no"); })()' 2>/dev/null | tail -1 | tr -d '"')
+    if [ "$R" = "ready" ]; then echo '{"level": "{level}"}'; exit 0; fi
+    sleep 0.5
+  done
+  echo 'analysis result for level "{level}" did not arrive within the budget' >&2
+  exit 1
   ```
 
 # What the Data-tab cards report: the band summed over the cells that HAVE A
@@ -649,7 +656,9 @@ step: the outline totals are compared with "{a}" / "{b}" / "{c}" tons
     QA.verdict('outline-totals', bad.length === 0, bad.length ? bad.join('; ') : got.join(' / ') + ' tons');
   })()
   ```
-s
+
+step: the geography totals are compared with "{a}" / "{b}" / "{c}" tons
+  ```js
   (() => {
     const names = ['Tomato All Production', 'Tomatoes Irrigated Production', 'Rainfed Tomato Production'];
     const expected = ['{a}', '{b}', '{c}'].map(s => parseInt(s.replace(/,/g, ''), 10));
@@ -712,6 +721,9 @@ step: the prioritization tab shows the share cards
 
     QA.verdict('prioritization-cards', mismatches.length === 0,
       mismatches.length ? mismatches.join('; ') : 'share cards shown over ' + extent + ' km2');
+  })()
+  ```
+
 # A card for a selected area comes from a different code path (analysis.js
 # priority() -> division.layerData) but aggregates the same cells as the country
 # card — the cells that have a priority score — inside that area. The tier with layerData is the current
@@ -719,10 +731,13 @@ step: the prioritization tab shows the share cards
 # where the mask and the area outline differ the most.
 step: the selected area card is compared with the analysed cells inside that area
   ```js
-  (() => {
+  (async () => {
+    const { analysis_result } = await import('/tool/a/analysis.js');
     const priority = QA.priority();
-    const div = GEOGRAPHY.divisions.filter(d => d && d.layerData).pop();
-    if (!div) throw new Error('no analysis-area tier has layerData yet');
+    const div = typeof STATE.variant === 'string' && STATE.variant === 'raster' ? null : GEOGRAPHY.divisions[STATE.variant];
+    if (!div || !div.raster) throw new Error('no analysis-area tier has a division raster yet');
+    const result = await analysis_result(STATE.index, STATE.variant);
+    if (!result || !result.areas) throw new Error('no analysis result has been published for the selected level');
 
     const names = ['Tomato All Production', 'Tomatoes Irrigated Production', 'Rainfed Tomato Production'];
     const bad = [], detail = [];
@@ -730,8 +745,6 @@ step: the selected area card is compared with the analysed cells inside that are
     for (const name of names) {
       const d = STATE.datasets.find(x => x.name === name);
       const band = QA.band(d), nodata = d.raster.nodata;
-      const layer = div.layerData[d.id];
-      if (!layer) { bad.push(name + ': no layerData entry'); continue; }
 
       const counts = {};
       for (let i = 0; i < div.raster.data.length; i++) {
@@ -749,7 +762,9 @@ step: the selected area card is compared with the analysed cells inside that are
         if (!(Number.isFinite(priority[i]) && priority[i] > 0)) continue;
         sum += band[i];
       }
-      const shown = Math.round(layer.areas[id]?.result?.value ?? NaN);
+      const entry = result.areas[String(id)];
+      if (!entry || !entry.values) { bad.push(name + ': no published area value'); continue; }
+      const shown = Math.round(entry.values[d.id]?.value ?? NaN);
       if (shown !== Math.round(sum)) bad.push(name + ': card ' + shown + ', analysed ' + Math.round(sum));
       detail.push(name + ' ' + shown + ' (area ' + id + ')');
     }

@@ -1,17 +1,20 @@
 # Authentication.
 #
-# The dev-server mocks the production auth service locally: it rewrites
-# https://noop.nu/auth to http://<host>/auth when serving the login page
-# (dev-server.js:539-545), and /auth/login looks the email up in the local DB
-# and issues a JWT *ignoring the password entirely* (dev-server.js:587-613).
-# Any password therefore works; the email must exist in the local users table.
+# The login page signs in through the local Supabase Auth service (GoTrue,
+# reached via the dev-server's /auth/v1 proxy). The fixture user
+# eae@macario.fastmail.com must exist in Auth with a password and with the EAE
+# role `director`; features/fixtures/seed.py creates/updates it through the
+# Auth admin API (password defaults to a local-only string, overridable with
+# EAE_QA_PASSWORD), while public.users.role stays the source of truth the
+# role_sync trigger copies into auth.users.raw_app_meta_data.
 #
-# The login form is built in JS (website/dist/lib/login.js) and has no <label>
-# elements — the inputs carry only placeholder="email" / placeholder="password".
-# The core verb `I fill the "{label}" field with "{value}"` resolves through
-# `find label`, which matches real <label> elements only, so it cannot reach
-# them. The credentials are typed through `find placeholder` instead: still a
-# real click-and-type against the real form, one rung down the ladder.
+# The login form is built in JS (login/javascripts/login.js) and has no
+# <label> elements — the inputs carry only placeholder="email" /
+# placeholder="password". The core verb
+# `I fill the "{label}" field with "{value}"` resolves through `find label`,
+# which matches real <label> elements only, so it cannot reach them. The
+# credentials are typed through `find placeholder` instead: still a real
+# click-and-type against the real form, one rung down the ladder.
 
 Composite: the user is logged in
   When I open the page "login/"
@@ -21,8 +24,9 @@ Composite: the user is logged in
 
 step: the login form is filled in for "{email}"
   ```bash
+  PASS="${EAE_QA_PASSWORD:-eae-local-only-qa-password}"
   agent-browser find placeholder "email" fill "{email}" > /dev/null
-  agent-browser find placeholder "password" fill "any-password-works-in-dev" > /dev/null
+  agent-browser find placeholder "password" fill "$PASS" > /dev/null
   echo '{"filled": true}'
   ```
 

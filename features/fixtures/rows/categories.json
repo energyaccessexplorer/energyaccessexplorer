@@ -1,0 +1,4393 @@
+[
+ {
+  "analysis": {
+   "aggregation": "SUM",
+   "e2e_fixture": "features/fixtures",
+   "index": "supply",
+   "indexes": [
+    {
+     "index": "supply",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "eai",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "ani",
+     "invert": false,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": null,
+  "controls": {
+   "path": [
+    "supply",
+    "infrastructure"
+   ],
+   "path_translations": [
+    {
+     "en": "Supply",
+     "fr": "Offre",
+     "zh": "供给"
+    },
+    {
+     "en": "Infrastructure",
+     "fr": "Infrastructure",
+     "zh": "基础设施"
+    }
+   ],
+   "range": "double",
+   "range_label": "proximity in km",
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "Transmission substations are an essential component of the transmission grid. These substations are usually located closer to power generation sites, stepping up the voltage to transport electricity from these sites towards distribution grids. Transmission substations are important when planning the interconnection of generation sites and the reliability of the grid.",
+  "description_translations": {
+   "fr": "Les postes de transformation de transmission sont un élément essentiel du réseau de transmission. Ces postes de transformation sont généralement situés plus près des sites de production d'électricité, augmentant la tension pour transporter l'électricité de ces sites vers les réseaux de distribution. Les postes de transformation de transmission sont importants pour planifier l'interconnexion des sites de production et la fiabilité du réseau.",
+   "zh": "输电变电站是输电网络的重要组成部分。这些变电站通常位于发电站附近，将电压升高以将电力从发电站输送至配电网。输电变电站对于规划发电站互联和电网可靠性非常重要。"
+  },
+  "domain": {
+   "max": 700,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "0770eb8f-ac66-4a9a-b86c-f58326c9706a",
+  "mutant": false,
+  "name": "transmission-substations",
+  "name_long": "Transmission substations",
+  "name_long_translations": {
+   "fr": "Postes de transformation de transmission",
+   "zh": "输电变电站"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": null,
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": {
+   "fill": "#ffffff",
+   "opacity": 1,
+   "radius": 2,
+   "shape_type": "points",
+   "stroke": "#00ffff",
+   "stroke-width": 2
+  }
+ },
+ {
+  "analysis": {
+   "clamp": false,
+   "e2e_fixture": "features/fixtures",
+   "index": null,
+   "indexes": [
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "ani",
+     "invert": true,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "supply",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": [
+   "#000000",
+   "#2f1700",
+   "#002f09",
+   "#004f0e",
+   "#00b720"
+  ],
+  "controls": {
+   "path": [
+    "other",
+    "environment"
+   ],
+   "path_translations": [
+    {
+     "en": "Other",
+     "fr": "Autre",
+     "zh": "其他"
+    },
+    {
+     "en": "Environment",
+     "fr": "Environnement",
+     "zh": "环境"
+    }
+   ],
+   "range": "double",
+   "range_label": "%",
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "Identifies areas of tree cover.“Percent tree cover” is defined as the density of tree canopy coverage of the land surface. ",
+  "description_translations": {
+   "fr": "Identifie les zones de couverture forestière.Le pourcentage de couverture forestière est défini comme la densité de couverture de la surface du sol par la canopée."
+  },
+  "domain": {
+   "max": 100,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "07b66960-e5f7-498e-bf52-2ed2221ef574",
+  "mutant": false,
+  "name": "tree-cover",
+  "name_long": "Tree Cover",
+  "name_long_translations": null,
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": 65535,
+    "numbertype": "UInt16",
+    "resample": "average"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": "%",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "aggregation": "AVG",
+   "e2e_fixture": "features/fixtures",
+   "index": "supply",
+   "indexes": [
+    {
+     "index": "supply",
+     "invert": false,
+     "scale": "linear"
+    },
+    {
+     "index": "ani",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": [
+   "#5e4fa2",
+   "#3288bd",
+   "#66c2a5",
+   "#abdda4",
+   "#ffffbf",
+   "#fdae09",
+   "#f46d43",
+   "#d53e4f",
+   "#9e0142"
+  ],
+  "controls": {
+   "path": [
+    "supply",
+    "resources"
+   ],
+   "path_translations": [
+    {
+     "en": "Supply",
+     "fr": "Offre",
+     "zh": "供给"
+    },
+    {
+     "en": "Resources",
+     "fr": "Ressources",
+     "zh": "资源"
+    }
+   ],
+   "range": "double",
+   "range_label": null,
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "Wind speed is one of the key performance indicators of wind energy production.",
+  "description_translations": {
+   "fr": "La vitesse du vent est l'un des indicateurs clés de performance de la production d'énergie éolienne.",
+   "zh": "风速是风能生产的关键绩效指标之一。"
+  },
+  "domain": {
+   "max": 20,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "119492a6-02a3-4481-a494-e188f75eab45",
+  "mutant": false,
+  "name": "windspeed",
+  "name_long": "Wind speed",
+  "name_long_translations": {
+   "fr": "Vitesse du vent",
+   "zh": "风速"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": -1,
+    "numbertype": "Float32",
+    "resample": "near"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": "m/s",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures",
+   "index": null,
+   "indexes": [],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": [
+   "#ffffd9",
+   "#fed98e",
+   "#fe9929",
+   "#d95f0e",
+   "#993404"
+  ],
+  "controls": {
+   "path": [],
+   "range": "double",
+   "range_label": "Tropical Livestock Units (TLUs)",
+   "range_steps": null,
+   "weight": false
+  },
+  "csv": null,
+  "description": null,
+  "description_translations": null,
+  "domain": {
+   "max": 65000,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "2deec1a4-d284-4455-8a94-860f4b789df2",
+  "mutant": false,
+  "name": "livestock-tropical-livestock-units",
+  "name_long": "livestock tropical livestock units",
+  "name_long_translations": {
+   "fr": "bétail unités tropicales de bétail",
+   "zh": "畜牧热带牲畜单位"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": 0,
+    "numbertype": "Int16",
+    "resample": "near"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "clamp": false,
+   "e2e_fixture": "features/fixtures",
+   "index": null,
+   "indexes": [
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "ani",
+     "invert": true,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "supply",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": [
+   "#00805b",
+   "#8dc3ac",
+   "#9edcb3",
+   "#b2c27a",
+   "#b2a590"
+  ],
+  "controls": {
+   "path": [
+    "other",
+    "environment"
+   ],
+   "path_translations": [
+    {
+     "en": "Other",
+     "fr": "Autre",
+     "zh": "其他"
+    },
+    {
+     "en": "Environment",
+     "fr": "Environnement",
+     "zh": "环境"
+    }
+   ],
+   "presentation": "class_scale",
+   "range": "double",
+   "range_label": "Type",
+   "range_steps": 5,
+   "weight": true
+  },
+  "csv": null,
+  "description": null,
+  "description_translations": null,
+  "domain": {
+   "max": 5,
+   "min": 1
+  },
+  "domain_init": null,
+  "id": "31ace964-d616-40ae-80cf-92670bf3634a",
+  "mutant": false,
+  "name": "crops-water-use",
+  "name_long": "Cropland Extent",
+  "name_long_translations": {
+   "fr": "Étendue des terres cultivées",
+   "zh": "农田范围"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": 65535,
+    "numbertype": "UInt16",
+    "resample": "near"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": "Type",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "aggregation": "SUM",
+   "e2e_fixture": "features/fixtures",
+   "index": "demand",
+   "indexes": [
+    {
+     "index": "supply",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "eai",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "ani",
+     "invert": false,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": null,
+  "controls": {
+   "path": [
+    "demand",
+    "productive-uses"
+   ],
+   "path_translations": [
+    {
+     "en": "Demand",
+     "fr": "Demande",
+     "zh": "需求"
+    },
+    {
+     "en": "Productive Uses",
+     "fr": "Utilisations Productives",
+     "zh": "生产性用途"
+    }
+   ],
+   "range": "double",
+   "range_label": "proximity in km",
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "Projects assessed during the PURE Investment Prospectus exercise",
+  "description_translations": {
+   "fr": "Projets évalués lors de l'exercice PURE de prospectus d'investissement",
+   "zh": "在 PURE Investment Prospectus 项目中评估的项目"
+  },
+  "domain": {
+   "max": 500,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "34c2177e-6274-4764-8516-6c2f84e2d0c5",
+  "mutant": false,
+  "name": "pure-investment-prospectus",
+  "name_long": "PURE Investment Prospectus",
+  "name_long_translations": {
+   "fr": "Prospectus d'investissement PURE",
+   "zh": "PURE投资说明书"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": null,
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": {
+   "fill": "#ff00bb",
+   "opacity": 1,
+   "paver": null,
+   "radius": 5,
+   "shape_type": "points",
+   "stroke": "#000000",
+   "stroke-width": 1
+  }
+ },
+ {
+  "analysis": {
+   "aggregation": "SUM",
+   "e2e_fixture": "features/fixtures",
+   "index": "demand",
+   "indexes": [
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "linear"
+    },
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "linear"
+    },
+    {
+     "index": "ani",
+     "invert": false,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": null,
+  "controls": {
+   "path": [
+    "demand",
+    "productive-uses"
+   ],
+   "path_translations": [
+    {
+     "en": "Demand",
+     "fr": "Demande",
+     "zh": "需求"
+    },
+    {
+     "en": "Productive Uses",
+     "fr": "Utilisations Productives",
+     "zh": "生产性用途"
+    }
+   ],
+   "range": "double",
+   "range_label": null,
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "Agriculture is a large consumer of energy, and agricultural areas can be used to identify areas where electricity could be useful for irrigation, fertilization, or other efficiency measures. ",
+  "description_translations": {
+   "fr": "L'agriculture est un grand consommateur d'énergie, et les zones agricoles peuvent être utilisées pour identifier les zones où l'électricité pourrait être utile pour l'irrigation, la fertilisation ou d'autres mesures d'efficacité.",
+   "zh": "农业是能源的主要消费者，农业地区可用于识别电力可能对灌溉、施肥或其他效率措施有用的区域。"
+  },
+  "domain": null,
+  "domain_init": null,
+  "id": "3562e81f-4f30-48c4-8c45-b2e68dc00d37",
+  "mutant": true,
+  "name": "crops",
+  "name_long": "Crops",
+  "name_long_translations": {
+   "fr": "Cultures",
+   "zh": "作物"
+  },
+  "raster": null,
+  "timeline": null,
+  "unit": "Metric ton",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "aggregation": "SUM",
+   "e2e_fixture": "features/fixtures",
+   "index": "demand",
+   "indexes": [
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "linear"
+    },
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "linear"
+    },
+    {
+     "index": "ani",
+     "invert": true,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": null,
+  "controls": {
+   "path": [
+    "demand",
+    "productive-uses"
+   ],
+   "range": "double",
+   "range_label": null,
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": null,
+  "description_translations": null,
+  "domain": {
+   "max": 100,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "3ad5a222-65be-4de8-8568-e8be22ab0222",
+  "mutant": false,
+  "name": "raster-demand-nearest",
+  "name_long": "Raster Demand Nearest",
+  "name_long_translations": {
+   "fr": "Demande raster la plus proche",
+   "zh": "最近栅格需求"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": 65535,
+    "numbertype": "UInt16",
+    "resample": "near"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": "number",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures",
+   "index": null,
+   "indexes": [],
+   "intervals": null,
+   "weight": 1
+  },
+  "colorstops": [
+   "#fee4ca",
+   "#fdc997",
+   "#fda45d",
+   "#f87f2c",
+   "#e5590a"
+  ],
+  "controls": {
+   "path": [
+    "other",
+    "environment"
+   ],
+   "path_translations": [
+    {
+     "en": "Other",
+     "fr": "Autre",
+     "zh": "其他"
+    },
+    {
+     "en": "Environment",
+     "fr": "Environnement",
+     "zh": "环境"
+    }
+   ],
+   "range": "double",
+   "range_label": "Evapotranspiration - Standard Deviation",
+   "range_steps": null,
+   "weight": false
+  },
+  "csv": null,
+  "description": null,
+  "description_translations": null,
+  "domain": {
+   "max": 500,
+   "min": 0
+  },
+  "domain_init": {
+   "max": 500,
+   "min": 0
+  },
+  "id": "4036bd97-5b24-46d9-ad24-d4e5acff2c7a",
+  "mutant": false,
+  "name": "climate-variability",
+  "name_long": "Evapotranspiration - Interannual Variability",
+  "name_long_translations": null,
+  "raster": {
+   "intervals": [
+    10,
+    20,
+    30,
+    50,
+    100
+   ],
+   "paver": {
+    "nodata": 65535,
+    "numbertype": "Int16",
+    "resample": "average"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures",
+   "index": null,
+   "indexes": [
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "ani",
+     "invert": true,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": [
+   "#ffffd9",
+   "#fed98e",
+   "#fe9929",
+   "#d95f0e",
+   "#993404"
+  ],
+  "controls": {
+   "path": [],
+   "range": null,
+   "range_label": null,
+   "range_steps": null,
+   "weight": false
+  },
+  "csv": null,
+  "description": null,
+  "description_translations": null,
+  "domain": {
+   "max": 328000,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "40aaaaf1-c8b4-40a4-8a2b-685bd2ce926c",
+  "mutant": false,
+  "name": "livestock-sheep",
+  "name_long": "livestock sheep",
+  "name_long_translations": {
+   "fr": "Élevage de moutons",
+   "zh": "绵羊养殖"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": 1000000,
+    "numbertype": "UInt32",
+    "resample": "near"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures",
+   "index": "demand",
+   "indexes": [
+    {
+     "index": "eai",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "demand",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "ani",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "supply",
+     "invert": true,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "weight": 1
+  },
+  "colorstops": [
+   "#ffffff",
+   "#cceee6",
+   "#99dcce",
+   "#66cbb5",
+   "#33b99d",
+   "#00a884"
+  ],
+  "controls": {
+   "path": [
+    "other",
+    "land-cover"
+   ],
+   "path_translations": [
+    {
+     "en": "Other",
+     "fr": "Autre",
+     "zh": "其他"
+    },
+    {
+     "en": "Land Cover",
+     "fr": "Couverture des Terres",
+     "zh": "土地覆盖"
+    }
+   ],
+   "range": "double",
+   "range_label": "% Wetland Cover",
+   "range_steps": null,
+   "weight": false
+  },
+  "csv": null,
+  "description": null,
+  "description_translations": null,
+  "domain": {
+   "max": 100,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "412d45eb-4f51-47bf-8221-a15ad13650a4",
+  "mutant": false,
+  "name": "lc-class-wetlands",
+  "name_long": "Wetlands Cover (%)",
+  "name_long_translations": {
+   "fr": "Couverture des zones humides (%)",
+   "zh": "湿地覆盖（%）"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": 65535,
+    "numbertype": "Int16",
+    "resample": "average"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": "Coverage (%) per km²",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures",
+   "index": null,
+   "indexes": [
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "ani",
+     "invert": true,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": [
+   "#ffffd9",
+   "#fed98e",
+   "#fe9929",
+   "#d95f0e",
+   "#993404"
+  ],
+  "controls": {
+   "path": [],
+   "range": null,
+   "range_label": null,
+   "range_steps": null,
+   "weight": false
+  },
+  "csv": null,
+  "description": null,
+  "description_translations": null,
+  "domain": {
+   "max": 328000,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "43a23696-239a-40bf-be4d-50eebb5de257",
+  "mutant": false,
+  "name": "livestock-pigs",
+  "name_long": "livestock pigs",
+  "name_long_translations": {
+   "fr": "Porcs (bétail)",
+   "zh": "牲畜猪"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": 1000000,
+    "numbertype": "UInt32",
+    "resample": "near"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "clamp": false,
+   "e2e_fixture": "features/fixtures",
+   "index": "supply",
+   "indexes": [
+    {
+     "index": "supply",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "eai",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "ani",
+     "invert": false,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "scale": "linear",
+   "weight": 3
+  },
+  "colorstops": null,
+  "controls": {
+   "path": [
+    "supply",
+    "resources"
+   ],
+   "path_translations": [
+    {
+     "en": "Supply",
+     "fr": "Offre",
+     "zh": "供给"
+    },
+    {
+     "en": "Resources",
+     "fr": "Ressources",
+     "zh": "资源"
+    }
+   ],
+   "range": "double",
+   "range_label": "proximity in km",
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "Information on hydropower potential is important for planning and investment purposes. *Most countries recognize \"mini\" hydropower systems as systems that generate more than 100 kW but less than 1 MW and \"small\" hydropower systems as systems that generate more than 1 MW but less than 10 MW.",
+  "description_translations": {
+   "fr": "Les informations sur le potentiel hydroélectrique sont importantes à des fins de planification et d'investissement. *La plupart des pays reconnaissent les systèmes hydroélectriques \"mini\" comme des systèmes générant plus de 100 kW mais moins de 1 MW et les systèmes hydroélectriques \"petits\" comme des systèmes générant plus de 1 MW mais moins de 10 MW.",
+   "zh": "有关水力发电潜力的信息对规划和投资目的很重要。*大多数国家将\"迷你\"水力发电系统视为产生超过100 kW但少于1 MW的系统,将\"小型\"水力发电系统视为产生超过1 MW但少于10 MW的系统。"
+  },
+  "domain": {
+   "max": 250,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "4460e8fb-9ca5-4b6e-b68d-a83996f84c9b",
+  "mutant": false,
+  "name": "hydro",
+  "name_long": "Hydropower potential - small scale ",
+  "name_long_translations": {
+   "fr": "Potentiel hydroélectrique - petite échelle",
+   "zh": "水电潜力—小规模"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": null,
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": {
+   "fill": "#0080ff",
+   "opacity": 1,
+   "radius": 3,
+   "shape_type": "points",
+   "stroke": "#000000",
+   "stroke-width": 1
+  }
+ },
+ {
+  "analysis": {
+   "aggregation": "AVG",
+   "e2e_fixture": "features/fixtures",
+   "index": "supply",
+   "indexes": [
+    {
+     "index": "supply",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "ani",
+     "invert": false,
+     "scale": "linear"
+    },
+    {
+     "index": "eai",
+     "invert": true,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": [
+   "#ffffd0",
+   "#e3da64",
+   "#ba2d2f",
+   "#781c6d",
+   "#00030f"
+  ],
+  "controls": {
+   "path": [
+    "supply",
+    "infrastructure"
+   ],
+   "path_translations": [
+    {
+     "en": "Supply",
+     "fr": "Offre",
+     "zh": "供给"
+    },
+    {
+     "en": "Infrastructure",
+     "fr": "Infrastructure",
+     "zh": "基础设施"
+    }
+   ],
+   "range": "double",
+   "range_label": null,
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "The road network and accessibility to cities gives an insight about how well connected a specific area is. Travel time to cities can be used as a proxy for accessibility to fuel, education, health services, finance services, and jobs. ",
+  "description_translations": {
+   "fr": "Le réseau routier et l'accessibilité aux villes donnent un aperçu du niveau de connectivité d'une zone spécifique. Le temps de déplacement vers les villes peut être utilisé comme indicateur approximatif de l'accessibilité au carburant, à l'éducation, aux services de santé, aux services financiers et aux emplois.",
+   "zh": "道路网络和城市可达性可以了解特定区域的连接程度。到城市的出行时间可用作燃料、教育、医疗服务、金融服务和就业机会可达性的替代指标。"
+  },
+  "domain": {
+   "max": 2000,
+   "min": 0
+  },
+  "domain_init": {
+   "max": 250,
+   "min": 0
+  },
+  "id": "4ab6f389-cbba-4fc3-bc88-0bd7c4e16b98",
+  "mutant": false,
+  "name": "accessibility",
+  "name_long": "Accessibility to cities",
+  "name_long_translations": {
+   "fr": "Accessibilité aux villes",
+   "zh": "城市可达性"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": 65535,
+    "numbertype": "UInt16",
+    "resample": "near"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": "minutes",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures",
+   "index": "supply",
+   "indexes": [
+    {
+     "index": "supply",
+     "invert": false,
+     "scale": "linear"
+    },
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "linear"
+    },
+    {
+     "index": "ani",
+     "invert": false,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": null,
+  "controls": {
+   "path": [
+    "supply",
+    "resources"
+   ],
+   "path_translations": [
+    {
+     "en": "Supply",
+     "fr": "Offre",
+     "zh": "供给"
+    },
+    {
+     "en": "Resources",
+     "fr": "Ressources",
+     "zh": "资源"
+    }
+   ],
+   "range": "double",
+   "range_label": null,
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "Wind speed magnitud is one of the key performance indicators of wind energy production.",
+  "description_translations": {
+   "fr": "La vitesse du vent est l'un des principaux indicateurs de performance de la production d'énergie éolienne."
+  },
+  "domain": null,
+  "domain_init": null,
+  "id": "4d3e57b1-da21-4f8e-9a75-1ad2041faa4b",
+  "mutant": true,
+  "name": "wind-speed",
+  "name_long": "Wind speed",
+  "name_long_translations": null,
+  "raster": null,
+  "timeline": null,
+  "unit": "m/s",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures",
+   "index": null,
+   "indexes": [
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "ani",
+     "invert": true,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": [
+   "#ffffd9",
+   "#fed98e",
+   "#fe9929",
+   "#d95f0e",
+   "#993404"
+  ],
+  "controls": {
+   "path": [],
+   "range": null,
+   "range_label": null,
+   "range_steps": null,
+   "weight": false
+  },
+  "csv": null,
+  "description": null,
+  "description_translations": null,
+  "domain": {
+   "max": 328000,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "53a0647e-d4ef-4af5-822d-31efe7648366",
+  "mutant": false,
+  "name": "livestock-chicken",
+  "name_long": "livestock chickens",
+  "name_long_translations": {
+   "fr": "Volaille - poulets",
+   "zh": "家禽——鸡"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": 1000000,
+    "numbertype": "UInt32",
+    "resample": "near"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures",
+   "index": "demand",
+   "indexes": [
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "linear"
+    },
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "linear"
+    },
+    {
+     "index": "ani",
+     "invert": false,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "weight": 2
+  },
+  "colorstops": [
+   "#ffffff",
+   "#dbfacc",
+   "#b7f599",
+   "#94f066",
+   "#70eb33",
+   "#4ce600"
+  ],
+  "controls": {
+   "path": [
+    "other",
+    "land-cover"
+   ],
+   "path_translations": [
+    {
+     "en": "Other",
+     "fr": "Autre",
+     "zh": "其他"
+    },
+    {
+     "en": "Land Cover",
+     "fr": "Couverture des Terres",
+     "zh": "土地覆盖"
+    }
+   ],
+   "range": "double",
+   "range_label": "% Crop Cover",
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": null,
+  "description_translations": null,
+  "domain": {
+   "max": 100,
+   "min": 0
+  },
+  "domain_init": {
+   "max": 100,
+   "min": 0
+  },
+  "id": "555a421b-2b07-49cb-8079-a1004b67cea0",
+  "mutant": false,
+  "name": "lc-class-crops",
+  "name_long": "Crop Cover (%)",
+  "name_long_translations": {
+   "fr": "Couverture des cultures (%)",
+   "zh": "作物覆盖（%）"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": 65535,
+    "numbertype": "Int16",
+    "resample": "average"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": "Coverage (%) per km²",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures",
+   "index": null,
+   "indexes": [],
+   "intervals": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "weight": 1
+  },
+  "colorstops": [
+   "#f7fcf0",
+   "#ccebc5",
+   "#7bccc4",
+   "#2b8cbe",
+   "#084081"
+  ],
+  "controls": {
+   "path": [
+    "other",
+    "environment"
+   ],
+   "path_translations": [
+    {
+     "en": "Other",
+     "fr": "Autre",
+     "zh": "其他"
+    },
+    {
+     "en": "Environment",
+     "fr": "Environnement",
+     "zh": "环境"
+    }
+   ],
+   "range": "double",
+   "range_label": "Field Size (Class)",
+   "range_steps": null,
+   "weight": false
+  },
+  "csv": null,
+  "description": null,
+  "description_translations": null,
+  "domain": {
+   "max": 5,
+   "min": 0
+  },
+  "domain_init": {
+   "max": 5,
+   "min": 1
+  },
+  "id": "5f8ddc00-414f-409a-8738-e9e4132832ce",
+  "mutant": false,
+  "name": "field-size",
+  "name_long": "Field Size",
+  "name_long_translations": null,
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": -1,
+    "numbertype": "UInt16",
+    "resample": "near"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "aggregation": null,
+   "e2e_fixture": "features/fixtures",
+   "index": null,
+   "indexes": [
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "exclusion-buffer"
+    },
+    {
+     "index": "ani",
+     "invert": false,
+     "scale": "exclusion-buffer"
+    },
+    {
+     "index": "supply",
+     "invert": false,
+     "scale": "exclusion-buffer"
+    },
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "exclusion-buffer"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": null,
+  "controls": {
+   "path": [
+    "other",
+    "environment"
+   ],
+   "path_translations": [
+    {
+     "en": "Other",
+     "fr": "Autre",
+     "zh": "其他"
+    },
+    {
+     "en": "Environment",
+     "fr": "Environnement",
+     "zh": "环境"
+    }
+   ],
+   "range": "single",
+   "range_label": "exclusion zone in km",
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "Protected areas receive protection due to their ecological, natural, or cultural values, where land cover change is typically prohibited.",
+  "description_translations": {
+   "fr": "Les aires protégées font l'objet d'une protection en raison de leurs valeurs écologiques, naturelles ou culturelles, et les changements de couverture terrestre y sont généralement interdits.",
+   "zh": "保护区因其生态、自然或文化价值而受到保护，通常禁止土地覆盖变化。"
+  },
+  "domain": {
+   "max": 250,
+   "min": 0
+  },
+  "domain_init": {
+   "max": 1,
+   "min": 0
+  },
+  "id": "67804b0b-caa0-4cdd-9311-c34cc087b42c",
+  "mutant": false,
+  "name": "protected-areas",
+  "name_long": "Protected Areas",
+  "name_long_translations": {
+   "fr": "Aires protégées",
+   "zh": "保护区"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": null,
+   "proximity": true
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": {
+   "fill": "#ffff80",
+   "opacity": 1,
+   "shape_type": "polygons",
+   "stroke": "#c0c0c0"
+  }
+ },
+ {
+  "analysis": {
+   "aggregation": "SUM",
+   "e2e_fixture": "features/fixtures",
+   "index": "demand",
+   "indexes": [
+    {
+     "index": "eai",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "ani",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "demand",
+     "invert": true,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": null,
+  "controls": {
+   "path": [
+    "demand",
+    "productive-uses"
+   ],
+   "path_translations": [
+    {
+     "en": "Demand",
+     "fr": "Demande",
+     "zh": "需求"
+    },
+    {
+     "en": "Productive Uses",
+     "fr": "Utilisations Productives",
+     "zh": "生产性用途"
+    }
+   ],
+   "range": "double",
+   "range_label": "proximity in km",
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "By mapping health care facilities and their electrification status, and overlaying these with data on energy resource availability and power infrastructure, health departments can articulate better the energy needs of the sector so they can attract investments and integrate clean electricity to their operations.",
+  "description_translations": {
+   "fr": "En cartographiant les établissements de soins de santé et leur état d'électrification, et en superposant ces données avec celles relatives à la disponibilité des ressources énergétiques et aux infrastructures électriques, le ministère de la santé peut mieux définir les besoins énergétiques du secteur afin d'attirer les investissements et d'intégrer l'électricité propre dans ses activités.",
+   "zh": "通过绘制医疗设施及其电气化状况地图，并将其与能源资源可用性和电力基础设施数据叠加，卫生部门可以更清晰地阐述该部门的能源需求，从而吸引投资并将清洁电力纳入其运营。"
+  },
+  "domain": {
+   "max": 250,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "70fdbc6d-d5a8-4553-a665-8f9e0bb3234a",
+  "mutant": false,
+  "name": "health",
+  "name_long": "Healthcare Facilities",
+  "name_long_translations": {
+   "fr": "Établissements de santé",
+   "zh": "医疗设施"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": null,
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": {
+   "fill": "#ff0000",
+   "opacity": 1,
+   "radius": 3,
+   "shape_type": "points",
+   "stroke": "#ffffff",
+   "stroke-width": 1
+  }
+ },
+ {
+  "analysis": {
+   "aggregation": "AVG",
+   "e2e_fixture": "features/fixtures",
+   "index": "demand",
+   "indexes": [
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "linear"
+    },
+    {
+     "index": "ani",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": [
+   "#ffffff",
+   "#f2fbfd",
+   "#8c96c6",
+   "#88419d",
+   "#4d004c"
+  ],
+  "controls": {
+   "path": [
+    "demand",
+    "demographics"
+   ],
+   "path_translations": [
+    {
+     "en": "Demand",
+     "fr": "Demande",
+     "zh": "需求"
+    },
+    {
+     "en": "Demographics",
+     "fr": "Démographie",
+     "zh": "人口统计"
+    }
+   ],
+   "range": "double",
+   "range_label": "RWI",
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "The Relative Wealth Index predicts the relative standard of living within a country. Values represent the average household wealth in the country.",
+  "description_translations": {
+   "fr": "L'indice de richesse relative prédit le niveau de vie relatif au sein d'un pays. Les valeurs représentent la richesse moyenne des ménages dans le pays.",
+   "zh": "相对财富指数预测一个国家内的相对生活水平。数值代表该国家的平均家庭财富。"
+  },
+  "domain": {
+   "max": 2,
+   "min": -2
+  },
+  "domain_init": null,
+  "id": "7e04dd0f-fcbd-4406-bf93-d4fb678708d1",
+  "mutant": false,
+  "name": "relative-wealth-index",
+  "name_long": "Relative Wealth Index",
+  "name_long_translations": {
+   "fr": "Indice de richesse relative",
+   "zh": "相对财富指数"
+  },
+  "raster": {
+   "intervals": [
+    -2,
+    -1,
+    0,
+    1,
+    2
+   ],
+   "paver": {
+    "nodata": -2,
+    "numbertype": "Float32",
+    "resample": "near"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": "RWI",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures",
+   "index": null,
+   "indexes": [
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "ani",
+     "invert": true,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": null,
+  "controls": {
+   "path": [
+    "other",
+    "livestock"
+   ],
+   "path_translations": [
+    {
+     "en": "Other",
+     "fr": "Autre",
+     "zh": "其他"
+    },
+    {
+     "en": "Livestock",
+     "fr": "Élevage",
+     "zh": "牲畜"
+    }
+   ],
+   "range": "double",
+   "range_label": null,
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "The Gridded Livestock of the World (GLW) is a peer-reviewed spatial dataset on the global distribution and abundance of livestock species. These data find applications in the fields of food and nutrition security; livelihoods and economic growth; human and animal health and welfare; and natural resources and environment. ",
+  "description_translations": {
+   "fr": "Le Gridded Livestock of the World (GLW) est un jeu de données spatial référé par des pairs sur la distribution et l'abondance mondiales des espèces d'élevage. Ces données trouvent des applications dans les domaines de la sécurité alimentaire et nutritionnelle ; des moyens d'existence et de la croissance économique ; de la santé et du bien-être humains et animaux ; et des ressources naturelles et de l'environnement.",
+   "zh": "Gridded Livestock of the World（GLW）是一个经过同行评审的关于全球牲畜物种分布和丰度的空间数据集。这些数据应用于粮食和营养安全；生计和经济增长；人类和动物健康与福利；以及自然资源和环境等领域。"
+  },
+  "domain": null,
+  "domain_init": null,
+  "id": "81a161dc-be49-4351-b7b7-1566ab29d959",
+  "mutant": true,
+  "name": "livestock",
+  "name_long": "livestock",
+  "name_long_translations": {
+   "fr": "Bétail",
+   "zh": "牲畜"
+  },
+  "raster": null,
+  "timeline": null,
+  "unit": "animals",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "clamp": false,
+   "e2e_fixture": "features/fixtures",
+   "index": "supply",
+   "indexes": [
+    {
+     "index": "supply",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "eai",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "ani",
+     "invert": false,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "scale": "linear",
+   "weight": 3
+  },
+  "colorstops": null,
+  "controls": {
+   "path": [
+    "supply",
+    "infrastructure"
+   ],
+   "path_translations": [
+    {
+     "en": "Supply",
+     "fr": "Offre",
+     "zh": "供给"
+    },
+    {
+     "en": "Infrastructure",
+     "fr": "Infrastructure",
+     "zh": "基础设施"
+    }
+   ],
+   "range": "double",
+   "range_label": "proximity in km",
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "Electrification options, such as grid extensions and mini grids, depend on existing and planned grid infrastructure.",
+  "description_translations": {
+   "fr": "Les options d'électrification, telles que les extensions de réseau et les mini-réseaux, dépendent des infrastructures de réseau existantes et planifiées.",
+   "zh": "电气化方案，如电网延伸和微电网，取决于现有和规划的电网基础设施。"
+  },
+  "domain": {
+   "max": 700,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "83383af5-faa9-4232-a576-4e43bb1ae186",
+  "mutant": false,
+  "name": "transmission-lines",
+  "name_long": "Transmission lines",
+  "name_long_translations": {
+   "fr": "Lignes de transmission",
+   "zh": null
+  },
+  "raster": {
+   "intervals": null,
+   "paver": null,
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": {
+   "dasharray": "0",
+   "fill": "#ffffff",
+   "opacity": 1,
+   "shape_type": "lines",
+   "stroke": "#616161",
+   "stroke-width": 1
+  }
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures",
+   "index": null,
+   "indexes": [
+    {
+     "index": "ani",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "ani",
+     "invert": true,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "weight": 1
+  },
+  "colorstops": [
+   "#e09053",
+   "#f2ba41",
+   "#fae039",
+   "#d2fa32",
+   "#5de833",
+   "#3fd168",
+   "#4ab09c",
+   "#458aa1",
+   "#3d5894",
+   "#3b558f",
+   "#3b558f",
+   "#3d5894",
+   "#3b558f",
+   "#374f84",
+   "#374f84",
+   "#3b558f",
+   "#3b558f",
+   "#385087",
+   "#3b558f",
+   "#3d5894",
+   "#3d5894",
+   "#3b558f",
+   "#3b558f",
+   "#3b558f",
+   "#3b558f",
+   "#3b558f"
+  ],
+  "controls": {
+   "path": [
+    "other",
+    "environment"
+   ],
+   "path_translations": [
+    {
+     "en": "Other",
+     "fr": "Autre",
+     "zh": "其他"
+    },
+    {
+     "en": "Environment",
+     "fr": "Environnement",
+     "zh": "环境"
+    }
+   ],
+   "range": "double",
+   "range_label": "Aridity Index (P/PET)",
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "Aridity Index is the mean annual precipitation divided by mean annual reference evapotranspiration. It is a useful indicator for natural vegetation and rainfed crop suitability. Lower values indicate more arid conditions. Based on averages during the 1970 to 2000 reference period.",
+  "description_translations": {
+   "fr": "L'indice d'aridité est la moyenne annuelle des précipitations divisée par l'évapotranspiration de référence annuelle. Il constitue un indicateur utile pour l'adéquation de la végétation naturelle et des cultures pluviales. Les valeurs plus faibles indiquent des conditions plus arides. Basé sur les moyennes de la période de référence 1970 à 2000.",
+   "zh": "干旱指数是年平均降水量除以年平均参考蒸散发。它是自然植被和雨养作物适宜性的有用指标。数值越低表示越干旱的条件。基于1970年至2000年参考期内的平均值。"
+  },
+  "domain": {
+   "max": 5,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "8777656a-59e4-4954-9df3-a46c820f373f",
+  "mutant": false,
+  "name": "aridity-index",
+  "name_long": "Aridity Index",
+  "name_long_translations": {
+   "fr": "Indice d'aridité",
+   "zh": "干旱指数"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": -1,
+    "numbertype": "Float32",
+    "resample": "average"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": "Aridity Index",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures",
+   "index": "ani",
+   "indexes": [
+    {
+     "index": "eai",
+     "invert": true,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "ani",
+     "invert": true,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "demand",
+     "invert": true,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "supply",
+     "invert": true,
+     "scale": "inclusion-buffer"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": null,
+  "controls": {
+   "path": [
+    "other",
+    "refugees"
+   ],
+   "path_translations": [
+    {
+     "en": "Other",
+     "fr": "Autre",
+     "zh": "其他"
+    },
+    {
+     "en": "Refugees",
+     "fr": "Réfugiés",
+     "zh": "难民"
+    }
+   ],
+   "range": "double",
+   "range_label": "proximity in km",
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": null,
+  "description_translations": null,
+  "domain": {
+   "max": 300,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "8b7b5d5e-53cd-49a2-bd60-742ccf8ec50b",
+  "mutant": false,
+  "name": "refugees",
+  "name_long": "Refugee Settlements",
+  "name_long_translations": {
+   "fr": "Camps de réfugiés",
+   "zh": "难民定居点"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": null,
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": {
+   "fill": "#008000",
+   "opacity": 1,
+   "shape_type": "polygons",
+   "stroke": "#00ff00"
+  }
+ },
+ {
+  "analysis": {
+   "aggregation": "SUM",
+   "e2e_fixture": "features/fixtures",
+   "index": "demand",
+   "indexes": [
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "intervals"
+    },
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "intervals"
+    },
+    {
+     "index": "ani",
+     "invert": false,
+     "scale": "intervals"
+    }
+   ],
+   "intervals": [
+    0,
+    1,
+    150,
+    500,
+    1500,
+    100000
+   ],
+   "weight": 3
+  },
+  "colorstops": [
+   "#32095d",
+   "#781c6d",
+   "#ba3655",
+   "#ed6825",
+   "#fbb318",
+   "#fcfea4"
+  ],
+  "controls": {
+   "path": [
+    "demand",
+    "demographics"
+   ],
+   "path_translations": [
+    {
+     "en": "Demand",
+     "fr": "Demande",
+     "zh": "需求"
+    },
+    {
+     "en": "Demographics",
+     "fr": "Démographie",
+     "zh": "人口统计"
+    }
+   ],
+   "range": "double",
+   "range_label": null,
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "Understanding how people are aggregated in various parts of a general area is useful for infrastructure planning for energy demand.",
+  "description_translations": {
+   "fr": "Comprendre comment les populations sont regroupées dans différentes parties d'une zone générale est utile pour la planification des infrastructures liées à la demande énergétique.",
+   "zh": "了解一个区域内各地的人口聚集情况，有助于能源需求基础设施规划。"
+  },
+  "domain": {
+   "max": 100000,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "8bb70a85-aeb9-4e82-896d-d65c64f78d63",
+  "mutant": false,
+  "name": "population-density",
+  "name_long": "Population Count",
+  "name_long_translations": {
+   "fr": "Nombre d'habitants",
+   "zh": "人口数量"
+  },
+  "raster": {
+   "intervals": [
+    0,
+    1,
+    150,
+    500,
+    1500,
+    5000,
+    100000
+   ],
+   "paver": {
+    "nodata": 100000,
+    "numbertype": "UInt32",
+    "resample": "sum"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": "people",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures",
+   "index": null,
+   "indexes": [
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "ani",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "supply",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": [
+   "#d719b1",
+   "#d719b1",
+   "#d719b1"
+  ],
+  "controls": {
+   "path": [
+    "other",
+    "environment"
+   ],
+   "path_translations": [
+    {
+     "en": "Other",
+     "fr": "Autre",
+     "zh": "其他"
+    },
+    {
+     "en": "Environment",
+     "fr": "Environnement",
+     "zh": "环境"
+    }
+   ],
+   "range": "double",
+   "range_label": "year",
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "Identifies areas of forest loss during the period 2000–2021, defined as a stand-replacement disturbance, or a change from a forest to non-forest state. Encoded as years representing loss detected primarily in the year 2001–2021, respectively. ",
+  "description_translations": {
+   "fr": "Identifie les zones de perte de forêt au cours de la période 2000-2021, définies comme une perturbation de remplacement des peuplements, ou un changement d’un état forestier à un état non forestier."
+  },
+  "domain": {
+   "max": 2021,
+   "min": 2000
+  },
+  "domain_init": {
+   "max": 2021,
+   "min": 2001
+  },
+  "id": "9931705f-e3a2-4783-8852-afc7d743e261",
+  "mutant": false,
+  "name": "tree-cover-loss",
+  "name_long": "Tree cover loss",
+  "name_long_translations": null,
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": 0,
+    "numbertype": "UInt16",
+    "resample": "near"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": "year",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "aggregation": "AVG",
+   "e2e_fixture": "features/fixtures",
+   "index": "demand",
+   "indexes": [
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "linear"
+    },
+    {
+     "index": "ani",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": [
+   "#070d3b",
+   "#56579f",
+   "#b1b3f7",
+   "#fad900",
+   "#fdf581",
+   "#fffccc"
+  ],
+  "controls": {
+   "path": [
+    "demand",
+    "productive-uses"
+   ],
+   "path_translations": [
+    {
+     "en": "Demand",
+     "fr": "Demande",
+     "zh": "需求"
+    },
+    {
+     "en": "Productive Uses",
+     "fr": "Utilisations Productives",
+     "zh": "生产性用途"
+    }
+   ],
+   "range": "double",
+   "range_label": null,
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "Global Low light imaging day/night band (DNB) data collected by the NASA/NOAA Visible Infrared Imaging Radiometer Suite (VIIRS) through the Suomi National Polar-Orbiting Partnership (Suomi NPP) satellite. ",
+  "description_translations": {
+   "fr": "Données d'imagerie globales à faible luminosité jour/nuit (DNB) collectées par la suite de radiométrie d'imagerie infrarouge visible NASA/NOAA (VIIRS) via le satellite Suomi National Polar-Orbiting Partnership (Suomi NPP).",
+   "zh": "由NASA/NOAA可见红外成像辐射计套件(VIIRS)通过Suomi National Polar-Orbiting Partnership(Suomi NPP)卫星收集的全球低光成像日/夜波段(DNB)数据。"
+  },
+  "domain": {
+   "max": 255,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "9c4319b3-eeb7-4531-aaf3-8449fde10935",
+  "mutant": false,
+  "name": "nighttime-lights",
+  "name_long": "Nighttime Lights",
+  "name_long_translations": {
+   "fr": "Lumières nocturnes",
+   "zh": "夜间灯光"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": 250000,
+    "numbertype": "Float32",
+    "resample": "near"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": "calibrated radiance",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "aggregation": "SUM",
+   "e2e_fixture": "features/fixtures",
+   "index": "supply",
+   "indexes": [
+    {
+     "index": "supply",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "eai",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "ani",
+     "invert": false,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": null,
+  "controls": {
+   "path": [
+    "supply",
+    "infrastructure"
+   ],
+   "path_translations": [
+    {
+     "en": "Supply",
+     "fr": "Offre",
+     "zh": "供给"
+    },
+    {
+     "en": "Infrastructure",
+     "fr": "Infrastructure",
+     "zh": "基础设施"
+    }
+   ],
+   "range": "double",
+   "range_label": "proximity in km",
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "Distribution substations and transformers are vital in the distribution grid by stepping down voltage to supply electricity to commercial, industrial and residential loads. These substations are usually located near towns and cities. Distribution substations are important when planning electricity coverage, as well as grid reliability.",
+  "description_translations": {
+   "fr": "Les postes de distribution et les transformateurs sont essentiels dans le réseau de distribution en abaissant la tension pour alimenter les charges commerciales, industrielles et résidentielles. Ces postes sont généralement situés à proximité des villes. Les postes de distribution sont importants pour planifier la couverture électrique ainsi que la fiabilité du réseau.",
+   "zh": "配电变电站和变压器在配电网中至关重要，通过降压为商业、工业和居民负荷供电。这些变电站通常位于城镇附近。配电变电站在规划电力覆盖范围以及电网可靠性方面非常重要。"
+  },
+  "domain": {
+   "max": 700,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "ab62002f-6e60-45da-82c2-daf9736909f3",
+  "mutant": false,
+  "name": "distribution-substations",
+  "name_long": "Distribution substations",
+  "name_long_translations": {
+   "fr": "Postes de distribution",
+   "zh": "配电变电站"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": null,
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": {
+   "fill": "#ffffff",
+   "opacity": 1,
+   "radius": 1,
+   "shape_type": "points",
+   "stroke": "#2d2dff",
+   "stroke-width": 2
+  }
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures",
+   "index": null,
+   "indexes": [
+    {
+     "index": "ani",
+     "invert": true,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "eai",
+     "invert": true,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "demand",
+     "invert": true,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "supply",
+     "invert": true,
+     "scale": "inclusion-buffer"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": null,
+  "controls": {
+   "path": [
+    "other",
+    "finance"
+   ],
+   "path_translations": [
+    {
+     "en": "Other",
+     "fr": "Autre",
+     "zh": "其他"
+    },
+    {
+     "en": "Finance",
+     "fr": "Finance",
+     "zh": "金融"
+    }
+   ],
+   "range": "double",
+   "range_label": "proximity in km",
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "Finance data, such as location of micro-finance institutions and banks provide insights on market assistance needs. ",
+  "description_translations": {
+   "fr": "Les données financières, telles que l'emplacement des institutions de microfinance et des banques, fournissent des informations sur les besoins d'assistance au marché.",
+   "zh": "金融数据，例如小额信贷机构和银行的位置，有助于了解市场援助需求。"
+  },
+  "domain": {
+   "max": 150,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "b126fc52-5aa6-4f76-9ad7-8c9e8ad0d46b",
+  "mutant": false,
+  "name": "finance",
+  "name_long": "Financial institutions",
+  "name_long_translations": {
+   "fr": "Institutions financières",
+   "zh": "金融机构"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": null,
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": {
+   "fill": "#00ff40",
+   "opacity": 1,
+   "radius": 3,
+   "shape_type": "points",
+   "stroke": "#000000",
+   "stroke-width": 1
+  }
+ },
+ {
+  "analysis": {
+   "clamp": false,
+   "e2e_fixture": "features/fixtures",
+   "index": "demand",
+   "indexes": [
+    {
+     "index": "demand",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "ani",
+     "invert": false,
+     "scale": "linear"
+    },
+    {
+     "index": "eai",
+     "invert": true,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "scale": "linear",
+   "weight": 3
+  },
+  "colorstops": null,
+  "controls": {
+   "path": [
+    "demand",
+    "productive-uses"
+   ],
+   "path_translations": [
+    {
+     "en": "Demand",
+     "fr": "Demande",
+     "zh": "需求"
+    },
+    {
+     "en": "Productive Uses",
+     "fr": "Utilisations Productives",
+     "zh": "生产性用途"
+    }
+   ],
+   "range": "double",
+   "range_label": "proximity in km",
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "Mining is an energy-intensive endeavor. The more remote the mines, the more likely off-grid power solutions are required.",
+  "description_translations": {
+   "fr": "L'exploitation minière est une activité intensive en énergie. Plus les mines sont éloignées, plus il est probable que des solutions d'alimentation hors réseau soient nécessaires.",
+   "zh": "采矿是能源密集型产业。矿山越偏远，越需要离网电力解决方案。"
+  },
+  "domain": {
+   "max": 700,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "b36308d9-433c-4fb5-9850-f978dc8e7de2",
+  "mutant": false,
+  "name": "mines",
+  "name_long": "Mines",
+  "name_long_translations": {
+   "fr": "Mines",
+   "zh": "矿山"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": null,
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": {
+   "fill": "#000000",
+   "opacity": 1,
+   "radius": 3,
+   "shape_type": "points",
+   "stroke": "#f4cd0b",
+   "stroke-width": 2
+  }
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures",
+   "index": "eai",
+   "indexes": [],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": [
+   "#1e00ff",
+   "#aea8ff",
+   "#b8b8b8",
+   "#ff8585",
+   "#ff0000"
+  ],
+  "controls": {
+   "path": [
+    "other",
+    "energy-consumption"
+   ],
+   "path_translations": [
+    {
+     "en": "Other",
+     "fr": "Autre",
+     "zh": "其他"
+    },
+    {
+     "en": "Energy Consumption",
+     "fr": "Consommation d'Énergie",
+     "zh": "能源消耗"
+    }
+   ],
+   "range": "multiselect",
+   "range_label": null,
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": {
+   "enabled": true
+  },
+  "description": null,
+  "description_translations": null,
+  "domain": {
+   "max": 4,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "ba2f3731-0f48-47af-86f0-6599cb772182",
+  "mutant": false,
+  "name": "raster-valued-test",
+  "name_long": "Raster Valued Test",
+  "name_long_translations": null,
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": 0,
+    "numbertype": "UInt16",
+    "resample": "near"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "aggregation": null,
+   "e2e_fixture": "features/fixtures",
+   "index": "supply",
+   "indexes": [
+    {
+     "index": "supply",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "eai",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "ani",
+     "invert": false,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": null,
+  "controls": {
+   "path": [
+    "supply",
+    "infrastructure"
+   ],
+   "path_translations": [
+    {
+     "en": "Supply",
+     "fr": "Offre",
+     "zh": "供给"
+    },
+    {
+     "en": "Infrastructure",
+     "fr": "Infrastructure",
+     "zh": "基础设施"
+    }
+   ],
+   "range": "double",
+   "range_label": "proximity in km",
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "Electrification options, such as grid extensions and mini grids, depend on existing and planned grid infrastructure.",
+  "description_translations": {
+   "fr": "Les options d'électrification, telles que les extensions de réseau et les mini-réseaux, dépendent des infrastructures de réseau existantes et planifiées.",
+   "zh": "电气化方案，如电网延伸和微电网，取决于现有和规划的电网基础设施。"
+  },
+  "domain": {
+   "max": 700,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "c066d005-5dc9-40e4-af3a-4ee6d071fda9",
+  "mutant": false,
+  "name": "distribution",
+  "name_long": "Distribution lines",
+  "name_long_translations": {
+   "fr": "Lignes de distribution",
+   "zh": "配电线路"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": null,
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": {
+   "dasharray": "0",
+   "fill": "#ffffff",
+   "opacity": 1,
+   "shape_type": "lines",
+   "stroke": "#5555ff",
+   "stroke-width": 1
+  }
+ },
+ {
+  "analysis": {
+   "aggregation": "AVG",
+   "e2e_fixture": "features/fixtures",
+   "index": "supply",
+   "indexes": [
+    {
+     "index": "supply",
+     "invert": false,
+     "scale": "linear"
+    },
+    {
+     "index": "ani",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": [
+   "#5da3ae",
+   "#69caab",
+   "#8ae975",
+   "#c5f052",
+   "#edf543",
+   "#fac929",
+   "#e3940b",
+   "#ef7906",
+   "#df343f"
+  ],
+  "controls": {
+   "path": [
+    "supply",
+    "resources"
+   ],
+   "path_translations": [
+    {
+     "en": "Supply",
+     "fr": "Offre",
+     "zh": "供给"
+    },
+    {
+     "en": "Resources",
+     "fr": "Ressources",
+     "zh": "资源"
+    }
+   ],
+   "range": "double",
+   "range_label": null,
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "Global Horizontal Irradiation, is the total amount of shortwave radiation received from the Sun by a surface horizontal to the ground. Since these values measure the solar potential in an area, they are of particular interest to solar PV installations.",
+  "description_translations": {
+   "fr": "L'irradiation globale horizontale est la quantité totale de rayonnement à ondes courtes reçue du Soleil par une surface horizontale au sol. Étant donné que ces valeurs mesurent le potentiel solaire d'une zone, elles présentent un intérêt particulier pour les installations photovoltaïques.",
+   "zh": "全球水平辐照度是指水平地面接收到的太阳短波辐射总量。由于这些数值衡量了一个地区的太阳能潜力，因此对太阳能光伏发电站特别有参考价值。"
+  },
+  "domain": {
+   "max": 2800,
+   "min": 500
+  },
+  "domain_init": null,
+  "id": "c2c85c96-e168-4684-b510-efbc2b38848a",
+  "mutant": false,
+  "name": "ghi",
+  "name_long": "Global Horizontal Irradiation",
+  "name_long_translations": {
+   "fr": "Irradiation globale horizontale",
+   "zh": "全球水平辐照度"
+  },
+  "raster": {
+   "intervals": [
+    500,
+    1000,
+    1500,
+    1800,
+    2000,
+    2100,
+    2200,
+    2300,
+    2400,
+    2800
+   ],
+   "paver": {
+    "nodata": 65535,
+    "numbertype": "UInt16",
+    "resample": "near"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": "kWh/m²",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "aggregation": "AVG",
+   "e2e_fixture": "features/fixtures",
+   "index": "demand",
+   "indexes": [
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "key-delta"
+    },
+    {
+     "index": "ani",
+     "invert": false,
+     "scale": "key-delta"
+    },
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "key-delta"
+    },
+    {
+     "index": "supply",
+     "invert": false,
+     "scale": "key-delta"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": [
+   "#32095d",
+   "#781c6d",
+   "#ba3655",
+   "#ed6825",
+   "#fbb318",
+   "#fcfea4"
+  ],
+  "controls": {
+   "path": [
+    "census",
+    "sub-national"
+   ],
+   "path_translations": [
+    {
+     "en": "Census",
+     "fr": "Recensement",
+     "zh": "人口普查"
+    },
+    {
+     "en": "Sub-National",
+     "fr": "Sub-National",
+     "zh": "次级国家"
+    }
+   ],
+   "range": "double",
+   "range_label": "%",
+   "range_steps": null,
+   "weight": false
+  },
+  "csv": {
+   "enabled": true
+  },
+  "description": null,
+  "description_translations": null,
+  "domain": {
+   "max": 100,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "c613d18d-e230-4a6c-807e-168dd2f3f8b9",
+  "mutant": false,
+  "name": "indicator",
+  "name_long": "Administrative Boundary Indicator",
+  "name_long_translations": {
+   "fr": "Indicateur de limite administrative",
+   "zh": "行政边界指标"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": null,
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": "%",
+  "vectors": {
+   "fill": "#000000",
+   "opacity": 1,
+   "shape_type": "polygons",
+   "stroke": "#000000"
+  }
+ },
+ {
+  "analysis": {
+   "aggregation": "SUM",
+   "e2e_fixture": "features/fixtures",
+   "index": "demand",
+   "indexes": [
+    {
+     "index": "demand",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "eai",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "ani",
+     "invert": true,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": null,
+  "controls": {
+   "path": [
+    "demand",
+    "productive-uses"
+   ],
+   "path_translations": [
+    {
+     "en": "Demand",
+     "fr": "Demande",
+     "zh": "需求"
+    },
+    {
+     "en": "Productive Uses",
+     "fr": "Utilisations Productives",
+     "zh": "生产性用途"
+    }
+   ],
+   "range": "double",
+   "range_label": "proximity in km",
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "The provision of electricity for educational facilities is considered a quick-win intervention to maximize the social and economic benefits of energy access.",
+  "description_translations": {
+   "fr": "La fourniture d'électricité aux établissements scolaires est considérée comme une intervention à effet rapide permettant de maximiser les avantages sociaux et économiques de l'accès à l'énergie.",
+   "zh": "为教育机构供电被认为是一项能够快速见效的干预措施，可最大程度地发挥能源可及性带来的社会经济效益。"
+  },
+  "domain": {
+   "max": 250,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "c7e4531e-b0e3-4f69-a88d-03187427c978",
+  "mutant": false,
+  "name": "schools",
+  "name_long": "Schools",
+  "name_long_translations": {
+   "fr": "Écoles",
+   "zh": "学校"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": null,
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": {
+   "fill": "#008000",
+   "opacity": 1,
+   "radius": 3,
+   "shape_type": "points",
+   "stroke": "#ffffff",
+   "stroke-width": 1
+  }
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures",
+   "index": "demand",
+   "indexes": [
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "ani",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "supply",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    }
+   ],
+   "intervals": null,
+   "weight": 2
+  },
+  "colorstops": [
+   "#b3cfc9",
+   "#7d9440",
+   "#666b78",
+   "#e8deb8",
+   "#ffcc66",
+   "#e38f5c",
+   "#823033"
+  ],
+  "controls": {
+   "path": [
+    "other",
+    "environment"
+   ],
+   "path_translations": [
+    {
+     "en": "Other",
+     "fr": "Autre",
+     "zh": "其他"
+    },
+    {
+     "en": "Environment",
+     "fr": "Environnement",
+     "zh": "环境"
+    }
+   ],
+   "range": "double",
+   "range_label": "Landform (Local Relief)",
+   "range_steps": 7,
+   "weight": true
+  },
+  "csv": null,
+  "description": null,
+  "description_translations": null,
+  "domain": {
+   "max": 7,
+   "min": 1
+  },
+  "domain_init": {
+   "max": 7,
+   "min": 1
+  },
+  "id": "caabd8bb-429d-4c4d-b0cf-317e121c1caa",
+  "mutant": false,
+  "name": "landforms",
+  "name_long": "Landforms",
+  "name_long_translations": {
+   "fr": "Formes de relief",
+   "zh": "地形"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": 0,
+    "numbertype": "Int16",
+    "resample": "bilinear"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": "category",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "clamp": false,
+   "e2e_fixture": "features/fixtures",
+   "index": null,
+   "indexes": [
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "key-delta"
+    },
+    {
+     "index": "ani",
+     "invert": false,
+     "scale": "key-delta"
+    },
+    {
+     "index": "supply",
+     "invert": false,
+     "scale": "key-delta"
+    },
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "key-delta"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": null,
+  "controls": {
+   "path": [
+    "other",
+    "administrative-boundaries"
+   ],
+   "path_translations": [
+    {
+     "en": "Other",
+     "fr": "Autre",
+     "zh": "其他"
+    },
+    {
+     "en": "Administrative Boundaries",
+     "fr": "Limites Administratives",
+     "zh": "行政边界"
+    }
+   ],
+   "range": null,
+   "range_label": "percentage",
+   "range_steps": null,
+   "weight": false
+  },
+  "csv": {
+   "enabled": true
+  },
+  "description": null,
+  "description_translations": null,
+  "domain": null,
+  "domain_init": null,
+  "id": "cb6cb749-f944-4c66-b3e9-8e758c8e5d08",
+  "mutant": false,
+  "name": "boundaries",
+  "name_long": "Administrative Boundaries",
+  "name_long_translations": {
+   "fr": "Limites administratives",
+   "zh": "行政边界"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": null,
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": {
+   "fill": "#ffffff",
+   "opacity": 0.3,
+   "shape_type": "polygons",
+   "stroke": "#000000"
+  }
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures",
+   "index": null,
+   "indexes": [
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "ani",
+     "invert": true,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": [
+   "#ffffd9",
+   "#fed98e",
+   "#fe9929",
+   "#d95f0e",
+   "#993404"
+  ],
+  "controls": {
+   "path": [],
+   "range": null,
+   "range_label": null,
+   "range_steps": null,
+   "weight": false
+  },
+  "csv": null,
+  "description": null,
+  "description_translations": null,
+  "domain": {
+   "max": 328070,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "ccf1a3e0-4796-4705-baf7-027fbf3156c0",
+  "mutant": false,
+  "name": "livestock-cattle",
+  "name_long": "livestock cattle",
+  "name_long_translations": {
+   "fr": "Bétail bovin",
+   "zh": "牛类牲畜"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": 1000000,
+    "numbertype": "UInt32",
+    "resample": "near"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures"
+  },
+  "colorstops": null,
+  "controls": {
+   "path": [
+    "other",
+    "administrative-boundaries"
+   ],
+   "path_translations": [
+    {
+     "en": "Other",
+     "fr": "Autre",
+     "zh": "其他"
+    },
+    {
+     "en": "Administrative Boundaries",
+     "fr": "Limites Administratives",
+     "zh": "行政边界"
+    }
+   ],
+   "range": null,
+   "range_label": null,
+   "range_steps": null,
+   "weight": false
+  },
+  "csv": null,
+  "description": null,
+  "description_translations": null,
+  "domain": {
+   "max": 0,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "d2293941-f001-414f-9c5b-55415902300e",
+  "mutant": false,
+  "name": "outline",
+  "name_long": "Outline",
+  "name_long_translations": {
+   "fr": "Contour",
+   "zh": "轮廓"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": null,
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": {
+   "fill": "#ffffff",
+   "opacity": 0.3,
+   "shape_type": "polygons",
+   "stroke": "#000000",
+   "stroke-width": 1
+  }
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures",
+   "index": "demand",
+   "indexes": [
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "linear"
+    },
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": [
+   "#ffffff",
+   "#f5e0e0",
+   "#ebc2c2",
+   "#e1a3a3",
+   "#d78585",
+   "#cd6666"
+  ],
+  "controls": {
+   "path": [
+    "other",
+    "land-cover"
+   ],
+   "path_translations": [
+    {
+     "en": "Other",
+     "fr": "Autre",
+     "zh": "其他"
+    },
+    {
+     "en": "Land Cover",
+     "fr": "Couverture des Terres",
+     "zh": "土地覆盖"
+    }
+   ],
+   "range": "double",
+   "range_label": "% Urban Cover",
+   "range_steps": null,
+   "weight": false
+  },
+  "csv": null,
+  "description": null,
+  "description_translations": null,
+  "domain": {
+   "max": 100,
+   "min": 0
+  },
+  "domain_init": {
+   "max": 100,
+   "min": 0
+  },
+  "id": "d2830aee-46f3-4069-b89d-36ec7d3725e7",
+  "mutant": false,
+  "name": "lc-class-urban",
+  "name_long": "Urban Cover (%)",
+  "name_long_translations": {
+   "fr": "Couverture urbaine (%)",
+   "zh": "城市覆盖（%）"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": 65535,
+    "numbertype": "Int16",
+    "resample": "average"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": "Coverage (%) per km²",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "aggregation": "SUM",
+   "e2e_fixture": "features/fixtures",
+   "index": "demand",
+   "indexes": [
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "intervals"
+    },
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "intervals"
+    },
+    {
+     "index": "ani",
+     "invert": false,
+     "scale": "intervals"
+    }
+   ],
+   "intervals": [
+    0,
+    5,
+    10,
+    25,
+    50,
+    400
+   ],
+   "weight": 3
+  },
+  "colorstops": [
+   "#e5e3c7",
+   "#ffffcc",
+   "#e7f297",
+   "#c2e699",
+   "#78c679",
+   "#31a354",
+   "#006837",
+   "#003c1f"
+  ],
+  "controls": {
+   "path": [],
+   "range": null,
+   "range_label": null,
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": null,
+  "description_translations": null,
+  "domain": {
+   "max": 18000,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "d510227b-9e84-4564-8237-619a33e1ffe7",
+  "mutant": false,
+  "name": "crops-irrigated",
+  "name_long": "Crops Irrigated",
+  "name_long_translations": {
+   "fr": "Cultures irriguées",
+   "zh": "灌溉作物"
+  },
+  "raster": {
+   "intervals": [
+    0,
+    140,
+    1263,
+    2737,
+    3859,
+    4702,
+    6035,
+    8842
+   ],
+   "paver": {
+    "nodata": 855962,
+    "numbertype": "UInt32",
+    "resample": "near"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures",
+   "index": null,
+   "indexes": [
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "ani",
+     "invert": true,
+     "scale": "inclusion-buffer"
+    },
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "inclusion-buffer"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": [
+   "#ffffd9",
+   "#fed98e",
+   "#fe9929",
+   "#d95f0e",
+   "#993404"
+  ],
+  "controls": {
+   "path": [],
+   "range": null,
+   "range_label": null,
+   "range_steps": null,
+   "weight": false
+  },
+  "csv": null,
+  "description": null,
+  "description_translations": null,
+  "domain": {
+   "max": 328000,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "d76a2af5-9d60-4915-b272-89985ac6d47e",
+  "mutant": false,
+  "name": "livestock-goats",
+  "name_long": "livestock goats",
+  "name_long_translations": {
+   "fr": "chèvres d'élevage",
+   "zh": "牲畜山羊"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": 1000000,
+    "numbertype": "UInt32",
+    "resample": "near"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures",
+   "index": "eai",
+   "indexes": [],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": null,
+  "controls": {
+   "path": [
+    "other",
+    "energy-consumption"
+   ],
+   "path_translations": [
+    {
+     "en": "Other",
+     "fr": "Autre",
+     "zh": "其他"
+    },
+    {
+     "en": "Energy Consumption",
+     "fr": "Consommation d'Énergie",
+     "zh": "能源消耗"
+    }
+   ],
+   "range": "multiselect",
+   "range_label": "tier",
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "Residential electric energy consumption levels could be used to assess the quality and inequality of access and subsequent implications of these access inequalities.",
+  "description_translations": {
+   "fr": "Les niveaux de consommation d'énergie électrique résidentielle peuvent être utilisés pour évaluer la qualité et l'inégalité de l'accès, ainsi que les conséquences de ces inégalités d'accès.",
+   "zh": "居民电力消费水平可用于评估电力可及性的质量和不平等程度，以及这些获取不平等所产生的后续影响。"
+  },
+  "domain": {
+   "max": 4,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "d786740c-7b5f-409e-9fc5-144cdf55266a",
+  "mutant": false,
+  "name": "energy-consumption-tier",
+  "name_long": "Consumption tier",
+  "name_long_translations": {
+   "fr": "Niveau de consommation",
+   "zh": "消费层级"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": 65535,
+    "numbertype": "UInt16",
+    "resample": "near"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": "tier",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures",
+   "index": "demand",
+   "indexes": [
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "linear"
+    },
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "weight": 1
+  },
+  "colorstops": [
+   "#ffffff",
+   "#e7e7da",
+   "#d0d0b4",
+   "#b8b88f",
+   "#a1a169",
+   "#898944"
+  ],
+  "controls": {
+   "path": [
+    "other",
+    "land-cover"
+   ],
+   "path_translations": [
+    {
+     "en": "Other",
+     "fr": "Autre",
+     "zh": "其他"
+    },
+    {
+     "en": "Land Cover",
+     "fr": "Couverture des Terres",
+     "zh": "土地覆盖"
+    }
+   ],
+   "range": "double",
+   "range_label": "Coverage (%)",
+   "range_steps": null,
+   "weight": false
+  },
+  "csv": null,
+  "description": null,
+  "description_translations": null,
+  "domain": {
+   "max": 100,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "dae775c5-9a71-4bf4-bf89-f1f10e2457c8",
+  "mutant": false,
+  "name": "lc-cover-shrub",
+  "name_long": "Rangelands Cover (%)",
+  "name_long_translations": {
+   "fr": "Couverture des pâturages (%)",
+   "zh": "牧场覆盖（%）"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": 65535,
+    "numbertype": "Int16",
+    "resample": "average"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": "Coverage (%) per km²",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures"
+  },
+  "colorstops": null,
+  "controls": {
+   "path": [
+    "other",
+    "administrative-boundaries"
+   ],
+   "path_translations": [
+    {
+     "en": "Other",
+     "fr": "Autre",
+     "zh": "其他"
+    },
+    {
+     "en": "Administrative Boundaries",
+     "fr": "Limites Administratives",
+     "zh": "行政边界"
+    }
+   ],
+   "range": null,
+   "range_label": null,
+   "range_steps": null,
+   "weight": false
+  },
+  "csv": {
+   "enabled": true
+  },
+  "description": null,
+  "description_translations": null,
+  "domain": null,
+  "domain_init": null,
+  "id": "db3af9b1-9abf-49bb-9ac0-3d627f256269",
+  "mutant": false,
+  "name": "admin-tiers",
+  "name_long": "Admin Tiers",
+  "name_long_translations": {
+   "fr": "Niveaux administratifs",
+   "zh": "行政层级"
+  },
+  "raster": null,
+  "timeline": null,
+  "unit": null,
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "aggregation": "SUM",
+   "e2e_fixture": "features/fixtures",
+   "index": "supply",
+   "indexes": [
+    {
+     "index": "supply",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "eai",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "ani",
+     "invert": false,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": null,
+  "controls": {
+   "path": [
+    "supply",
+    "infrastructure"
+   ],
+   "path_translations": [
+    {
+     "en": "Supply",
+     "fr": "Offre",
+     "zh": "供给"
+    },
+    {
+     "en": "Infrastructure",
+     "fr": "Infrastructure",
+     "zh": "基础设施"
+    }
+   ],
+   "range": "double",
+   "range_label": "proximity in km",
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "Existing mini-grids indicate that technical, economic, and social needs for such systems in the area have been met,  potentially facilitating similar future developments.",
+  "description_translations": {
+   "fr": "Les mini-réseaux existants indiquent que les besoins techniques, économiques et sociaux pour de tels systèmes dans la zone sont satisfaits, ce qui peut faciliter des développements futurs similaires.",
+   "zh": "现有微电网表明，该地区对此类系统的技术、经济和社会需求已得到满足，这可能有助于未来类似项目的发展。"
+  },
+  "domain": {
+   "max": 700,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "dcb3dcf9-942f-40d5-81b9-33c05e7374cb",
+  "mutant": false,
+  "name": "minigrids",
+  "name_long": "Minigrids",
+  "name_long_translations": {
+   "fr": null,
+   "zh": "微电网"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": null,
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": {
+   "fill": "#fffe00",
+   "opacity": 1,
+   "radius": 3,
+   "shape_type": "points",
+   "stroke": "#000000",
+   "stroke-width": 1
+  }
+ },
+ {
+  "analysis": {
+   "aggregation": "SUM",
+   "e2e_fixture": "features/fixtures",
+   "index": "demand",
+   "indexes": [
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "intervals"
+    },
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "intervals"
+    },
+    {
+     "index": "ani",
+     "invert": false,
+     "scale": "intervals"
+    }
+   ],
+   "intervals": [
+    0,
+    5,
+    10,
+    15,
+    20,
+    526
+   ],
+   "weight": 3
+  },
+  "colorstops": [
+   "#e5e3c7",
+   "#ffffcc",
+   "#e7f297",
+   "#c2e699",
+   "#78c679",
+   "#31a354",
+   "#006837",
+   "#003c1f"
+  ],
+  "controls": {
+   "path": [],
+   "range": null,
+   "range_label": null,
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": null,
+  "description_translations": null,
+  "domain": {
+   "max": 26000,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "e068e1ff-54ad-4a03-ac0f-d543235d3c72",
+  "mutant": false,
+  "name": "crops-rainfed",
+  "name_long": "Crops Rainfed",
+  "name_long_translations": {
+   "fr": "Cultures pluviales",
+   "zh": "雨养作物"
+  },
+  "raster": {
+   "intervals": [
+    0,
+    904,
+    2310,
+    3716,
+    5223,
+    7030,
+    10546,
+    18681
+   ],
+   "paver": {
+    "nodata": 392084,
+    "numbertype": "UInt32",
+    "resample": "near"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "clamp": false,
+   "e2e_fixture": "features/fixtures",
+   "index": "demand",
+   "indexes": [
+    {
+     "index": "demand",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "eai",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "ani",
+     "invert": false,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "scale": "linear",
+   "weight": 3
+  },
+  "colorstops": [
+   "#004700",
+   "#286f01",
+   "#507e01",
+   "#88ad00",
+   "#fff700",
+   "#ffbb00",
+   "#ff2600"
+  ],
+  "controls": {
+   "path": [
+    "demand",
+    "demographics"
+   ],
+   "path_translations": [
+    {
+     "en": "Demand",
+     "fr": "Demande",
+     "zh": "需求"
+    },
+    {
+     "en": "Demographics",
+     "fr": "Démographie",
+     "zh": "人口统计"
+    }
+   ],
+   "range": "double",
+   "range_label": null,
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "Poor households typically encounter difficulties paying for an adequate supply of electric power.",
+  "description_translations": {
+   "fr": "Les ménages pauvres éprouvent généralement des difficultés à payer pour un approvisionnement suffisant en électricité."
+  },
+  "domain": {
+   "max": 100,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "e5de32be-9ad3-4ecb-96e4-5f8f84270e89",
+  "mutant": false,
+  "name": "poverty",
+  "name_long": "Percentage in Poverty",
+  "name_long_translations": null,
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": 65535,
+    "numbertype": "UInt16",
+    "resample": "near"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": "< 2USD/day",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "clamp": false,
+   "e2e_fixture": "features/fixtures",
+   "index": null,
+   "indexes": [
+    {
+     "index": "ani",
+     "invert": true,
+     "scale": "intervals"
+    },
+    {
+     "index": "eai",
+     "invert": true,
+     "scale": "intervals"
+    }
+   ],
+   "intervals": [
+    0,
+    1,
+    10,
+    50,
+    100,
+    500,
+    1500,
+    24000
+   ],
+   "weight": 3
+  },
+  "colorstops": [
+   "#32095d",
+   "#781c6d",
+   "#ba3655",
+   "#ed6825",
+   "#fbb318",
+   "#fddb66",
+   "#ffffd5"
+  ],
+  "controls": {
+   "path": [
+    "other",
+    "demographics-other"
+   ],
+   "path_translations": [
+    {
+     "en": "Other",
+     "fr": "Autre",
+     "zh": "其他"
+    },
+    {
+     "en": "Demographics Other",
+     "fr": "Démographie Autre",
+     "zh": "其他人口统计"
+    }
+   ],
+   "range": "double",
+   "range_label": null,
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "Estimates of the total number of women of child bearing age, between the ages of 15-49 years old, allow for a more strategic  planning location of electrified healthcare facilities. ",
+  "description_translations": {
+   "fr": "Les estimations du nombre total de femmes en âge de procréer, âgées de 15 à 49 ans, permettent une planification plus stratégique de l'emplacement des établissements de santé électrifiés.",
+   "zh": "对15-49岁育龄妇女总数的估算有助于更战略性地规划电气化医疗设施的位置。"
+  },
+  "domain": {
+   "max": 24000,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "f3ce53a8-1438-4998-9387-c20c518dc8c1",
+  "mutant": false,
+  "name": "child-bearing-age",
+  "name_long": "Women of child bearing age",
+  "name_long_translations": {
+   "fr": "Femmes en âge de procréer",
+   "zh": "育龄妇女"
+  },
+  "raster": {
+   "intervals": [
+    0,
+    3,
+    30,
+    300,
+    900,
+    9000,
+    15000,
+    24000
+   ],
+   "paver": {
+    "nodata": 65535,
+    "numbertype": "UInt16",
+    "resample": "near"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": "ppl/km²",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures",
+   "index": "demand",
+   "indexes": [
+    {
+     "index": "eai",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "demand",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "supply",
+     "invert": false,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "weight": 1
+  },
+  "colorstops": [
+   "#ffffff",
+   "#cde1ca",
+   "#a3c598",
+   "#7aaa65",
+   "#508e33",
+   "#267300"
+  ],
+  "controls": {
+   "path": [
+    "other",
+    "land-cover"
+   ],
+   "path_translations": [
+    {
+     "en": "Other",
+     "fr": "Autre",
+     "zh": "其他"
+    },
+    {
+     "en": "Land Cover",
+     "fr": "Couverture des Terres",
+     "zh": "土地覆盖"
+    }
+   ],
+   "range": "double",
+   "range_label": "% Forest Cover",
+   "range_steps": null,
+   "weight": false
+  },
+  "csv": null,
+  "description": null,
+  "description_translations": null,
+  "domain": {
+   "max": 100,
+   "min": 0
+  },
+  "domain_init": {
+   "max": 100,
+   "min": 0
+  },
+  "id": "f6a059b5-5b71-4b29-95a5-4bc83d50a6f7",
+  "mutant": false,
+  "name": "lc-class-forest",
+  "name_long": "Forest Cover (%)",
+  "name_long_translations": {
+   "fr": "Couverture forestière (%)",
+   "zh": "森林覆盖率（%）"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": 65535,
+    "numbertype": "UInt16",
+    "resample": "average"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": "Coverage (%) per km²",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures",
+   "index": "demand",
+   "indexes": [
+    {
+     "index": "eai",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "ani",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "supply",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "demand",
+     "invert": true,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "weight": 1
+  },
+  "colorstops": [
+   "#ffffff",
+   "#f7fbff",
+   "#c6dbef",
+   "#6baed6",
+   "#2171b5",
+   "#08306b"
+  ],
+  "controls": {
+   "path": [
+    "other",
+    "land-cover"
+   ],
+   "path_translations": [
+    {
+     "en": "Other",
+     "fr": "Autre",
+     "zh": "其他"
+    },
+    {
+     "en": "Land Cover",
+     "fr": "Couverture des Terres",
+     "zh": "土地覆盖"
+    }
+   ],
+   "range": "double",
+   "range_label": "% Inland Water Cover",
+   "range_steps": null,
+   "weight": false
+  },
+  "csv": null,
+  "description": null,
+  "description_translations": null,
+  "domain": {
+   "max": 100,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "fb92dc14-f8f5-47f9-87d5-e3c3238dc6f3",
+  "mutant": false,
+  "name": "lc-class-water",
+  "name_long": "Inland Water Cover (%)",
+  "name_long_translations": {
+   "fr": "Couverture des eaux intérieures (%)",
+   "zh": "内陆水域覆盖（%）"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": 65535,
+    "numbertype": "Int16",
+    "resample": "average"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": "Coverage (%) per km²",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "aggregation": "SUM",
+   "e2e_fixture": "features/fixtures",
+   "index": "supply",
+   "indexes": [
+    {
+     "index": "supply",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "eai",
+     "invert": true,
+     "scale": "linear"
+    },
+    {
+     "index": "ani",
+     "invert": false,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": null,
+  "controls": {
+   "path": [
+    "supply",
+    "infrastructure"
+   ],
+   "path_translations": [
+    {
+     "en": "Supply",
+     "fr": "Offre",
+     "zh": "供给"
+    },
+    {
+     "en": "Infrastructure",
+     "fr": "Infrastructure",
+     "zh": "基础设施"
+    }
+   ],
+   "range": "double",
+   "range_label": "proximity in km",
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": "Power plant infrastructure is used to identify transmission grid existence and potential grid expansion.",
+  "description_translations": {
+   "fr": "L'infrastructure des centrales électriques est utilisée pour identifier l'existence du réseau de transmission et l'expansion potentielle du réseau.",
+   "zh": "发电厂基础设施用于识别输电网络的存在及潜在的电网扩展。"
+  },
+  "domain": {
+   "max": 500,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "fd4f80d3-efdd-4a4d-98a4-e1aa93a1cd66",
+  "mutant": false,
+  "name": "powerplants",
+  "name_long": "Power plants",
+  "name_long_translations": {
+   "fr": "Centrales électriques",
+   "zh": "发电厂"
+  },
+  "raster": {
+   "intervals": null,
+   "paver": null,
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": null,
+  "vectors": {
+   "fill": "#ff702b",
+   "opacity": 1,
+   "radius": 5,
+   "shape_type": "points",
+   "stroke": "#000000",
+   "stroke-width": 1
+  }
+ },
+ {
+  "analysis": {
+   "aggregation": "SUM",
+   "e2e_fixture": "features/fixtures",
+   "index": "demand",
+   "indexes": [
+    {
+     "index": "demand",
+     "invert": false,
+     "scale": "linear"
+    },
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": "intervals"
+    },
+    {
+     "index": "ani",
+     "invert": true,
+     "scale": "linear"
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": null,
+  "controls": {
+   "path": [
+    "demand",
+    "productive-uses"
+   ],
+   "range": "double",
+   "range_label": null,
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": null,
+  "description_translations": null,
+  "domain": {
+   "max": 100,
+   "min": 0
+  },
+  "domain_init": null,
+  "id": "ffc63bfd-7897-4b8c-b58b-6b71d3ca11f2",
+  "mutant": false,
+  "name": "raster-demand-decimals-nearest",
+  "name_long": "Raster Demand Decimals Nearest",
+  "name_long_translations": null,
+  "raster": {
+   "intervals": null,
+   "paver": {
+    "nodata": -32767,
+    "numbertype": "Float32",
+    "resample": "near"
+   },
+   "proximity": false
+  },
+  "timeline": null,
+  "unit": "Number",
+  "vectors": null
+ },
+ {
+  "analysis": {
+   "e2e_fixture": "features/fixtures",
+   "index": null,
+   "indexes": [
+    {
+     "index": "ani",
+     "invert": false,
+     "scale": null
+    },
+    {
+     "index": "eai",
+     "invert": false,
+     "scale": null
+    }
+   ],
+   "intervals": null,
+   "weight": 3
+  },
+  "colorstops": null,
+  "controls": {
+   "path": [
+    "onstove",
+    "subsidies"
+   ],
+   "path_translations": [
+    {
+     "en": "OnStove",
+     "fr": "OnStove",
+     "zh": "OnStove"
+    },
+    {
+     "en": "Subsidies",
+     "fr": "Subventions",
+     "zh": "补贴"
+    }
+   ],
+   "range": "multiselect",
+   "range_label": null,
+   "range_steps": null,
+   "weight": true
+  },
+  "csv": null,
+  "description": null,
+  "description_translations": null,
+  "domain": null,
+  "domain_init": null,
+  "id": "fffbdb38-3b23-49e9-b977-f854230c0e63",
+  "mutant": true,
+  "name": "cost-benefit-scenarios",
+  "name_long": "Cost Benefit Scenarios",
+  "name_long_translations": null,
+  "raster": null,
+  "timeline": null,
+  "unit": "Technology",
+  "vectors": null
+ }
+]
