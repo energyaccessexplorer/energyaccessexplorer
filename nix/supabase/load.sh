@@ -738,3 +738,4 @@ step "Auth accounts: $created created, $updated updated, $failed failed."
 ! broken_users || exit 1
 step "Every user of $SOURCE_NAME has a matching Auth account and role."
 [ "$failed" = 0 ]
+step "$TARGET_URL holds $SOURCE_NAME exactly."
