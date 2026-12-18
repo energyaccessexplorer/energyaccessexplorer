@@ -104,3 +104,23 @@ test("an unknown download is a 404", () => {
 	});
 	assert.equal(response.status, 404);
 });
+
+test("version.json is always fetched from the network", async () => {
+	const previous = globalThis.fetch;
+	let init;
+	globalThis.fetch = async (_request, options) => {
+		init = options;
+		return new Response('{"tag":"next"}', { "status": 200 });
+	};
+	try {
+		let response;
+		listeners.fetch[0]({
+			"request":     new Request("https://site/admin/version.json"),
+			"respondWith": r => { response = r; },
+		});
+		assert.equal((await response).status, 200);
+		assert.deepEqual(init, { "cache": "no-store" });
+	} finally {
+		globalThis.fetch = previous;
+	}
+});

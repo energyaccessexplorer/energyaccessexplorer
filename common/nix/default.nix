@@ -15,6 +15,7 @@ let
     "assets/images/nav-watermark.png"
     "assets/javascripts/locale-picker.js"
     "assets/javascripts/nav.js"
+    "assets/javascripts/version-watch.js"
     "assets/lib/bootstrap-icons.css"
     "assets/lib/flash.js"
     "assets/lib/fonts/bootstrap-icons.woff"

@@ -150,6 +150,41 @@ button a {
   box-shadow: 0px 1px 2px rgba(0,0,0,0.3);
 }
 
+#version-watch-banner {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  gap: 0.75em;
+  padding: 0.75em 1em;
+  background-color: var(--the-green);
+  color: var(--the-white);
+  font-family: without-serif, sans-serif;
+  box-shadow: 0 -1px 5px rgba(0, 0, 0, 0.3);
+}
+
+#version-watch-banner button {
+  padding: 0.35em 0.8em;
+  cursor: pointer;
+}
+
+#version-watch-banner .version-watch-reload {
+  background-color: var(--the-white);
+  color: var(--the-green);
+  font-weight: bold;
+}
+
+#version-watch-banner .version-watch-dismiss {
+  margin-left: auto;
+  background-color: transparent;
+  color: var(--the-white);
+  font-size: 1.2em;
+  line-height: 1;
+}
+
 #playground {
   display: flex;
   flex-direction: row;

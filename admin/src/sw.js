@@ -86,7 +86,13 @@ self.addEventListener("message", (event) => {
 self.addEventListener("fetch", (event) => {
 	const url = new URL(event.request.url);
 	const scope = new URL(self.registration.scope).pathname;
+	const version = `${scope}version.json`;
 	const marker = `${scope}_offroad_download/`;
+
+	if (url.pathname === version) {
+		event.respondWith(fetch(event.request, { "cache": "no-store" }));
+		return;
+	}
 
 	if (!url.pathname.startsWith(marker)) return;
 
