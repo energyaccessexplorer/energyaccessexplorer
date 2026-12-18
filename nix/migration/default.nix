@@ -129,8 +129,19 @@ let
       export MIGRATE_TARGETS=''${MIGRATE_TARGETS:-${migrate-targets}}
     '' + builtins.readFile ./provision.sh;
   };
+
+  # The one command for the migration cutover: migrate-data refresh with the
+  # secrets read from pass, and the repave report afterwards.
+  refresh = pkgs.writeShellApplication {
+    name = "refresh";
+    runtimeInputs = [ migrate-data pkgs.python3 pkgs.curl pkgs.jq pkgs.git pkgs.coreutils pkgs.findutils ];
+    text = ''
+      export MIGRATE_TARGETS=''${MIGRATE_TARGETS:-${migrate-targets}}
+      export EAE_REPAVE_REPORT=${../supabase/repave-report.py}
+    '' + builtins.readFile ./refresh.sh;
+  };
 in
 {
-  packages = { inherit migrate-data migrate-fly migrate-targets supabase-params provision supabase-schema-guard; };
-  shell = [ migrate-data ];
+  packages = { inherit migrate-data migrate-fly migrate-targets supabase-params provision refresh supabase-schema-guard; };
+  shell = [ migrate-data refresh ];
 }
