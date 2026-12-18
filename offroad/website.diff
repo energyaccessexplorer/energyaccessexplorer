@@ -30,8 +30,8 @@
 @@ -43,4 +38,3 @@
  </nav>
  
- <script src="/common/assets/javascripts/nav.js"></script>
--<script src="/common/assets/javascripts/locale-picker.js"></script>
+ <script src="{{> common-assets}}/javascripts/nav.js"></script>
+-<script src="{{> common-assets}}/javascripts/locale-picker.js"></script>
 --- a/templates/index.mustache
 +++ b/templates/index.mustache
 @@ -21,13 +21,4 @@
