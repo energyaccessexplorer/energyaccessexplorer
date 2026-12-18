@@ -77,8 +77,8 @@ LOAD_AUTH_FULL=${LOAD_AUTH_FULL:-}
 LOAD_PASSWORD=${LOAD_PASSWORD:-}
 LOAD_TEST_USERS=${LOAD_TEST_USERS:-}
 TABLES=(categories geographies users datasets access datasets_permissions follows snapshots events_queue)
-# Source tables left behind on purpose.
-NOT_MIGRATED=(backfill_literal_newline_backup_20260731)
+# Source tables left behind on purpose: the before-images of one-off data fixes.
+NOT_MIGRATED=(backfill_literal_newline_backup_20260731 fix_truncated_backup_20260731)
 # Production keeps every table in public; the Supabase schema moved these.
 declare -A MOVED=([events_queue]=private)
 declare -A KEYS=(
