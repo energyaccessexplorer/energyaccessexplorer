@@ -213,6 +213,19 @@ if [ -n "${MIGRATE_DIR:-}" ] && [ -s "$MIGRATE_DIR/repoints.jsonl" ]; then
 		| [.dataset, (.column // "processed_files"), .from, .to] | @tsv' \
 		"$MIGRATE_DIR/repoints.jsonl" >"$WORK/repoints"
 fi
+# Without the log every repaved dataset reads as a target edit.
+in_storage=$(target -At -v public="$TARGET_URL/storage/v1/object/public/" <<'SQL'
+select count(*) from public.datasets d
+cross join lateral (values (d.processed_files), (d.source_files)) c(files)
+cross join lateral jsonb_array_elements(coalesce(c.files, '[]')) f
+where starts_with(f->>'endpoint', :'public');
+SQL
+)
+if [ "$in_storage" != 0 ] && [ ! -s "$WORK/repoints" ]; then
+	echo "$in_storage dataset file references point into $TARGET_URL's Storage, but there is no repoint log at ${MIGRATE_DIR:-<MIGRATE_DIR unset>}/repoints.jsonl." >&2
+	echo "Set MIGRATE_DIR to the directory repave and originals wrote; nothing was changed." >&2
+	exit 1
+fi
 
 # The sync's writes, inside its transaction. Children first on delete, parents
 # first on insert/update; replica also keeps self-references and cross-table
@@ -297,6 +310,7 @@ SQL
 step "Synchronizing with $TARGET_URL..."
 {
 	echo "begin;"
+	echo "set local statement_timeout = 0;"
 	echo "set local session_replication_role = replica;"
 	echo "$OUTPUT_FORMAT"
 	echo "drop schema if exists legacy_sync cascade;"
@@ -490,12 +504,29 @@ where tr.table_name = 'users' and h.row_key is null and sr.row_key is null
 	and not exists (select from sync_preserved_users p where p.row_key = tr.row_key);
 
 select count(*) <> 0 as found from sync_conflicts \gset
+create temp table sync_conflict_columns (table_name text, row_key text, columns text);
+SQL
+	# For a row both sides hold, the columns where the target differs from the
+	# source: what LOAD_OVERWRITE_TARGET_EDITS=1 would overwrite.
+	for t in "${TABLES[@]}"; do
+		[ -n "${KEYS[$t]}" ] || continue
+		cols=${COLS[$t]//\"/}
+		echo "insert into sync_conflict_columns
+			select '$t', c.row_key, (select string_agg(k, ',' order by k) from jsonb_each(to_jsonb(s)) e(k, v)
+				where k = any('{${cols//, /,}}'::text[]) and v is distinct from to_jsonb(t)->k)
+			from sync_conflicts c
+			join legacy_sync.$t s on row(s.${KEYS[$t]//, /, s.})::text = c.row_key
+			join $(target_table "$t") t on row(t.${KEYS[$t]//, /, t.})::text = c.row_key
+			where c.table_name = '$t';"
+	done
+	cat <<SQL
+\if :found
+\copy (select c.table_name, c.row_key, c.kind, coalesce(cc.columns, '') from sync_conflicts c left join sync_conflict_columns cc using (table_name, row_key) order by 1, 3, 2) to '$WORK/conflicts'
+\endif
 SQL
 	if [ -n "$LOAD_CHECK_ONLY" ]; then
 		cat <<'SQL'
 \if :found
-\echo 'Target rows changed outside the legacy sync:'
-select table_name, row_key, kind from sync_conflicts order by table_name, row_key, kind;
 rollback;
 \quit
 \endif
@@ -503,17 +534,7 @@ SQL
 	elif [ -z "$LOAD_OVERWRITE_TARGET_EDITS" ]; then
 		cat <<'SQL'
 \if :found
-\echo 'Refusing to sync: target rows changed outside the legacy sync.'
-\echo 'No synced data was changed. Inspect the rows below; LOAD_OVERWRITE_TARGET_EDITS=1 makes the source win.'
-select table_name, row_key, kind from sync_conflicts order by table_name, row_key, kind;
 \quit
-\endif
-SQL
-	else
-		cat <<'SQL'
-\if :found
-\echo 'LOAD_OVERWRITE_TARGET_EDITS: replacing these target-side changes:'
-select table_name, row_key, kind from sync_conflicts order by table_name, row_key, kind;
 \endif
 SQL
 	fi
@@ -610,6 +631,41 @@ if [ -f "$WORK/staged-summary" ] &&
 	echo "the staged copy differs from $SOURCE_NAME's own checksums (< $SOURCE_NAME, > staged); nothing was changed" >&2
 	exit 1
 fi
+
+# Per table and kind, how many rows and which columns differ from the source;
+# then the rows, all of them in MIGRATE_DIR when there is one.
+report_conflicts() {
+	local n list="" shown=20
+	n=$(wc -l <"$WORK/conflicts" | tr -d ' ')
+	if [ -n "$LOAD_CHECK_ONLY" ]; then
+		echo "Target rows changed outside the legacy sync: $n."
+	elif [ -n "$LOAD_OVERWRITE_TARGET_EDITS" ]; then
+		echo "LOAD_OVERWRITE_TARGET_EDITS: $SOURCE_NAME wins over $n target rows changed outside the legacy sync."
+	else
+		echo "Refusing to sync: $n target rows changed outside the legacy sync; nothing was changed."
+	fi
+	awk -F'\t' '{ n[$1 "\t" $3]++; m = split($4, cs, ","); for (i = 1; i <= m; i++) c[$1 "\t" $3 "\t" cs[i]]++ }
+		END { for (k in n) print k "\t\t" n[k]; for (k in c) print k "\t" c[k] }' "$WORK/conflicts" |
+		sort -t$'\t' -k1,1 -k2,2 -k3,3 |
+		awk -F'\t' '$3 == "" { if (line) print line; line = sprintf("         %-22s %6d %s", $1, $4, $2); sep = ", differing in "; next }
+			{ line = line sep $3 " " $4; sep = ", " } END { if (line) print line }'
+	awk -F'\t' -v src="$SOURCE_NAME" '{ k[$3] = 1 } END {
+		if (k["edited"]) print "         edited: changed on the target since the last sync"
+		if (k["untracked"]) print "         untracked: differs from " src ", with no earlier sync to tell which side changed"
+		if (k["deleted"]) print "         deleted: gone from the target since the last sync"
+		if (k["target-only"]) print "         target-only: on the target alone" }' "$WORK/conflicts"
+	[ -n "$LOAD_OVERWRITE_TARGET_EDITS" ] ||
+		echo "         LOAD_OVERWRITE_TARGET_EDITS=1 writes the differing columns from $SOURCE_NAME, restores deleted rows and deletes target-only ones."
+	if [ -n "${MIGRATE_DIR:-}" ] && [ -d "$MIGRATE_DIR" ]; then
+		list=$MIGRATE_DIR/sync-conflicts-$(date -u +%Y%m%dT%H%M%SZ).tsv
+		cp "$WORK/conflicts" "$list"
+	else
+		shown=$n
+	fi
+	awk -F'\t' -v shown="$shown" 'NR <= shown { print "         " $1 " " $2 " " $3 ($4 == "" ? "" : ": " $4) }' "$WORK/conflicts"
+	[ "$n" -le "$shown" ] || echo "         ... all $n in $list"
+}
+[ ! -s "$WORK/conflicts" ] || report_conflicts
 [ -f "$WORK/stats" ] || exit 3
 step "The staged copy matches $SOURCE_NAME's own checksums."
 
