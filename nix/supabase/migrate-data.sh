@@ -4,12 +4,14 @@
 # project, as often as needed until the project takes over: every step is
 # rerun safely, and a rerun reloads what changed in legacy and resumes the files.
 #
-#   migrate-data <target> <db|params|repave|originals|check|all|rollback|cutover>
+#   migrate-data <target> <db|db-check|params|repave|originals|check|all|rollback|cutover>
 #
 #   db         incrementally apply the legacy database's changes, preserve
 #              repointed files and target-only Auth users, refuse unexplained
 #              target edits unless LOAD_OVERWRITE_TARGET_EDITS=1, and maintain
 #              Auth accounts (nix/supabase/load.sh)
+#   db-check   read only: db's comparison without its writes, failing unless
+#              the project holds the legacy database exactly
 #   params     the parameters every dataset's paver outputs were made with,
 #              inferred by rerunning the routine until its output reproduces
 #              the published one (nix/supabase/params.sh)
@@ -28,7 +30,8 @@
 #   rollback   point the datasets back at what they named before repave and
 #              originals
 #   cutover    record that the project no longer takes data from legacy, once
-#              check passes; from then on every step but check refuses
+#              check and db-check pass; from then on every step but check
+#              refuses
 #
 # The project's schema, settings, buckets and reference data are the deploy's
 # (nix run .#deploy -- <environment> supabase), which runs first. Every step
@@ -88,9 +91,11 @@ targets=$(jq -r 'keys - ["defaults"] | join("|")' "$MIGRATE_TARGETS")
 
 usage() {
 	cat >&2 <<EOF
-usage: migrate-data <$targets> <db|params|repave|originals|check|all|rollback|cutover>
+usage: migrate-data <$targets> <db|db-check|params|repave|originals|check|all|rollback|cutover>
 
   db         sync legacy changes, preserving repoints and target-only users
+  db-check   fail unless the project holds the legacy database exactly
+             (read only)
   params     record the parameters each dataset's paver outputs were made with
   repave     move the processed files into the project's Storage
   originals  move the unpaved originals (source files, links in the text)
@@ -99,17 +104,17 @@ usage: migrate-data <$targets> <db|params|repave|originals|check|all|rollback|cu
              outside the buckets (read only)
   all        db, params, repave, originals, check
   rollback   point the datasets back at what they named before
-  cutover    stop taking data from legacy, once check passes
+  cutover    stop taking data from legacy, once check and db-check pass
 EOF
 	exit 2
 }
 
 [ $# = 2 ] || usage
 TARGET=$1 STEP=$2
-case $STEP in db | params | repave | originals | check | all | rollback | cutover) ;; *) usage ;; esac
+case $STEP in db | db-check | params | repave | originals | check | all | rollback | cutover) ;; *) usage ;; esac
 jq -e --arg t "$TARGET" 'has($t) and $t != "defaults"' "$MIGRATE_TARGETS" >/dev/null || usage
 
-if [ "$TARGET" = local ] && { [ "$STEP" = db ] || [ "$STEP" = all ]; }; then
+if [ "$TARGET" = local ] && { [ "$STEP" = db ] || [ "$STEP" = db-check ] || [ "$STEP" = all ]; }; then
 	die "local has no legacy source database; use staging or production for $STEP"
 fi
 
@@ -258,7 +263,8 @@ if [ "$STEP" != check ]; then
 	PGPASSWORD=$TARGET_DB_PASSWORD supabase-schema-guard "$TARGET_DB_URL"
 fi
 
-if { [ -n "${MIGRATE_CONFIRM:-}" ] || [ "$STEP" = cutover ]; } && [ -z "${MIGRATE_YES:-}" ] && [ "$STEP" != check ]; then
+if { [ -n "${MIGRATE_CONFIRM:-}" ] || [ "$STEP" = cutover ]; } && [ -z "${MIGRATE_YES:-}" ] &&
+	[ "$STEP" != check ] && [ "$STEP" != db-check ]; then
 	printf 'migrate-data %s writes to %s (database %s).\nType "%s" to continue: ' \
 		"$STEP" "$TARGET_URL" "${TARGET_DB_URL#*@}" "$TARGET" >&2
 	answer=
@@ -276,6 +282,11 @@ db() {
 	fi
 }
 
+db_check() {
+	heading db-check
+	LOAD_CHECK_ONLY=1 supabase-load
+}
+
 files() {
 	heading "$1"
 	case $1 in repave | originals) ensure_paver ;; esac
@@ -290,6 +301,7 @@ params() {
 
 cutover() {
 	files check || die "$TARGET: check must pass before cutover"
+	db_check || die "$TARGET: db-check must pass before cutover"
 	heading cutover
 	target_sql -c "insert into private.legacy_cutover default values"
 	echo "migrate-data: $TARGET no longer takes data from legacy"
@@ -297,6 +309,7 @@ cutover() {
 
 case $STEP in
 	db) db ;;
+	db-check) db_check ;;
 	params) params ;;
 	repave | originals | check | rollback) files "$STEP" ;;
 	all) db && params && files repave && files originals && files check ;;

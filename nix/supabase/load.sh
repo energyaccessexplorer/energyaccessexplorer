@@ -31,8 +31,19 @@
 # LOAD_AUTH_FULL=1 checks every user through the API. Existing Auth accounts
 # keep their password; new accounts get no password unless LOAD_PASSWORD is
 # set. Auth-only users are then copied into public.users, and the usual user
-# invariants run. Final checksums cover every synced target row after duplicate
-# consolidation, excluding only preserved Auth-only users.
+# invariants run.
+#
+# Checksums tie the target to the source. The staged copy must equal the
+# snapshot as the source server renders it, before anything transforms it. A
+# source table with rows that is neither synced nor in NOT_MIGRATED stops the
+# run before it writes. After the apply, every synced target row must equal the
+# staged rows after duplicate consolidation and repoint replay, excluding only
+# preserved Auth-only users; any difference rolls the whole apply back.
+#
+# LOAD_CHECK_ONLY=1 writes nothing: it stages and compares the same way, rolls
+# back, and fails unless the target already holds the source exactly -- no
+# pending insert, update or delete, no target edit, no Auth account to create
+# or repair, and checksums equal to the staged rows'.
 #
 # Refuses to start unless the target has every migration committed here.
 #
@@ -48,6 +59,7 @@
 #   SOURCE_TUNNEL_PORT  local port of the tunnel to production
 #   MIGRATE_DIR         repoints.jsonl written by repave/originals, when present
 #   LOAD_OVERWRITE_TARGET_EDITS  let legacy replace conflicting target rows
+#   LOAD_CHECK_ONLY     compare without writing; fail on any difference
 #   LOAD_AUTH_FULL      refresh every Auth account, not only new or changed roles
 #   LOAD_PASSWORD       optional password for every account it creates
 #   LOAD_TEST_USERS     optional comma-separated emails that get LOAD_TEST_PASSWORD
@@ -60,10 +72,13 @@ TARGET_DB_PASSWORD=${TARGET_DB_PASSWORD:-}
 SOURCE_DB_URL=${SOURCE_DB_URL:-}
 [ -n "$SOURCE_DB_URL" ] || : "${SOURCE_SSH:?}" "${SOURCE_TUNNEL_PORT:?}"
 LOAD_OVERWRITE_TARGET_EDITS=${LOAD_OVERWRITE_TARGET_EDITS:-}
+LOAD_CHECK_ONLY=${LOAD_CHECK_ONLY:-}
 LOAD_AUTH_FULL=${LOAD_AUTH_FULL:-}
 LOAD_PASSWORD=${LOAD_PASSWORD:-}
 LOAD_TEST_USERS=${LOAD_TEST_USERS:-}
 TABLES=(categories geographies users datasets access datasets_permissions follows snapshots events_queue)
+# Source tables left behind on purpose.
+NOT_MIGRATED=(backfill_literal_newline_backup_20260731)
 # Production keeps every table in public; the Supabase schema moved these.
 declare -A MOVED=([events_queue]=private)
 declare -A KEYS=(
@@ -179,6 +194,12 @@ close_tunnel
 if [ -s "$WORK/source-skipped" ]; then
 	step "Not copied, not in the Supabase schema: $(awk '{printf "%s%s (%s rows)", sep, $1, $2; sep=", "}' "$WORK/source-skipped")."
 fi
+unaccounted=$(awk -v known=" ${NOT_MIGRATED[*]} " '$2 > 0 && !index(known, " " $1 " ") {print "         " $1 " (" $2 " rows)"}' "$WORK/source-skipped")
+if [ -n "$unaccounted" ]; then
+	printf '%s tables hold rows with no place on the target:\n%s\n' "$SOURCE_NAME" "$unaccounted" >&2
+	echo "Sync each through TABLES, or list it in NOT_MIGRATED if it stays behind; nothing was changed." >&2
+	exit 1
+fi
 
 # The scratch merge uses the same routine as the target, against a scratch
 # copy of Auth accounts, and records the Auth losers for the apply.
@@ -192,6 +213,86 @@ if [ -n "${MIGRATE_DIR:-}" ] && [ -s "$MIGRATE_DIR/repoints.jsonl" ]; then
 		| [.dataset, (.column // "processed_files"), .from, .to] | @tsv' \
 		"$MIGRATE_DIR/repoints.jsonl" >"$WORK/repoints"
 fi
+
+# The sync's writes, inside its transaction. Children first on delete, parents
+# first on insert/update; replica also keeps self-references and cross-table
+# merge moves inside one transaction.
+apply_sql() {
+	local i t table target_cols source_cols target_keys source_keys
+	cat <<'SQL'
+-- Auth accounts conflicting with a legacy address are not target-only users.
+delete from auth.users where id in (select id from sync_discarded_auth);
+SQL
+	for ((i=${#TABLES[@]}-1; i>=0; i--)); do
+		t=${TABLES[$i]}
+		[ -n "${KEYS[$t]}" ] || continue
+		table=$(target_table "$t")
+		echo "delete from $table t where row(${KEYS[$t]})::text in (
+			select tr.row_key from sync_target_rows tr
+			left join sync_source_rows sr using (table_name, row_key)
+			left join sync_preserved_users p on p.row_key = tr.row_key and tr.table_name = 'users'
+			where tr.table_name = '$t' and sr.row_key is null and p.row_key is null);"
+	done
+
+	for t in "${TABLES[@]}"; do
+		table=$(target_table "$t")
+		if [ -n "${KEYS[$t]}" ]; then
+			cat <<SQL
+insert into $table (${COLS[$t]})
+select ${COLS[$t]} from legacy_sync.$t s
+where row(${KEYS[$t]})::text in (
+	select s.row_key from sync_source_rows s
+	left join sync_target_rows t using (table_name, row_key)
+	where s.table_name = '$t' and t.row_key is null);
+
+SQL
+			target_cols=t.${COLS[$t]//, /, t.}
+			source_cols=s.${COLS[$t]//, /, s.}
+			target_keys=t.${KEYS[$t]//, /, t.}
+			source_keys=s.${KEYS[$t]//, /, s.}
+			echo "update $table as t set (${COLS[$t]}) = ($source_cols) from legacy_sync.$t as s
+				where row($target_keys)::text = row($source_keys)::text
+				and md5(row($target_cols)::text) <> md5(row($source_cols)::text);"
+		else
+			cat <<SQL
+delete from $table t where exists (
+	select from sync_target_rows tr
+	left join sync_source_rows sr using (table_name, row_key)
+	where tr.table_name = '$t' and sr.row_key is null)
+	or exists (
+	select from sync_source_rows sr
+	left join sync_target_rows tr using (table_name, row_key)
+	where sr.table_name = '$t' and tr.row_key is null);
+insert into $table (${COLS[$t]})
+select ${COLS[$t]} from legacy_sync.$t s
+where exists (
+	select from sync_target_rows tr
+	left join sync_source_rows sr using (table_name, row_key)
+	where tr.table_name = '$t' and sr.row_key is null)
+	or exists (
+	select from sync_source_rows sr
+	left join sync_target_rows tr using (table_name, row_key)
+	where sr.table_name = '$t' and tr.row_key is null);
+SQL
+		fi
+	done
+
+	cat <<'SQL'
+delete from private.legacy_sync_rows h
+where not exists (
+	select from sync_source_rows s
+	where s.table_name = h.table_name and s.row_key = h.row_key);
+insert into private.legacy_sync_rows
+select s.table_name, s.row_key,
+	case when s.table_name = 'datasets' then r.row_hash else s.row_hash end
+from sync_source_rows s
+left join sync_legacy_dataset_rows r on s.table_name = 'datasets' and r.row_key = s.row_key
+on conflict (table_name, row_key) do update set row_hash = excluded.row_hash;
+SQL
+
+	# The real merge should be a no-op: staging applied the same decisions.
+	printf '%s\n' "\\i $REPO/database/scripts/dedupe-users.sql"
+}
 
 step "Synchronizing with $TARGET_URL..."
 {
@@ -208,6 +309,29 @@ step "Synchronizing with $TARGET_URL..."
 		cat "$WORK/$t.copy"
 		echo '\.'
 	done
+
+	# Before anything transforms them, the staged rows must be the snapshot's.
+	printf '%s\n' "\\o $WORK/staged-summary"
+	summary scratch
+	printf '%s\n' "\\o"
+	cat <<'SQL'
+create temp table sync_snapshot_check (table_name text, row_count bigint, checksum text);
+create temp table sync_staged_check (like sync_snapshot_check);
+SQL
+	printf '%s\n' "\\copy sync_snapshot_check from '$WORK/source-summary' with (delimiter ' ')"
+	printf '%s\n' "\\copy sync_staged_check from '$WORK/staged-summary' with (delimiter ' ')"
+	cat <<'SQL'
+select count(*) <> 0 as unfaithful
+from sync_snapshot_check s
+full join sync_staged_check t using (table_name)
+where s.row_count is distinct from t.row_count or s.checksum is distinct from t.checksum \gset
+\if :unfaithful
+\echo 'The staged copy differs from the source snapshot; nothing was changed.'
+rollback;
+\quit
+\endif
+SQL
+
 	cat <<'SQL'
 create table legacy_sync_auth.users as select id, email from auth.users;
 alter table legacy_sync_auth.users add primary key (id);
@@ -367,7 +491,16 @@ where tr.table_name = 'users' and h.row_key is null and sr.row_key is null
 
 select count(*) <> 0 as found from sync_conflicts \gset
 SQL
-	if [ -z "$LOAD_OVERWRITE_TARGET_EDITS" ]; then
+	if [ -n "$LOAD_CHECK_ONLY" ]; then
+		cat <<'SQL'
+\if :found
+\echo 'Target rows changed outside the legacy sync:'
+select table_name, row_key, kind from sync_conflicts order by table_name, row_key, kind;
+rollback;
+\quit
+\endif
+SQL
+	elif [ -z "$LOAD_OVERWRITE_TARGET_EDITS" ]; then
 		cat <<'SQL'
 \if :found
 \echo 'Refusing to sync: target rows changed outside the legacy sync.'
@@ -395,26 +528,9 @@ from legacy_sync.users s
 left join public.users old on old.id = s.id
 left join auth.users a on a.id = s.id
 where $auth_condition;
-
--- Auth accounts conflicting with a legacy address are not target-only users.
-delete from auth.users where id in (select id from sync_discarded_auth);
 SQL
 
-	# Children first on delete, parents first on insert/update; replica also
-	# keeps self-references and cross-table merge moves inside one transaction.
-	for ((i=${#TABLES[@]}-1; i>=0; i--)); do
-		t=${TABLES[$i]}
-		[ -n "${KEYS[$t]}" ] || continue
-		table=$(target_table "$t")
-		echo "delete from $table t where row(${KEYS[$t]})::text in (
-			select tr.row_key from sync_target_rows tr
-			left join sync_source_rows sr using (table_name, row_key)
-			left join sync_preserved_users p on p.row_key = tr.row_key and tr.table_name = 'users'
-			where tr.table_name = '$t' and sr.row_key is null and p.row_key is null);"
-	done
-
 	for t in "${TABLES[@]}"; do
-		table=$(target_table "$t")
 		if [ -n "${KEYS[$t]}" ]; then
 			cat <<SQL
 insert into sync_stats
@@ -432,22 +548,7 @@ select '$t',
 	(select count(*) from sync_source_rows s
 		join sync_target_rows t using (table_name, row_key)
 		where s.table_name = '$t' and s.row_hash = t.row_hash);
-
-insert into $table (${COLS[$t]})
-select ${COLS[$t]} from legacy_sync.$t s
-where row(${KEYS[$t]})::text in (
-	select s.row_key from sync_source_rows s
-	left join sync_target_rows t using (table_name, row_key)
-	where s.table_name = '$t' and t.row_key is null);
-
 SQL
-			target_cols=t.${COLS[$t]//, /, t.}
-			source_cols=s.${COLS[$t]//, /, s.}
-			target_keys=t.${KEYS[$t]//, /, t.}
-			source_keys=s.${KEYS[$t]//, /, s.}
-			echo "update $table as t set (${COLS[$t]}) = ($source_cols) from legacy_sync.$t as s
-				where row($target_keys)::text = row($source_keys)::text
-				and md5(row($target_cols)::text) <> md5(row($source_cols)::text);"
 		else
 			cat <<SQL
 insert into sync_stats
@@ -462,54 +563,21 @@ select '$t',
 	(select count(*) from sync_source_rows s
 		join sync_target_rows t using (table_name, row_key)
 		where s.table_name = '$t');
-
-delete from $table t where exists (
-	select from sync_target_rows tr
-	left join sync_source_rows sr using (table_name, row_key)
-	where tr.table_name = '$t' and sr.row_key is null)
-	or exists (
-	select from sync_source_rows sr
-	left join sync_target_rows tr using (table_name, row_key)
-	where sr.table_name = '$t' and tr.row_key is null);
-insert into $table (${COLS[$t]})
-select ${COLS[$t]} from legacy_sync.$t s
-where exists (
-	select from sync_target_rows tr
-	left join sync_source_rows sr using (table_name, row_key)
-	where tr.table_name = '$t' and sr.row_key is null)
-	or exists (
-	select from sync_source_rows sr
-	left join sync_target_rows tr using (table_name, row_key)
-	where sr.table_name = '$t' and tr.row_key is null);
 SQL
 		fi
 	done
-
-	cat <<'SQL'
-delete from private.legacy_sync_rows h
-where not exists (
-	select from sync_source_rows s
-	where s.table_name = h.table_name and s.row_key = h.row_key);
-insert into private.legacy_sync_rows
-select s.table_name, s.row_key,
-	case when s.table_name = 'datasets' then r.row_hash else s.row_hash end
-from sync_source_rows s
-left join sync_legacy_dataset_rows r on s.table_name = 'datasets' and r.row_key = s.row_key
-on conflict (table_name, row_key) do update set row_hash = excluded.row_hash;
-SQL
-
-	# The real merge should be a no-op: staging applied the same decisions.
-	printf '%s\n' "\\i $REPO/database/scripts/dedupe-users.sql"
+	[ -n "$LOAD_CHECK_ONLY" ] || apply_sql
 	printf '%s\n' "\\o $WORK/target-summary"
 	summary target
 	printf '%s\n' "\\o"
-	cat <<'SQL'
+	if [ -z "$LOAD_CHECK_ONLY" ]; then
+		cat <<'SQL'
 create temp table sync_expected_check (table_name text, row_count bigint, checksum text);
 create temp table sync_target_check (table_name text, row_count bigint, checksum text);
 SQL
-	printf '%s\n' "\\copy sync_expected_check from '$WORK/expected-rows-summary' with (delimiter ' ')"
-	printf '%s\n' "\\copy sync_target_check from '$WORK/target-summary' with (delimiter ' ')"
-	cat <<'SQL'
+		printf '%s\n' "\\copy sync_expected_check from '$WORK/expected-rows-summary' with (delimiter ' ')"
+		printf '%s\n' "\\copy sync_target_check from '$WORK/target-summary' with (delimiter ' ')"
+		cat <<'SQL'
 select count(*) <> 0 as mismatched
 from sync_expected_check e
 full join sync_target_check t using (table_name)
@@ -522,16 +590,34 @@ rollback;
 \quit
 \endif
 SQL
+	fi
 	printf '%s\n' "\\o $WORK/stats"
 	echo "select table_name, inserted, updated, deleted, unchanged from sync_stats order by table_name;"
 	printf '%s\n' "\\o"
 	printf '%s\n' "\\copy (select id, email, role from sync_auth_users order by email) to '$WORK/users'"
-	echo "drop schema legacy_sync cascade; drop schema legacy_sync_auth cascade;"
-	echo "commit;"
-} | target -At -F ' ' 2>&1 | { grep -v 'no Auth account' || true; }
+	if [ -n "$LOAD_CHECK_ONLY" ]; then
+		echo "rollback;"
+	else
+		echo "drop schema legacy_sync cascade; drop schema legacy_sync_auth cascade;"
+		echo "commit;"
+	fi
+} >"$WORK/sync.sql"
+# From a file: psql stops reading at \quit, which would end a writer with SIGPIPE.
+target -At -F ' ' <"$WORK/sync.sql" 2>&1 | { grep -v 'no Auth account' || true; }
+if [ -f "$WORK/staged-summary" ] &&
+	! diff <(sort "$WORK/source-summary") <(sort "$WORK/staged-summary") >"$WORK/staged-diff"; then
+	cat "$WORK/staged-diff" >&2
+	echo "the staged copy differs from $SOURCE_NAME's own checksums (< $SOURCE_NAME, > staged); nothing was changed" >&2
+	exit 1
+fi
 [ -f "$WORK/stats" ] || exit 3
+step "The staged copy matches $SOURCE_NAME's own checksums."
 
-step "Sync differences (inserted / updated / deleted / unchanged):"
+if [ -n "$LOAD_CHECK_ONLY" ]; then
+	step "Pending differences (inserted / updated / deleted / unchanged):"
+else
+	step "Sync differences (inserted / updated / deleted / unchanged):"
+fi
 for t in "${TABLES[@]}"; do
 	awk -v table="$t" '$1 == table {printf "         %-22s %6d / %6d / %6d / %6d\n", $1, $2, $3, $4, $5}' "$WORK/stats"
 done
@@ -541,9 +627,58 @@ if [ ! -s "$WORK/expected-rows-summary" ]; then
 	echo "internal sync error: missing expected row summary" >&2
 	exit 1
 fi
-diff "$WORK/expected-rows-summary" "$WORK/target-summary" >&2 ||
-	{ echo "table contents differ (< staged $SOURCE_NAME, > $TARGET_URL)" >&2; exit 1; }
-step "Every synced table matches $SOURCE_NAME: $(awk '{printf "%s%s=%s", sep, $1, $2; sep=", "}' "$WORK/target-summary")."
+users_count() { awk '$1 == "users" {print $2}' "$1"; }
+merged=$(($(users_count "$WORK/source-summary") - $(users_count "$WORK/expected-rows-summary")))
+[ "$merged" = 0 ] || step "$merged $SOURCE_NAME users merged into the account of the same address in another case."
+[ ! -s "$WORK/repoints" ] || step "$(wc -l <"$WORK/repoints" | tr -d ' ') dataset file references compared as their Storage copies."
+tables_match=1
+if diff "$WORK/expected-rows-summary" "$WORK/target-summary" >&2; then
+	step "Every synced table matches $SOURCE_NAME: $(awk '{printf "%s%s=%s", sep, $1, $2; sep=", "}' "$WORK/target-summary")."
+else
+	echo "table contents differ (< staged $SOURCE_NAME, > $TARGET_URL)" >&2
+	[ -n "$LOAD_CHECK_ONLY" ] || exit 1
+	tables_match=0
+fi
+
+# Each row names a broken user invariant and how many users break it.
+broken_users() {
+	step "Checking users against $SOURCE_NAME..."
+	{
+		echo "create temp table source_emails (email text);"
+		printf '%s\n' "\\copy source_emails from '$WORK/source-emails'"
+		cat <<'SQL'
+select * from (
+	select 'source emails missing', count(*) from source_emails s
+		where not exists (select from public.users u where u.email = s.email)
+	union all select 'emails differing only in case', count(*) from (
+		select from public.users group by lower(email) having count(*) > 1) d
+	union all select 'users without an Auth account', count(*) from public.users u
+		where not exists (select from auth.users a where a.id = u.id and a.email = u.email)
+	union all select 'Auth accounts without a user', count(*) from auth.users a
+		where not exists (select from public.users u where u.id = a.id)
+	union all select 'app_metadata.role differs from users.role', count(*) from public.users u
+		join auth.users a using (id)
+		where a.raw_app_meta_data->>'role' is distinct from coalesce(u.role::text, 'guest')
+) checks where count > 0;
+SQL
+	} | target -At -F ': ' >"$WORK/broken" || exit 1
+	[ -s "$WORK/broken" ] || return 1
+	sed 's/^/broken: /' "$WORK/broken" >&2
+}
+
+if [ -n "$LOAD_CHECK_ONLY" ]; then
+	pending=$(awk '{n += $2 + $3 + $4} END {print n + 0}' "$WORK/stats")
+	accounts=$(wc -l <"$WORK/users" | tr -d ' ')
+	[ "$accounts" = 0 ] || echo "$accounts Auth accounts to create or repair" >&2
+	users_match=1
+	! broken_users || users_match=0
+	if [ "$pending" = 0 ] && [ "$accounts" = 0 ] && [ "$tables_match" = 1 ] && [ "$users_match" = 1 ]; then
+		step "$TARGET_URL holds $SOURCE_NAME exactly; nothing was written."
+		exit 0
+	fi
+	echo "$TARGET_URL does not hold $SOURCE_NAME exactly ($pending rows to change); nothing was written." >&2
+	exit 1
+fi
 
 # The key and the body, which can hold a password, stay off the command line.
 auth() {
@@ -600,30 +735,6 @@ fi
 
 step "Auth accounts: $created created, $updated updated, $failed failed."
 
-step "Checking users against $SOURCE_NAME..."
-# Each row names a broken invariant and how many users break it.
-{
-	echo "create temp table source_emails (email text);"
-	printf '%s\n' "\\copy source_emails from '$WORK/source-emails'"
-	cat <<'SQL'
-select * from (
-	select 'source emails missing', count(*) from source_emails s
-		where not exists (select from public.users u where u.email = s.email)
-	union all select 'emails differing only in case', count(*) from (
-		select from public.users group by lower(email) having count(*) > 1) d
-	union all select 'users without an Auth account', count(*) from public.users u
-		where not exists (select from auth.users a where a.id = u.id and a.email = u.email)
-	union all select 'Auth accounts without a user', count(*) from auth.users a
-		where not exists (select from public.users u where u.id = a.id)
-	union all select 'app_metadata.role differs from users.role', count(*) from public.users u
-		join auth.users a using (id)
-		where a.raw_app_meta_data->>'role' is distinct from coalesce(u.role::text, 'guest')
-) checks where count > 0;
-SQL
-} | target -At -F ': ' >"$WORK/broken"
-if [ -s "$WORK/broken" ]; then
-	sed 's/^/broken: /' "$WORK/broken" >&2
-	exit 1
-fi
+! broken_users || exit 1
 step "Every user of $SOURCE_NAME has a matching Auth account and role."
 [ "$failed" = 0 ]
