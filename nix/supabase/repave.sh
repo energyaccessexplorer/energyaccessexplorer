@@ -139,6 +139,17 @@ create function pg_temp.url_pattern(u text) returns text language sql immutable 
 SQL
 }
 
+# The bucket and object name of a URL under the public prefix, so a lookup
+# uses storage.objects' (bucket_id, name) index.
+storage_path_sql() {
+	cat <<'SQL'
+create function pg_temp.storage_path(prefix text, url text) returns table (bucket text, name text)
+	language sql immutable as
+	$f$ select split_part(p, '/', 1), substr(p, length(split_part(p, '/', 1)) + 2)
+	from (select substr(url, length(prefix) + 2) as p) x $f$;
+SQL
+}
+
 # Reads $WORK/repointed (dataset, geography, column, old, new as TSV) and
 # points each dataset's references to old at new -- entries of the file lists,
 # or URLs in a text column -- logging every pair as $1.
@@ -147,6 +158,8 @@ repoint() {
 		url_pattern_sql
 		cat <<'SQL'
 begin;
+-- One statement rewrites every text column; the role's default would cancel it.
+set local statement_timeout = 0;
 -- A move, not an edit: updated and updated_by stay as they were.
 set local session_replication_role = replica;
 create temp table repointed (dataset uuid, geography uuid, col text, old text, new text) on commit drop;
@@ -251,7 +264,7 @@ if [ "$MODE" = check ]; then
 	# What paver's object_types would not have written: a bare key, no type,
 	# or a CSV the CDN does not compress.
 	types=$DIR/types-$(date -u +%Y%m%dT%H%M%SZ).tsv
-	target -At -F $'\t' -v public="$PUBLIC" >"$types" <<'SQL'
+	{ storage_path_sql; cat; } <<'SQL' | target -At -F $'\t' -v public="$PUBLIC" >"$types"
 select distinct d.id, f->>'endpoint', o.metadata->>'mimetype',
 	case
 		when o.name is null then 'missing'
@@ -262,7 +275,8 @@ select distinct d.id, f->>'endpoint', o.metadata->>'mimetype',
 from public.datasets d
 cross join lateral (values (d.processed_files), (d.source_files)) c(files)
 cross join lateral jsonb_array_elements(coalesce(c.files, '[]')) f
-left join storage.objects o on :'public' || '/' || o.bucket_id || '/' || o.name = f->>'endpoint'
+cross join lateral pg_temp.storage_path(:'public', f->>'endpoint') p
+left join storage.objects o on o.bucket_id = p.bucket and o.name = p.name
 where starts_with(f->>'endpoint', :'public' || '/')
 SQL
 	wrong=$(awk -F'\t' '$4 != ""' "$types" | wc -l | tr -d ' ')
@@ -482,9 +496,11 @@ moves_table() {
 step "Checking $(lines "$WORK/moves") results against their buckets..."
 missing=$({
 	moves_table
-	echo "select count(*) from moves m where starts_with(m.new, :'public' || '/') and not exists (
+	storage_path_sql
+	echo "select count(*) from moves m cross join lateral pg_temp.storage_path(:'public', m.new) p
+		where starts_with(m.new, :'public' || '/') and not exists (
 		select from storage.objects o
-		where :'public' || '/' || o.bucket_id || '/' || o.name = m.new
+		where o.bucket_id = p.bucket and o.name = p.name
 			and (o.metadata->>'size')::bigint = m.bytes);"
 } | target -At -v public="$PUBLIC")
 while IFS=$'\t' read -r _ _ new _ _ bytes; do
@@ -526,7 +542,7 @@ select distinct on (dataset, col, old) * from (
 		join public.geographies_tree_up t on t.path[1] = m.root
 		join public.datasets d on d.geography_id = t.id
 		cross join lateral (values $(for c in $TEXT_COLUMNS; do printf "('%s', d.%s::text), " "$c" "$c"; done | sed 's/, $//')) c(col, text)
-		where m.kind = 'copy' and c.text ~ pg_temp.url_pattern(m.old)
+		where m.kind = 'copy' and strpos(c.text, m.old) > 0 and c.text ~ pg_temp.url_pattern(m.old)
 ) all_moves order by dataset, col, old;
 SQL
 } | target -At -F $'\t' >"$WORK/repointed"
