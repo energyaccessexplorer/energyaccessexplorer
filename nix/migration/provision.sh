@@ -29,6 +29,9 @@ usage: provision [--check | --deploy | --migrate] [--yes] <environment> [migrate
   --deploy   the deploy only (what CI runs)
   --migrate  migrate-data only; [migrate step] picks one (default all)
   --yes      answer migrate-data's confirmation for a protected target
+
+migrate steps: db, params, repave, originals, check, refresh (db, repave,
+originals and check), all, rollback, cutover
 EOF
 	exit 2
 }
@@ -58,11 +61,11 @@ ENV_FILE=environments/$ENV_NAME.json
 secrets=(
 	SUPABASE_ACCESS_TOKEN eae/supabase.com/eae-deploy-setup
 	SUPABASE_DB_PASSWORD "eae/supabase.com/eae-$ENV_NAME-db"
+	FLY_API_TOKEN eae/fly.io/org-token
 )
 if [ "$MODE" != migrate ]; then
 	secrets+=(
 		CLOUDFLARE_API_TOKEN eae/dash.cloudflare.com/api-token
-		FLY_API_TOKEN eae/fly.io/org-token
 	)
 	while read -r name; do
 		var="PAVER_BUCKET_$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]' | tr -c '[:alnum:]' '_')"
@@ -111,7 +114,7 @@ case $MODE in
 		eae-deploy "$ENV_NAME" all
 		;;
 	migrate)
-		case $STEP in all | db) legacy_reachable ;; esac
+		case $STEP in all | db | refresh) legacy_reachable ;; esac
 		heading "migrate-data $STEP"
 		migrate-data "$ENV_NAME" "$STEP"
 		;;

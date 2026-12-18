@@ -4,7 +4,7 @@
 # project, as often as needed until the project takes over: every step is
 # rerun safely, and a rerun reloads what changed in legacy and resumes the files.
 #
-#   migrate-data <target> <db|params|repave|originals|check|all|rollback|cutover>
+#   migrate-data <target> <db|params|repave|originals|check|refresh|all|rollback|cutover>
 #
 #   db         incrementally apply the legacy database's changes, preserve
 #              repointed files and target-only Auth users, refuse unexplained
@@ -24,6 +24,10 @@
 #              repave writes, listing the datasets still to repave; the stored
 #              type of every file the datasets name; what is still outside the
 #              buckets
+#   refresh    db, repave, originals and check: bring the project's database
+#              and files up to date with legacy and verify them. Parameters
+#              are not inferred (params does that); the ones already recorded
+#              are used as they stand
 #   all        db, params, repave, originals, check: db keeps active repoints
 #              and paver parameters, and the manifests avoid redoing the work
 #   rollback   point the datasets back at what they named before repave and
@@ -91,7 +95,7 @@ targets=$(jq -r 'keys - ["defaults"] | join("|")' "$MIGRATE_TARGETS")
 
 usage() {
 	cat >&2 <<EOF
-usage: migrate-data <$targets> <db|params|repave|originals|check|all|rollback|cutover>
+usage: migrate-data <$targets> <db|params|repave|originals|check|refresh|all|rollback|cutover>
 
   db         sync legacy changes, preserving repoints and target-only users,
              and confirm the project then holds the legacy database exactly
@@ -101,6 +105,7 @@ usage: migrate-data <$targets> <db|params|repave|originals|check|all|rollback|cu
              and the files the apps name by path
   check      list what is not repaved, stored with the wrong type, or still
              outside the buckets (read only)
+  refresh    db, repave, originals and check, without inferring parameters
   all        db, params, repave, originals, check
   rollback   point the datasets back at what they named before
   cutover    stop taking data from legacy, once check passes and the project
@@ -111,10 +116,10 @@ EOF
 
 [ $# = 2 ] || usage
 TARGET=$1 STEP=$2
-case $STEP in db | params | repave | originals | check | all | rollback | cutover) ;; *) usage ;; esac
+case $STEP in db | params | repave | originals | check | refresh | all | rollback | cutover) ;; *) usage ;; esac
 jq -e --arg t "$TARGET" 'has($t) and $t != "defaults"' "$MIGRATE_TARGETS" >/dev/null || usage
 
-if [ "$TARGET" = local ] && { [ "$STEP" = db ] || [ "$STEP" = all ] || [ "$STEP" = cutover ]; }; then
+if [ "$TARGET" = local ] && { [ "$STEP" = db ] || [ "$STEP" = refresh ] || [ "$STEP" = all ] || [ "$STEP" = cutover ]; }; then
 	die "local has no legacy source database; use staging or production for $STEP"
 fi
 
@@ -307,6 +312,7 @@ case $STEP in
 	db) db ;;
 	params) params ;;
 	repave | originals | check | rollback) files "$STEP" ;;
+	refresh) db && files repave && files originals && files check ;;
 	all) db && params && files repave && files originals && files check ;;
 	cutover) cutover ;;
 esac

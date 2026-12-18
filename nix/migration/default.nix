@@ -103,9 +103,13 @@ let
         REPAVE_KEEP_PREFIXES_FROM = "production";
       };
 
+      # Paver work runs on Fly; two jobs at once fit the repave Machine's
+      # memory where eight concurrent crop-rasters ran it out.
       production = {
         TARGET_ENVIRONMENT = "environments/production.json";
         MIGRATE_CONFIRM = true;
+        MIGRATE_RUNNER = "fly";
+        REPAVE_JOBS = 2;
       };
     }));
 

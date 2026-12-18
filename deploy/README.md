@@ -206,7 +206,9 @@ tried locally without its keys on disk.
 ## Migrating legacy data
 
 `migrate-data <target> <step>` moves the legacy database and files onto a
-Supabase project (see `nix/supabase/migrate-data.sh`). Its `params`, `repave`
+Supabase project (see `nix/supabase/migrate-data.sh`). `refresh` runs `db`,
+`repave`, `originals` and `check` in one go, applying legacy's changes and
+moving what they brought; `all` adds `params`. Its `params`, `repave`
 and `originals` steps run paver locally by default; `MIGRATE_RUNNER=fly` runs
 each paver invocation on temporary Machines in a dedicated Fly app derived
 from the environment (`<cloudflare.name>-repave`, overridable with

@@ -13,8 +13,12 @@
 # Active URL mappings in MIGRATE_DIR/repoints.jsonl are replayed onto staged
 # datasets before comparison, so repave/originals changes survive a sync and a
 # changed legacy description can update without restoring old endpoints.
-# paver_params is target-owned and absent from the legacy column list. A new
-# legacy URL has no mapping and is written as-is until the next repave.
+# A new legacy URL has no mapping and is written as-is until the next repave.
+#
+# datasets.paver_params is merged, not synced: legacy records an admin's
+# parameters when it paves, and the target adds inferred ones and its own
+# checks. A legacy admin record replaces the target's when they differ in more
+# than the check; otherwise the target keeps its own.
 #
 # private.legacy_sync_rows records the raw legacy hash of every synced row.
 # Target edit detection reverses active dataset repoints on a scratch target
@@ -149,10 +153,18 @@ for t in "${TABLES[@]}"; do
 		from information_schema.columns where table_schema = 'public' and table_name = '$t'")
 done
 
-# Rows, and an md5 over every row's text in a collation-independent order.
-# On the target, keyed tables include only rows owned by the sync.
+declare -A SYNCED
+for t in "${TABLES[@]}"; do
+	SYNCED[$t]=$(sed -E 's/(^|, )paver_params(, |$)/\1/; s/, $//' <<<"${COLS[$t]}")
+done
+LEGACY_PARAMS=
+[ "${SYNCED[datasets]}" = "${COLS[datasets]}" ] || LEGACY_PARAMS=1
+
+# Rows, and an md5 over every row's text in a collation-independent order: of
+# every copied column with "copied", else of the synced ones. On the target,
+# keyed tables include only rows owned by the sync.
 summary() {
-	local side=$1 table join
+	local side=$1 table join cols
 	for t in "${TABLES[@]}"; do
 		join=
 		case $side in
@@ -166,8 +178,10 @@ summary() {
 				fi
 				;;
 		esac
+		cols=${SYNCED[$t]}
+		[ "${2:-}" != copied ] || cols=${COLS[$t]}
 		printf '%s\n' "select '$t', count(*), md5(coalesce(string_agg(r, E'\\n' order by r collate \"C\"), ''))
-			from (select row(${COLS[$t]})::text r from $table $join) x union all"
+			from (select row($cols)::text r from $table $join) x union all"
 	done
 	echo "select null, null, null where false order by 1;"
 }
@@ -180,7 +194,7 @@ step "Dumping ${#TABLES[@]} tables from $SOURCE_NAME..."
 		printf '%s\n' "\\echo '         $t'" "\\copy (select ${COLS[$t]} from public.$t) to '$WORK/$t.copy'"
 	done
 	printf '%s\n' "\\echo '         checksums'" "\\o $WORK/source-summary"
-	summary source
+	summary source copied
 	printf '%s\n' "\\o $WORK/source-skipped"
 	echo "select table_name, (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from public.%I', table_name), false, true, '')))[1]
 		from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'
@@ -227,6 +241,18 @@ if [ "$in_storage" != 0 ] && [ ! -s "$WORK/repoints" ]; then
 	exit 1
 fi
 
+# The datasets whose legacy admin paver_params the target lacks: absent there,
+# or different in more than the check.
+params_sql() {
+	cat <<'SQL'
+create temp table sync_params as
+select s.id, s.paver_params from legacy_sync.datasets s join public.datasets t using (id)
+where jsonb_typeof(s.paver_params) = 'object'
+	and (case when jsonb_typeof(t.paver_params) = 'object' then t.paver_params - 'check' end)
+		is distinct from s.paver_params - 'check';
+SQL
+}
+
 # The sync's writes, inside its transaction. Children first on delete, parents
 # first on insert/update; replica also keeps self-references and cross-table
 # merge moves inside one transaction.
@@ -251,19 +277,19 @@ SQL
 		table=$(target_table "$t")
 		if [ -n "${KEYS[$t]}" ]; then
 			cat <<SQL
-insert into $table (${COLS[$t]})
-select ${COLS[$t]} from legacy_sync.$t s
+insert into $table (${SYNCED[$t]})
+select ${SYNCED[$t]} from legacy_sync.$t s
 where row(${KEYS[$t]})::text in (
 	select s.row_key from sync_source_rows s
 	left join sync_target_rows t using (table_name, row_key)
 	where s.table_name = '$t' and t.row_key is null);
 
 SQL
-			target_cols=t.${COLS[$t]//, /, t.}
-			source_cols=s.${COLS[$t]//, /, s.}
+			target_cols=t.${SYNCED[$t]//, /, t.}
+			source_cols=s.${SYNCED[$t]//, /, s.}
 			target_keys=t.${KEYS[$t]//, /, t.}
 			source_keys=s.${KEYS[$t]//, /, s.}
-			echo "update $table as t set (${COLS[$t]}) = ($source_cols) from legacy_sync.$t as s
+			echo "update $table as t set (${SYNCED[$t]}) = ($source_cols) from legacy_sync.$t as s
 				where row($target_keys)::text = row($source_keys)::text
 				and md5(row($target_cols)::text) <> md5(row($source_cols)::text);"
 		else
@@ -276,8 +302,8 @@ delete from $table t where exists (
 	select from sync_source_rows sr
 	left join sync_target_rows tr using (table_name, row_key)
 	where sr.table_name = '$t' and tr.row_key is null);
-insert into $table (${COLS[$t]})
-select ${COLS[$t]} from legacy_sync.$t s
+insert into $table (${SYNCED[$t]})
+select ${SYNCED[$t]} from legacy_sync.$t s
 where exists (
 	select from sync_target_rows tr
 	left join sync_source_rows sr using (table_name, row_key)
@@ -289,6 +315,11 @@ where exists (
 SQL
 		fi
 	done
+
+	if [ -n "$LEGACY_PARAMS" ]; then
+		params_sql
+		echo "update public.datasets t set paver_params = p.paver_params from sync_params p where p.id = t.id;"
+	fi
 
 	cat <<'SQL'
 delete from private.legacy_sync_rows h
@@ -326,7 +357,7 @@ step "Synchronizing with $TARGET_URL..."
 
 	# Before anything transforms them, the staged rows must be the snapshot's.
 	printf '%s\n' "\\o $WORK/staged-summary"
-	summary scratch
+	summary scratch copied
 	printf '%s\n' "\\o"
 	cat <<'SQL'
 create temp table sync_snapshot_check (table_name text, row_count bigint, checksum text);
@@ -376,7 +407,7 @@ create temp table sync_stats (
 );
 SQL
 	printf '%s\n' "\\i $WORK/dedupe-users.sql"
-	echo "insert into sync_legacy_dataset_rows select row(id)::text, md5(row(${COLS[datasets]})::text) from legacy_sync.datasets;"
+	echo "insert into sync_legacy_dataset_rows select row(id)::text, md5(row(${SYNCED[datasets]})::text) from legacy_sync.datasets;"
 	cat <<'SQL'
 create temp table sync_repoints (dataset uuid, col text, old text, new text);
 SQL
@@ -432,21 +463,21 @@ SQL
 	for t in "${TABLES[@]}"; do
 		if [ -n "${KEYS[$t]}" ]; then
 			echo "insert into sync_source_rows select '$t', row(${KEYS[$t]})::text,
-				md5(row(${COLS[$t]})::text) from legacy_sync.$t;"
+				md5(row(${SYNCED[$t]})::text) from legacy_sync.$t;"
 			echo "insert into sync_target_rows select '$t', row(${KEYS[$t]})::text,
-				md5(row(${COLS[$t]})::text) from $(target_table "$t");"
+				md5(row(${SYNCED[$t]})::text) from $(target_table "$t");"
 			if [ "$t" = datasets ]; then
 				echo "insert into sync_protection_rows select 'datasets', row(id)::text,
-					md5(row(${COLS[datasets]})::text) from legacy_sync.target_datasets;"
+					md5(row(${SYNCED[datasets]})::text) from legacy_sync.target_datasets;"
 			else
 				echo "insert into sync_protection_rows select '$t', row(${KEYS[$t]})::text,
-					md5(row(${COLS[$t]})::text) from $(target_table "$t");"
+					md5(row(${SYNCED[$t]})::text) from $(target_table "$t");"
 			fi
 		else
 			for side in source target; do
 				table=legacy_sync.$t
 				[ "$side" = source ] || table=$(target_table "$t")
-				echo "with rows as (select md5(row(${COLS[$t]})::text) as row_hash from $table),
+				echo "with rows as (select md5(row(${SYNCED[$t]})::text) as row_hash from $table),
 					keyed as (select row_hash, row_number() over (partition by row_hash order by row_hash) as n from rows)
 					insert into sync_${side}_rows select '$t', row_hash || '#' || n, row_hash from keyed;"
 				if [ "$side" = target ]; then
@@ -510,7 +541,7 @@ SQL
 	# source: what LOAD_OVERWRITE_TARGET_EDITS=1 would overwrite.
 	for t in "${TABLES[@]}"; do
 		[ -n "${KEYS[$t]}" ] || continue
-		cols=${COLS[$t]//\"/}
+		cols=${SYNCED[$t]//\"/}
 		echo "insert into sync_conflict_columns
 			select '$t', c.row_key, (select string_agg(k, ',' order by k) from jsonb_each(to_jsonb(s)) e(k, v)
 				where k = any('{${cols//, /,}}'::text[]) and v is distinct from to_jsonb(t)->k)
@@ -587,7 +618,12 @@ select '$t',
 SQL
 		fi
 	done
-	[ -n "$LOAD_CHECK_ONLY" ] || apply_sql
+	if [ -z "$LOAD_CHECK_ONLY" ]; then
+		apply_sql
+	elif [ -n "$LEGACY_PARAMS" ]; then
+		params_sql
+	fi
+	[ -z "$LEGACY_PARAMS" ] || printf '%s\n' "\\o $WORK/params" "select count(*) from sync_params;" "\\o"
 	printf '%s\n' "\\o $WORK/target-summary"
 	summary target
 	printf '%s\n' "\\o"
@@ -607,6 +643,17 @@ where e.row_count is distinct from t.row_count or e.checksum is distinct from t.
 \echo 'Synced table checksums differ; rolling back the whole apply.'
 select * from sync_expected_check e full join sync_target_check t using (table_name)
 where e.row_count is distinct from t.row_count or e.checksum is distinct from t.checksum;
+rollback;
+\quit
+\endif
+SQL
+		[ -z "$LEGACY_PARAMS" ] || cat <<'SQL'
+select count(*) <> 0 as params_missing from legacy_sync.datasets s join public.datasets t using (id)
+where jsonb_typeof(s.paver_params) = 'object'
+	and (case when jsonb_typeof(t.paver_params) = 'object' then t.paver_params - 'check' end)
+		is distinct from s.paver_params - 'check' \gset
+\if :params_missing
+\echo 'Admin paver_params from the source did not reach the target; rolling back the whole apply.'
 rollback;
 \quit
 \endif
@@ -686,6 +733,14 @@ fi
 users_count() { awk '$1 == "users" {print $2}' "$1"; }
 merged=$(($(users_count "$WORK/source-summary") - $(users_count "$WORK/expected-rows-summary")))
 [ "$merged" = 0 ] || step "$merged $SOURCE_NAME users merged into the account of the same address in another case."
+params=$(cat "$WORK/params" 2>/dev/null || echo 0)
+if [ "$params" != 0 ]; then
+	if [ -n "$LOAD_CHECK_ONLY" ]; then
+		echo "$params datasets lack the admin paver_params $SOURCE_NAME records" >&2
+	else
+		step "$params datasets took the admin paver_params $SOURCE_NAME records."
+	fi
+fi
 [ ! -s "$WORK/repoints" ] || step "$(wc -l <"$WORK/repoints" | tr -d ' ') dataset file references compared as their Storage copies."
 tables_match=1
 if diff "$WORK/expected-rows-summary" "$WORK/target-summary" >&2; then
@@ -728,6 +783,7 @@ if [ -n "$LOAD_CHECK_ONLY" ]; then
 	[ "$accounts" = 0 ] || echo "$accounts Auth accounts to create or repair" >&2
 	users_match=1
 	! broken_users || users_match=0
+	pending=$((pending + params))
 	if [ "$pending" = 0 ] && [ "$accounts" = 0 ] && [ "$tables_match" = 1 ] && [ "$users_match" = 1 ]; then
 		step "$TARGET_URL holds $SOURCE_NAME exactly; nothing was written."
 		exit 0
