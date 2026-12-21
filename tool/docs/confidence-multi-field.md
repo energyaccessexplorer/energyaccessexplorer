@@ -75,6 +75,22 @@ Each criterion's field weights add up to 100%. A field can serve more than one c
 
 Both variants run on the same code (`variant: "reuse"` or `"once"`). Section 10 shows how much the choice matters.
 
+### Compared with the Dec 9 handoff deck
+
+The deck proposed within-criterion weights for discussion. They were adjusted as follows, based on WRI's feedback at the Dec 7 meeting and on testing against real metadata.
+
+| Criterion | Deck proposal | This implementation | Reason for the change |
+|---|---|---|---|
+| Freshness | content_date 70%, publication_date 30% | Same, but content_date counts 100% for a single year | The deck says to use one date at 100% when the dates are equivalent. Publication date only adds information for ranges and forecasts. |
+| Source credibility | sources 70%, suggested_citation 15%, learn_more_url 15% | sources 70%, learn_more_url 20%, suggested_citation 10% | 43% of public citations are only the EAE boilerplate, so the citation is the weakest evidence here. |
+| Collection methodology | description 75%, learn_more_url 25% | description 70%, learn_more_url 30% | The method is often only in the linked paper or page. |
+| Accuracy and validation | cautions 45%, description 35%, learn_more_url 20% | cautions 70%, description 30% | WRI asked for cautions to weigh more than description. A link that is never opened cannot show accuracy. |
+| Provenance and transparency | sources 50%, suggested_citation 35%, license 15% | sources 60%, suggested_citation 40% | WRI said a license limits use, not trustworthiness, and can be skipped. |
+| Freshness curve | Linear, reaching 0 at five years | −0.5 per year after the first, floor 1 | Avoids a cliff and an automatic zero for old data that is still the latest available. Old-but-current data uses documented exceptions. |
+| Source ratings | Illustrative: WRI primary vs external | By type of source (primary, secondary, crowd-sourced, modelled) | Organisations and geographies are not ranked. |
+
+Not implemented from the deck: **dynamic criterion weighting**, where a researcher picks the criteria they care about and the weights are redistributed (for example 35/35/10/10/10). The deck marks that split as "not yet agreed". The code already accepts any criterion weights, so adding the rule once it is agreed is a small change.
+
 ## 5. Rating rules, field by field
 
 All text rules are case-insensitive keyword checks on the original (untranslated) metadata. The keyword lists are in `TERMS` in the config file, so a reviewer can check them.
@@ -218,7 +234,16 @@ The "changed band" counts in the sample file look larger than the point differen
 
 **Spread.** 94 of the 106 sample datasets fall in Medium-high. The score mainly separates datasets by age, by missing cautions and descriptions, and by confirmed modelled data. Finer differences need richer metadata, such as quantified validation in cautions, or a different band scheme (open question 3).
 
-## 11. Feasibility and performance
+## 11. Advantages, feasibility and performance
+
+**Advantages of using several fields per criterion**
+
+- **Fewer gaps.** When one field is empty or vague, another field in the same criterion can still give evidence. Across all public datasets, using each field only once leaves 46 more datasets with no Accuracy rating (581 vs 535) and 19 more with no Source credibility rating (151 vs 132).
+- **One weak field doesn't dominate.** A citation that only says "accessed through EAE" pulls Provenance down to 2 when it is the only field, but to 3.2 when sources also counts. This is where the two variants differ most (section 10).
+- **Fields can check each other.** A named provider in sources plus "modelled" in cautions gives a more accurate picture than either field alone.
+- **Explainable.** Every rating lists the fields used, their own ratings, the matched phrase and a reason, so a reviewer can see why a dataset scored as it did.
+- **Cheap.** It reuses metadata the tool already loads. There is no new pipeline, service or dependency.
+
 
 - **Feasibility.** Every input is already loaded with each dataset (`ds.metadata`), and the logic is plain TypeScript with no new dependency. It runs in the browser. 90% of public datasets get a score, and the 10% withheld are mostly helper or boundary layers with almost no metadata.
 - **Speed** (measured by the test suite on a laptop; times vary by machine):
@@ -247,7 +272,23 @@ The "changed band" counts in the sample file look larger than the point differen
 - **Exceptions need a structured field.** Until one exists, census-style exceptions are a hand-kept list.
 - **Equal weights within the analysis.** The combined score uses the analysis weights. It doesn't consider how much each dataset's area actually contributes to a given cell.
 
-## 14. Open questions for WRI
+## 14. Recommendations and open questions
+
+### Recommendations
+
+1. **Use multiple fields per criterion, with reuse as the default.** It gives fewer N/A ratings and a steadier result while metadata is still being filled in. The "once" variant stays available for comparison.
+2. **Keep the 60% coverage rule for now.** 90% of public datasets get a score under it, and the ones that don't have almost no metadata.
+3. **Ask geography leads to fix the most common gaps**, which the completeness flags list per dataset:
+   - 574 citations that only say "accessed through EAE": add the original provider
+   - 548 datasets without cautions
+   - 33 cautions that hold license text instead of limitations
+   - 49 legacy date ranges
+4. **Add structured CMS fields** for what text rules can only guess: an update cycle or "latest available" flag (census-style exceptions), a primary-data flag, and a place for quantified accuracy (for example overall accuracy, RMSE or Kappa, as the QA/QC guidelines ask).
+5. **Revisit the bands once metadata improves.** Today most datasets land in Medium-high, so the bands separate them only weakly.
+6. **Next engineering steps:** show `score_analysis()` next to the priority card, recalculating on every add or remove, then add dynamic criterion weighting once WRI agrees on the rule.
+7. **Compare with the single-field approach** on the same fixture and scale before choosing one (section 15).
+
+### Open questions for WRI
 
 1. **60% coverage threshold.** Keep it, or change it?
 2. **Exceptions.** Add a CMS field (for example `update_cycle_years` or "latest available") instead of a hand-kept list?
