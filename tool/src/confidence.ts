@@ -126,7 +126,7 @@ export interface DatasetConfidence {
 	readonly criteria: Readonly<Record<Criterion, CriterionResult>>;
 	readonly source: SourceClassification;
 	readonly freshness: FreshnessDetail;
-	/** For the geography lead. Never lowers the score. */
+	/** For the geography lead. The list adds no penalty of its own. */
 	readonly completeness: readonly CompletenessFlag[];
 	readonly reason: string | null;
 }

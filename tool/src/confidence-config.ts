@@ -140,7 +140,8 @@ export const RATING_MAX = 5;
 
 /**
  * Fields WRI expects on every public dataset. A missing one is reported to the
- * geography lead as a completeness flag and does not lower the score.
+ * geography lead as a completeness flag. The flag adds no penalty; the gap
+ * itself only leaves the ratings that field feeds as N/A.
  * Dec 7: license, learn_more_url and cautions. QA/QC guidelines: also
  * content date, sources, citation and description.
  * download_original_url is deliberately absent: the QA/QC guidelines list it,

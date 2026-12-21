@@ -29,7 +29,7 @@ The Data Quality Score summarises how well a dataset's metadata supports trustin
 4. **Coverage** is the share of criterion weight that has a rating. **Below 60% coverage no score is shown.** The result is "Insufficient metadata", with the reason and the criteria that had no evidence. Ratings and evidence are still returned so a reviewer can see what is there.
 5. **Bands:** the 20 to 100 range is split into five equal bands: Low, Medium-low, Medium, Medium-high, High (edges at 36, 52, 68 and 84). These names and colours must stay distinct from the priority-score bands.
 
-Why N/A instead of a low rating? A missing or vague field means "we don't know", not "the data is bad". Folding gaps into the score as penalties would punish geographies that are still filling in their metadata. It would also make a well-documented old dataset look like an undocumented one. Gaps are instead reported separately to the geography lead (section 8), and the 60% rule stops a score from resting on too little evidence.
+Why N/A instead of a low rating? A missing or vague field means "we don't know", not "the data is bad". Folding gaps into the score as penalties would punish geographies that are still filling in their metadata. It would also make a well-documented old dataset look like an undocumented one. Gaps are also listed for the geography lead (section 8), and the 60% rule stops a score from resting on too little evidence. N/A is not neutral, though: the criterion drops out and the score is recalculated over the rest, which can move the score up or down. Some weak values do get a low rating on purpose, such as a citation that only says "accessed through EAE" (2 in Provenance).
 
 ## 3. Criterion weights
 
@@ -196,7 +196,7 @@ On all 1,328 public datasets the classification gives 1,140 secondary, 26 crowd-
 
 ## 8. Completeness flags for the geography lead
 
-Missing or broken metadata is listed separately (`completeness`), so the geography lead can fix it. It **never lowers the score**.
+Missing or broken metadata is listed per dataset (`completeness`), so the geography lead can fix it. The list itself adds no penalty, but the same gaps already affect the ratings they feed: a missing field makes its rating N/A, a boilerplate-only citation rates 2 in Provenance, license text in cautions is treated as no cautions, and a legacy date range changes how Freshness is calculated.
 
 - **Missing:** license, learn_more_url, cautions (WRI asked that these always be filled), content_date, sources, suggested_citation, description (required by the EAE QA/QC guidelines).
 - **Broken:** a malformed or future date, a legacy year range, publication before content, license text in cautions, a placeholder caution, a boilerplate-only citation, or a malformed learn-more value.

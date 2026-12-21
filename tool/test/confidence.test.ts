@@ -115,7 +115,7 @@ describe('strong, weak and missing metadata', () => {
 		}
 	});
 
-	it('missing required fields are flagged for the geography lead, not penalised', () => {
+	it('missing required fields are flagged for the geography lead and left N/A, not rated 1', () => {
 		const r = score(PARTIAL);
 		const missing = r.completeness.filter(f => f.issue === 'missing').map(f => f.field).sort();
 		assert.deepEqual(missing, ["description", "learn_more_url", "license", "suggested_citation"]);
