@@ -88,8 +88,9 @@ export type FieldWeights = Readonly<Record<Criterion, Readonly<Partial<Record<As
  */
 export const FIELD_WEIGHTS: Readonly<Record<"reuse" | "once", FieldWeights>> = {
 	"reuse": {
-		// publication_date only counts for multi-year (range) content dates or a
-		// future content date; otherwise it drops out and content_date is 100%.
+		// By default publication_date only counts for multi-year (range) or
+		// future content dates (PUBLICATION_DATE_RULE); otherwise it drops out
+		// and content_date is 100%.
 		"freshness":   { "content_date.age": 0.7, "publication_date.age": 0.3 },
 		// Citation weighs least: many citations only say "accessed through EAE".
 		"source":      { "sources.type": 0.7, "learn_more_url.provider_link": 0.2, "suggested_citation.attribution": 0.1 },
@@ -122,7 +123,18 @@ export const FRESHNESS = {
 	"policy_max_age":      5,
 	// The policy's own window; an exception's update cycle stretches it.
 	"policy_cycle_years":  5,
+	// Rating when a geography lead has marked the dataset as the latest
+	// available: its age then does not lower the score.
+	"latest_available_rating": 5,
 } as const;
+
+/**
+ * When publication_date counts towards freshness (at its FIELD_WEIGHTS share).
+ * "when_needed": only for date ranges and future content dates.
+ * "always": for every dataset that has one.
+ */
+export type PublicationDateRule = "when_needed" | "always";
+export const PUBLICATION_DATE_RULE: PublicationDateRule = "when_needed";
 
 /** Source type ratings (1..5). Not a ranking of organisations. */
 export const SOURCE_TYPE_RATING = {
@@ -175,7 +187,7 @@ export const FRESHNESS_EXCEPTIONS: readonly FreshnessExceptionRule[] = [];
 export const CONFIDENCE_BANDS: readonly string[] = ["Low", "Medium-low", "Medium", "Medium-high", "High"];
 
 /** Bumped whenever a rule, weight or term list changes. */
-export const METHODOLOGY_VERSION = "multi-field-0.1";
+export const METHODOLOGY_VERSION = "multi-field-0.2";
 
 /*
  * Term lists. Plain English, case-insensitive. Kept short on purpose: every

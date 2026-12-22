@@ -189,6 +189,42 @@ describe('freshness', () => {
 		assert.match(ev(excepted, "content_date.age").rationale, /census/);
 	});
 
+	it('data marked as the latest available is not rated down for its age', () => {
+		const old = { ...PARTIAL, "content_date": "2010" };
+		const plain = score(old);
+		const latest = score(old, { "latest_available": true });
+		close(plain.criteria.freshness.rating, 1);
+		close(latest.criteria.freshness.rating, 5);
+		assert.equal(latest.freshness.age_years, 16);          // the real age is still reported
+		assert.equal(latest.freshness.exceeds_five_year_rule, false);
+		assert.match(ev(latest, "content_date.age").rationale, /latest available/);
+		for (const c of CRITERIA)
+			if (c !== 'freshness') assert.equal(latest.criteria[c].rating, plain.criteria[c].rating);
+	});
+
+	it('the latest-available mark never invents a date', () => {
+		for (const d of [undefined, "circa 2010", "2040"])
+			assert.equal(score({ ...PARTIAL, "content_date": d }, { "latest_available": true }).criteria.freshness.rating, null);
+	});
+
+	it('the latest-available mark applies per dataset in an analysis, also after a cached score', () => {
+		const metadata = { ...PARTIAL, "content_date": "2010" };
+		const base = { "id": "a", metadata, "weight": 1, "role": "scoring" as const };
+		const before = score_analysis([base], opts).score as number;
+		const marked = score_analysis([{ ...base, "latest_available": true }, { ...base, "id": "b" }], opts);
+		assert.ok((marked.datasets[0]?.score as number) > before);
+		assert.equal(marked.datasets[1]?.score, before);
+	});
+
+	it('publication date can be switched on for every dataset', () => {
+		const m = { ...PARTIAL, "content_date": "2018", "publication_date": "2023" };   // ages 8 and 3
+		close(score(m).criteria.freshness.rating, 1.5);
+		close(score(m, { "publication_date_rule": "always" }).criteria.freshness.rating, 0.7 * 1.5 + 0.3 * 4);
+		// No publication date: nothing changes.
+		const none = { ...PARTIAL, "content_date": "2018" };
+		assert.equal(score(none, { "publication_date_rule": "always" }).score, score(none).score);
+	});
+
 	it('exceptions are looked up by dataset id or category; text hints are only reported', () => {
 		const rules = [{ "categories": ["census-population"], "update_cycle_years": 10, "reason": "census" }];
 		assert.deepEqual(find_freshness_exception(rules, { "category": "census-population" }), { "update_cycle_years": 10, "reason": "census" });

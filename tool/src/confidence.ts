@@ -21,6 +21,7 @@ import {
 	METHODOLOGY_VERSION,
 	MIN_ASSESSED_ANALYSIS_WEIGHT,
 	MIN_ASSESSMENT_COVERAGE,
+	PUBLICATION_DATE_RULE,
 	RATING_MAX,
 	RATING_MIN,
 	REQUIRED_FIELDS,
@@ -31,6 +32,7 @@ import {
 	type Criterion,
 	type FieldKey,
 	type FreshnessExceptionRule,
+	type PublicationDateRule,
 } from './confidence-config.ts';
 
 // ------------------------------------------------------------------ types
@@ -92,6 +94,8 @@ export interface FreshnessDetail {
 	readonly age_years: number | null;
 	readonly exceeds_five_year_rule: boolean;
 	readonly exception: FreshnessException | null;
+	/** Marked as the latest available data, so age does not lower the rating. */
+	readonly latest_available: boolean;
 	/** Text that may describe an exception. Reported, never applied. */
 	readonly exception_hint: string | null;
 }
@@ -137,6 +141,10 @@ export interface ScoreOptions {
 	readonly reference_year?: number;
 	readonly criterion_weights?: Readonly<Partial<Record<Criterion, number>>>;
 	readonly freshness_exception?: FreshnessException | null;
+	/** A person has confirmed that nothing newer exists (never read from text). */
+	readonly latest_available?: boolean;
+	/** Overrides PUBLICATION_DATE_RULE. */
+	readonly publication_date_rule?: PublicationDateRule;
 }
 
 export interface DatasetInput {
@@ -270,11 +278,13 @@ interface FreshnessAssessment {
 	readonly flags: readonly CompletenessFlag[];
 }
 
-function assess_freshness(m: Meta, ref: number, exception: FreshnessException | null): FreshnessAssessment {
+function assess_freshness(m: Meta, ref: number, exception: FreshnessException | null, latest: boolean, pub_rule: PublicationDateRule): FreshnessAssessment {
 	const flags: CompletenessFlag[] = [];
 	const content = parse_year(m['content_date']);
 	const publication = parse_year(m['publication_date']);
 	const cycle = exception ? exception.update_cycle_years : FRESHNESS.policy_cycle_years;
+	const rate = (years: number) => latest ? FRESHNESS.latest_available_rating : freshness_rating(years, cycle);
+	const latest_note = latest ? " Marked as the latest available data, so its age does not lower the rating." : '';
 
 	const content_future = content.end !== null && content.end > ref;
 	let content_ev: Evidence;
@@ -294,9 +304,9 @@ function assess_freshness(m: Meta, ref: number, exception: FreshnessException | 
 	else {
 		const end = content.end as number;
 		age = ref - end;
-		const rating = freshness_rating(age, cycle);
+		const rating = rate(age);
 		const range_note = content.kind === 'range' ? ` (range ${content.raw}; the end year ${end} is used)` : '';
-		const exc_note = exception ? ` Documented exception: ${exception.reason} (update cycle ${exception.update_cycle_years} years).` : '';
+		const exc_note = latest ? latest_note : exception ? ` Documented exception: ${exception.reason} (update cycle ${exception.update_cycle_years} years).` : '';
 		content_ev = evidence("content_date.age", rating, content.raw, null,
 			`Data represents ${end}${range_note}: ${age} year${age === 1 ? '' : 's'} old in ${ref}, rated ${fmt(rating)}/5.${exc_note}`);
 
@@ -304,8 +314,10 @@ function assess_freshness(m: Meta, ref: number, exception: FreshnessException | 
 			flags.push({ "field": "content_date", "issue": "legacy_date_range", "detail": `Range "${content.raw}". Public datasets now need a single content year in the CMS.` });
 	}
 
-	// publication_date helps only for multi-year data or a future content date.
-	const pub_eligible = content.kind === 'range' || content_future;
+	// By default publication_date only adds something for multi-year data or a
+	// future content date.
+	const pub_needed = content.kind === 'range' || content_future;
+	const pub_eligible = pub_needed || pub_rule === 'always';
 	let pub_ev: Evidence;
 
 	if (publication.kind === 'missing') {
@@ -325,16 +337,17 @@ function assess_freshness(m: Meta, ref: number, exception: FreshnessException | 
 	}
 	else {
 		const p_age = ref - (publication.end as number);
-		const rating = freshness_rating(p_age, cycle);
+		const rating = rate(p_age);
+		const why = pub_needed ? " (counts because the content date covers several years or the future)" : '';
 		pub_ev = evidence("publication_date.age", rating, publication.raw, null,
-			`Published ${publication.end}: ${p_age} year${p_age === 1 ? '' : 's'} ago, rated ${fmt(rating)}/5 (counts because the content date covers several years or the future).`);
+			`Published ${publication.end}: ${p_age} year${p_age === 1 ? '' : 's'} ago, rated ${fmt(rating)}/5${why}.${latest_note}`);
 	}
 
 	if (content.start !== null && publication.end !== null && content.kind !== 'malformed' && publication.kind !== 'malformed' && publication.end < content.start)
 		flags.push({ "field": "publication_date", "issue": "publication_before_content", "detail": `Published ${publication.end}, before the content period ${content.raw}: a forecast or projection, or an entry error. Please check.` });
 
 	const hint = first_match(TERMS.exception_hint, field_text(m, 'cautions')) ?? first_match(TERMS.exception_hint, field_text(m, 'description'));
-	const exceeds = age !== null && age > (exception ? Math.max(FRESHNESS.policy_max_age, exception.update_cycle_years) : FRESHNESS.policy_max_age);
+	const exceeds = !latest && age !== null && age > (exception ? Math.max(FRESHNESS.policy_max_age, exception.update_cycle_years) : FRESHNESS.policy_max_age);
 
 	return {
 		"content":     content_ev,
@@ -348,7 +361,8 @@ function assess_freshness(m: Meta, ref: number, exception: FreshnessException | 
 			"age_years":              age,
 			"exceeds_five_year_rule": exceeds,
 			"exception":              exception,
-			"exception_hint":         (age !== null && age > FRESHNESS.policy_max_age && !exception) ? hint : null,
+			"latest_available":       latest,
+			"exception_hint":         (age !== null && age > FRESHNESS.policy_max_age && !exception && !latest) ? hint : null,
 		},
 	};
 }
@@ -678,7 +692,7 @@ export function score_dataset(input: DatasetInput, options: ScoreOptions = {}): 
 	const cw = normalised_criterion_weights(options.criterion_weights);
 	const exception = options.freshness_exception ?? null;
 
-	const fresh = assess_freshness(m, ref, exception);
+	const fresh = assess_freshness(m, ref, exception, options.latest_available === true, options.publication_date_rule ?? PUBLICATION_DATE_RULE);
 	const cls = classify_source(m);
 	const cit = read_citation(m);
 	const link = read_link(m);
@@ -805,6 +819,8 @@ function options_key(input: DatasetInput, o: ScoreOptions): string {
 		o.reference_year ?? current_year(),
 		o.criterion_weights ?? null,
 		o.freshness_exception ?? null,
+		o.latest_available === true,
+		o.publication_date_rule ?? PUBLICATION_DATE_RULE,
 	]);
 }
 
@@ -841,6 +857,8 @@ export interface AnalysisEntry {
 	readonly weight: number;
 	/** "filter" layers decide which cells count but carry no weight. */
 	readonly role: "scoring" | "filter";
+	/** Marked by a person as the latest available data for its topic. */
+	readonly latest_available?: boolean;
 }
 
 export interface AnalysisDatasetLine {
@@ -884,7 +902,7 @@ function safe_weight(w: number): number {
 export function score_analysis(entries: readonly AnalysisEntry[], options: ScoreOptions = {}): AnalysisConfidence {
 	const lines: AnalysisDatasetLine[] = entries.map(e => {
 		const exception = options.freshness_exception ?? find_freshness_exception(FRESHNESS_EXCEPTIONS, e);
-		const result = score_dataset_cached({ "dataset_id": e.dataset_id ?? null, "name": e.name ?? null, "metadata": e.metadata }, { ...options, "freshness_exception": exception });
+		const result = score_dataset_cached({ "dataset_id": e.dataset_id ?? null, "name": e.name ?? null, "metadata": e.metadata }, { ...options, "freshness_exception": exception, "latest_available": e.latest_available ?? options.latest_available ?? false });
 
 		return {
 			"id":     e.id,
