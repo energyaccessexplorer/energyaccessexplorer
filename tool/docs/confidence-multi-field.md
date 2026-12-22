@@ -5,7 +5,8 @@ Method A of the confidence matrix, using several metadata fields for each criter
 - Code: `src/confidence.ts` (the rules) and `src/confidence-config.ts` (every weight, threshold and keyword list)
 - Tests: `test/confidence.test.ts`
 - Sample results: `docs/confidence-multi-field-samples.md` and `.csv`, produced by `test/confidence-sample.ts`
-- Methodology version: `multi-field-0.1`
+- Changing a weight, rule or field: section 17
+- Methodology version: `multi-field-0.2`
 
 ## 1. What the score is, and what it is not
 
@@ -113,6 +114,16 @@ So 2 years old rates 4.5, 5 years 3, 6 years 2.5, 8 years 1.5. There is no cliff
 - **Created and updated dates are never read.** They record when the CMS row changed, not when the data was collected.
 
 **Documented exceptions (census-style data).** Some data is old but still the latest available, like a census on a ten-year cycle. A configured exception gives the dataset its own update cycle, and its age is measured against that cycle. A 2018 census in 2026 on a 10-year cycle counts as 4 years on the normal five-year scale, so it rates 3.5 instead of 1.5, and it no longer breaks the five-year rule. Exceptions are listed in `FRESHNESS_EXCEPTIONS` by dataset id or category. The list is empty for now: there is no structured exception field in the metadata yet. Text such as "latest census available" in cautions or description is only **reported** (`exception_hint`), never applied automatically. A text match isn't strong enough to change a rating.
+
+**Latest available data.** At the Dec 21, 2026 client meeting WRI agreed that a person should be able to tick a box saying a dataset is the latest available, so that its age doesn't lower its score. The scorer supports this through `latest_available`, set per dataset. When it is true:
+
+- Freshness rates 5 (`FRESHNESS.latest_available_rating`), and the reason says the dataset was marked. The real age is still reported.
+- It doesn't count as breaking the five-year rule, and it takes priority over an update cycle.
+- Nothing else changes. A missing, malformed or future content date stays N/A.
+
+WRI didn't set an exact rating. 5 is the direct reading of "age doesn't lower the score", and a lower value can be set in the config. The CMS field does not exist yet, so nothing in the tool sets this today. WRI also wants the cautions to say that the data is the latest available, so users can see it.
+
+**Publication date for every dataset.** WRI would like publication date to count more once data providers fill it in (Dec 21). `PUBLICATION_DATE_RULE` controls this. The default, `"when_needed"`, is the rule above. `"always"` counts publication date at 30% wherever there is one. Today 166 of the 1,328 public datasets have one. Switching to `"always"` would change 77 scores: 70 up and 7 down, by 1.8 points on average and 4.8 at most. It mostly raises scores because a release is usually newer than the data in it.
 
 ### sources (Source credibility, Provenance)
 
@@ -269,7 +280,8 @@ The "changed band" counts in the sample file look larger than the point differen
 - **Links aren't opened.** A learn-more link is credited for existing and for looking like a document, not for what it contains.
 - **Little spread.** Most public datasets land in Medium-high (section 10).
 - **Accuracy is thin.** No public dataset quantifies validation in its cautions, so the top rating is rarely reachable. 41% of public datasets have no cautions at all.
-- **Exceptions need a structured field.** Until one exists, census-style exceptions are a hand-kept list.
+- **Exceptions need a structured field.** Until the CMS has one, census-style exceptions are a hand-kept list and nothing sets `latest_available`.
+- **"Latest available" depends on the person ticking it.** It needs reviewing when newer data is published, or an old dataset keeps a 5 for freshness.
 - **Equal weights within the analysis.** The combined score uses the analysis weights. It doesn't consider how much each dataset's area actually contributes to a given cell.
 
 ## 14. Recommendations and open questions
@@ -285,13 +297,13 @@ The "changed band" counts in the sample file look larger than the point differen
    - 49 legacy date ranges
 4. **Add structured CMS fields** for what text rules can only guess: an update cycle or "latest available" flag (census-style exceptions), a primary-data flag, and a place for quantified accuracy (for example overall accuracy, RMSE or Kappa, as the QA/QC guidelines ask).
 5. **Revisit the bands once metadata improves.** Today most datasets land in Medium-high, so the bands separate them only weakly.
-6. **Next engineering steps:** show `score_analysis()` next to the priority card, recalculating on every add or remove, then add dynamic criterion weighting once WRI agrees on the rule.
+6. **Next engineering steps:** show `score_analysis()` next to the priority card, recalculating on every add or remove, showing only the number and the band to users, with the full breakdown in the CMS later (WRI, Dec 21). Weights chosen by the user stay out of the tool for now, because WRI was concerned about complicating the interface. The scorer already accepts them.
 7. **Compare with the single-field approach** on the same fixture and scale before choosing one (section 15).
 
 ### Open questions for WRI
 
 1. **60% coverage threshold.** Keep it, or change it?
-2. **Exceptions.** Add a CMS field (for example `update_cycle_years` or "latest available") instead of a hand-kept list?
+2. **Latest available.** WRI agreed to a tick box (Dec 21). What should the CMS field be called, who may set it, and is a freshness rating of 5 right?
 3. **Bands.** Keep five equal bands, or calibrate them, for example on the spread of public datasets? Which colours, distinct from the priority bands?
 4. **Boilerplate-only citations** rate 2 in Provenance (confirmed for now). Should that stay once all citations are expected to name the provider?
 5. **Reuse or once.** Reuse is the default. Is WRI comfortable with that, given section 10?
@@ -319,3 +331,42 @@ node --experimental-strip-types test/confidence-sample.ts
 ```
 
 The sample script rewrites the two `docs/confidence-multi-field-samples.*` files from the fixture. Pass a path to a JSON copy of the public datasets endpoint to add the whole-catalogue comparison.
+
+## 17. How to change it
+
+Almost everything is a value in `src/confidence-config.ts`. After any change, raise `METHODOLOGY_VERSION`, run the tests and the sample script (section 16), and update this note. Some tests check the current values on purpose, so update those along with the rule.
+
+### Settings
+
+| To change | Edit |
+|---|---|
+| How much each criterion counts | `DEFAULT_CRITERION_WEIGHTS`, or pass `criterion_weights` for one geography or user. Any positive numbers work; they are rescaled to 100%. 0 removes a criterion. |
+| How much each field counts inside a criterion | `FIELD_WEIGHTS`. Each criterion must add up to 1. |
+| How fast freshness drops, and its lowest value | `FRESHNESS.decline_per_year`, `FRESHNESS.full_rating_max_age`, `FRESHNESS.floor` |
+| The rating for "latest available" data | `FRESHNESS.latest_available_rating` |
+| When publication date counts | `PUBLICATION_DATE_RULE`: `"when_needed"` or `"always"` |
+| An update cycle for a dataset or category | `FRESHNESS_EXCEPTIONS` |
+| Ratings for primary, secondary and crowd-sourced data | `SOURCE_TYPE_RATING` |
+| The reduction for modelled data | `SIMULATED_MULTIPLIER` |
+| How much evidence a score needs | `MIN_ASSESSMENT_COVERAGE` (dataset), `MIN_ASSESSED_ANALYSIS_WEIGHT` (combined score) |
+| The names or number of bands | `CONFIDENCE_BANDS`. Bands are always equal in width; uneven ones need a change to `band_for()` in `src/confidence.ts`. |
+| The words a rule looks for | `TERMS` |
+| Which empty fields are listed for the geography lead | `REQUIRED_FIELDS` |
+
+### Connecting the "latest available" tick box
+
+1. Add a true/false field to the dataset form in the CMS. Its name and place are still to be agreed.
+2. Where the tool builds the entries for `score_analysis()`, set `latest_available` to true when that field is ticked. To score one dataset, pass it in the options of `score_dataset()`.
+
+The scorer needs no further change.
+
+### Adding a new metadata field
+
+This needs a small code change as well as a weight:
+
+1. In `src/confidence-config.ts`, add the field to `FieldKey` and the question it answers to `Aspect` and `ASPECT_FIELD`.
+2. Give it a weight in `FIELD_WEIGHTS`, and lower the others so the criterion still adds up to 1. Do this for both variants, or only for "reuse".
+3. In `src/confidence.ts`, write a function that turns the field's value into a rating from 1 to 5, or null (N/A) when it says nothing useful, with a reason. Add it to `by_aspect` in `score_dataset()`. The type check fails until this is done.
+4. Add tests for a good value, a poor value and an empty one.
+
+Datasets that don't have the new field yet are not marked down: it is N/A and the other fields take its share.
