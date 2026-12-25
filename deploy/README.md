@@ -144,6 +144,7 @@ JSON, so `EAE_CLOUDFLARE_WORKERS_DEV=true` renders a boolean.
 | `EAE_TOOL_WORLD` | `tool.world` | `{supabase_url}/rest/v1` |
 | `EAE_TOOL_MAPBOX_TOKEN` | `tool.mapbox_token` | `pk.…` |
 | `EAE_TOOL_MAPBOX_THEME` | `tool.mapbox_theme` | `mapbox/basic-v9` |
+| `EAE_TOOL_EMBED_ORIGINS` | `tool.embed_origins` | empty, or the sites that may drive an embedded tool: `https://example.org,https://www.example.org` |
 | `EAE_TOOL_FORCE_RELOAD` | `tool.force_reload` | empty, or `true` to reload open tabs |
 | `EAE_ADMIN_UPLOAD` | `admin.upload` | `s3` |
 | `EAE_ADMIN_UPLOAD_BUCKET` | `admin.upload_bucket` | `paver-outputs` |

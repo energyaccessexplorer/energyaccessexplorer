@@ -42,6 +42,7 @@ import {
 
 import {
 	init as geographiessearch_init,
+	exists as division_exists,
 	load as geographiessearch_load,
 	highlight as geographiessearch_highlight,
 } from './geographies-search.js';
@@ -124,7 +125,15 @@ import { translateNode, initLocalePicker, resolveLocale, t } from './translate.j
 
 import { syncDatasets as timeline_sync_datasets, cell as timeline_cell } from './timeline-state.js';
 
-import { init as timeline_view_init, commitSync as timeline_commit_sync } from './timeline-view.js';
+import { init as timeline_view_init, commitSync as timeline_commit_sync, set_criteria_mask } from './timeline-view.js';
+
+import { EMBED, init as embed_init } from './embed.js';
+
+import {
+	places_map,
+	state_value,
+	url_view,
+} from './state-values.js';
 
 import {
 	cell as loading_cell,
@@ -135,6 +144,8 @@ import {
 	waitingOn,
 	watchdog,
 } from './loading-state.js';
+
+const URL_VIEW = url_view(new URLSearchParams(location.search));
 
 export const STANDARD_TABS = new Set(['census', 'demand', 'supply', 'other']);
 
@@ -218,70 +229,12 @@ function state_get(conf, p) {
 };
 
 function state_set(conf, p, v) {
-	switch (p) {
-	case "tab": {
-		if (!['controls', 'cards', 'vectors', 'analysis', 'geographies', 'locations', 'points', 'config'].includes(v))
-			return false;
-
-		break;
-	}
-
-	case "subdiv": {
-		if (v >= 0) break;
-		return false;
-	}
-
-	case "divtier": {
-		if (and(v >= 0, v < 10)) break;
-		return false;
-	}
-
-	case "variant": {
-		if (v === "raster") break;
-		if ([1, 2, 3, 4, 5, 6, 7, 8, 9].includes(+v)) {
-			v = +v;
-			break;
-		}
-
-		return false;
-	}
-
-	case "index": {
-		if (['eai', 'ani', 'demand', 'supply'].includes(v)) break;
-		return false;
-	}
-
-	case "view": {
-		if (['data', 'filtered', 'analysis'].includes(v)) break;
-		return false;
-	}
-
-	case "datasets": {
-		if (v.every(d => d instanceof DS)) {
-			v = unique(v);
-			break;
-		}
-		return false;
-	}
-
-	case "zoom": {
-		if (and(v >= 0, v <= 20)) break;
-		return false;
-	}
-
-	case "center": {
-		if (v.hasOwnProperty('lng') && v.hasOwnProperty('lat')) break;
-		return false;
-	}
-
-	case "timeline": {
-		if (!isNaN(new Date(v))) break;
-		return false;
-	}
-
-	default: {
-		throw new Error(`Unknown attribute '${p}'`);
-	}
+	if (p === "datasets") {
+		if (!v.every(d => d instanceof DS)) return false;
+		v = unique(v);
+	} else {
+		v = state_value(p, v);
+		if (v === undefined) return false;
 	}
 
 	conf[p] = v;
@@ -291,10 +244,12 @@ function state_set(conf, p, v) {
 };
 
 export function init() {
+	document.body.classList.toggle('embed', EMBED);
+
 	window.LOCALE = resolveLocale();
 	translateNode(LOCALE, document);
 
-	if (window.innerWidth <= 768) return;
+	if (window.innerWidth <= 768 && !EMBED) return;
 
 	sentry_setup_global_handlers(ENV[0]);
 
@@ -373,7 +328,7 @@ async function init_1() {
 		throw new Error(`Geography not found: ${id}`);
 	}
 
-	// MOBILE= screen.width < 1152;
+	MOBILE = window.innerWidth <= 768;
 
 	GEOGRAPHY.timeline = maybe(GEOGRAPHY, 'configuration', 'timeline');
 	GEOGRAPHY.timeline_dates = maybe(GEOGRAPHY, 'configuration', 'timeline_dates');
@@ -495,6 +450,13 @@ This is fatal. Thanks for all the fish.`;
 			return true;
 		});
 
+	if (!division_exists(URL_VIEW.camera.divtier, URL_VIEW.camera.subdiv)) {
+		delete URL_VIEW.camera.divtier;
+		delete URL_VIEW.camera.subdiv;
+	}
+
+	Object.assign(conf, URL_VIEW.camera);
+
 	// We need all the datasets to be initialised _before_ running mutant_init
 	//
 	await Promise.all(
@@ -523,24 +485,46 @@ async function init_3() {
 };
 
 async function init_4() {
-	left_panel("cards");
+	if (!EMBED) left_panel("cards");
 
 	output_widget_init();
 
 	await OUTLINE.active(true, true);
 	STATE.datasets = [...STATE.datasets, OUTLINE];
 
-	qs('#left-panel').style.display = '';
-	qs('#left-panel input[id="controls-search"]').focus();
+	if (!EMBED) qs('#left-panel input[id="controls-search"]').focus();
 
 	qs('#right-panel').style.display = '';
 
+	if (URL_VIEW.criteria !== undefined) set_criteria_mask(URL_VIEW.criteria);
+
 	COMMIT("datasets");
-	delay(0.3).then(_ => mapbox_fit(GEOGRAPHY.envelope));
+
+	if (EMBED || places_map(URL_VIEW.camera)) {
+		map_loaded()
+			.then(() => show_camera(URL_VIEW.camera))
+			.then(() => EMBED && embed_init({ show_camera }));
+	}
+	else delay(0.3).then(_ => mapbox_fit(GEOGRAPHY.envelope));
 
 	loading(false);
 
 	warm_population();
+};
+
+function map_loaded() {
+	return MAPBOX.loaded() ? Whatever : new Promise(resolve => MAPBOX.once('idle', resolve));
+};
+
+async function show_camera({ zoom, center, divtier, subdiv }) {
+	if (and(divtier !== undefined, subdiv !== undefined)) {
+		// Moving the map ends a running animation where it is.
+		await geographiessearch_load(divtier, subdiv, center === undefined && zoom === undefined);
+		geographiessearch_highlight();
+	}
+
+	if (center) MAPBOX.setCenter(center);
+	if (zoom !== undefined) MAPBOX.setZoom(zoom);
 };
 
 // The summary reads the population raster at the first analysis. Fetching its
@@ -807,22 +791,16 @@ function mobile() {
 		}
 
 		case 'outputs': {
-			for (const e of ['#left-panel'])
-				qs(e).style.display = 'none';
-
-			for (const e of ['#right-panel'])
-				qs(e).style.display = '';
+			qs('#left-panel').style.display = 'none';
+			qs('#right-panel-show').click();
 
 			break;
 		}
 
 		case 'map':
 		default: {
-			for (const e of ['#right-panel'])
-				qs(e).style.display = 'none';
-
-			for (const e of ['#left-panel'])
-				qs(e).style.display = '';
+			qs('#right-panel-hide').click();
+			qs('#left-panel').style.display = '';
 
 			break;
 		}
@@ -867,6 +845,7 @@ export function left_panel(t) {
 	}
 
 	const l = qs('#left-panel');
+	l.style.display = '';
 	if (t) l.setAttribute('open', '');
 	else l.removeAttribute('open');
 
@@ -1006,6 +985,14 @@ function load_datasets(array) {
 	}));
 };
 
+// By id, or else by any name a person writing a link could have for it.
+function find_dataset(name) {
+	const same = x => typeof x === 'string' && x.toLowerCase() === name.toLowerCase();
+
+	return DST.get(name)
+		?? DS.array.find(d => [d.id, d.dataset_id, d.name, d.category?.name, d.category?.name_long].some(same));
+};
+
 // Enables datasets named in the 'inputs' URL param (admin's deep-links).
 function load_inputs_param() {
 	const inputs = new URL(location).searchParams.get('inputs');
@@ -1013,7 +1000,7 @@ function load_inputs_param() {
 	if (!inputs) return;
 
 	for (const name of inputs.split(',')) {
-		const ds = DST.get(name.trim());
+		const ds = find_dataset(name.trim());
 
 		if (!ds) {
 			console.warn("inputs param: No such dataset on this geography:", name);

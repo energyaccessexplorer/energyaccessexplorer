@@ -41,6 +41,11 @@ Now you can run in development mode with (`bmake` in Linux):
 
     $ make build start
 
+## Embedding
+
+`?embed=1` drops the analysis screen's navigation so another site can show it in
+an iframe and drive it with messages: see [docs/embed-mode.md](docs/embed-mode.md).
+
 ## Preview deployments
 
 A monorepo branch whose commit message contains `[Tests EAE-000]` (replace `000`
