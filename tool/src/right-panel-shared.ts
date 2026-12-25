@@ -34,7 +34,8 @@ export interface LegacyDataset {
 		readonly datatype?: string;
 		readonly unit?: string;
 		readonly analysis?: { readonly aggregation?: string };
-		readonly controls?: { readonly path?: readonly string[]; readonly range_label?: string };
+		readonly controls?: { readonly path?: readonly string[]; readonly range_label?: string; readonly presentation?: string };
+		readonly domain?: { readonly min: number; readonly max: number };
 	};
 	readonly csv?: {
 		readonly data?: ReadonlyArray<Record<string, unknown>>;

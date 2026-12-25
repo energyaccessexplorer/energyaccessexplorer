@@ -737,20 +737,13 @@ async function data_card_body($, e, ds, tx, ty, tw, th) {
 	}
 
 	const name = ds ? translateDatasetName(window.LOCALE, ds) : e.label;
-	const description = unesc(describe(e.datatype, e.unit, name, e.value, e.aggregation)).replace(/<\/?strong>/g, '');
+	// The odd parts are what the sentence marks as <strong>: the value.
+	const runs = unesc(describe(e.datatype, e.unit, name, e.value, e.aggregation, null, e))
+		.split(/<\/?strong>/)
+		.map((text, i) => ({ text, "options": i % 2 ? { "color": green, bold } : { "color": black } }))
+		.filter(r => r.text);
 
-	const runs = [];
-	if (e.value) {
-		const parts = description.split(e.value);
-		parts.forEach((part, i) => {
-			if (part)
-				runs.push({ "text": part, "options": { "color": black } });
-			if (i < parts.length - 1)
-				runs.push({ "text": e.value, "options": { "color": green, bold } });
-		});
-	}
-
-	$.addText(runs.length ? runs : description, textopts({ "x": tx, "y": ty, "w": tw, "h": th, "fontSize": 11 }));
+	$.addText(runs, textopts({ "x": tx, "y": ty, "w": tw, "h": th, "fontSize": 11 }));
 }
 function geography_indexes() {
 	const $ = this.addSlide();

@@ -901,3 +901,26 @@ export function format_value_unit(value, unit) {
 	return unit === '%' ? `${value}${unit}` : `${value} ${unit}`;
 }
 
+/**
+ * How a category asks for its value to be read (controls.presentation):
+ *
+ * - 'coverage_fraction': a 0..1 areal share, shown as a percentage. It is
+ *   rounded to two decimals before scaling, like every other aggregate.
+ * - 'class_scale': an average of ordinal class codes, shown with the range the
+ *   codes come from. The category's unit is that range's label, not a unit.
+ *
+ * `presentation` is null in the result when the value is left as it came.
+ */
+export function apply_presentation(presentation, value, unit, domain) {
+	const v = Number(value);
+
+	if (presentation === 'coverage_fraction' && Number.isFinite(v)) {
+		const pct = parseFloat((parseFloat(v.toFixed(2)) * 100).toFixed(1));
+		return { "value": pct, "unit": '%', presentation, "scale": null };
+	}
+
+	if (presentation === 'class_scale' && Number.isFinite(domain?.min) && Number.isFinite(domain?.max))
+		return { value, "unit": '', presentation, "scale": `${domain.min}–${domain.max}` };
+
+	return { value, unit, "presentation": null, "scale": null };
+}
