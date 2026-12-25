@@ -5,6 +5,7 @@
 
 import {
 	analysis_cells,
+	analysis_confidence,
 	analysis_scores,
 	dataset_feeds_index,
 } from './analysis.ts';
@@ -12,6 +13,10 @@ import {
 import {
 	score_bucket,
 } from './area-scores.ts';
+
+import {
+	CONFIDENCE_BANDS,
+} from './confidence-config.ts';
 
 import {
 	setup_about_button,
@@ -202,6 +207,40 @@ function renderCard(view: PriorityView): void {
 	container.append(card);
 }
 
+/** The locale key of each band, in CONFIDENCE_BANDS order. */
+const CONFIDENCE_BAND_KEYS = ['low', 'medium_low', 'medium', 'medium_high', 'high'] as const;
+
+/**
+ * The confidence score under the priority score: the number and its band, or a
+ * note when the metadata is too thin for one. Hidden when no weighted dataset
+ * takes part in the analysis.
+ */
+function renderConfidence(container: HTMLElement): void {
+	const row = qs('.location-confidence', container);
+	if (!(row instanceof HTMLElement)) return;
+
+	const { status, score, band } = analysis_confidence(STATE.index);
+
+	if (status === 'no_scoring_inputs') {
+		row.style.display = 'none';
+		return;
+	}
+
+	const key = CONFIDENCE_BAND_KEYS[CONFIDENCE_BANDS.indexOf(band ?? '')];
+
+	const badge = qs('.location-confidence-badge', row);
+	if (badge) badge.textContent = (score !== null && key)
+		? t(window.LOCALE, 'right_panel.prioritization.confidence.badge', {
+			"band":  t(window.LOCALE, `right_panel.prioritization.confidence.band.${key}`),
+			"score": score.toFixed(1),
+		})
+		: t(window.LOCALE, 'right_panel.prioritization.confidence.insufficient');
+
+	setup_about_button(row, t(window.LOCALE, 'right_panel.prioritization.confidence.about'));
+
+	row.style.display = '';
+}
+
 function renderSummary(summary: LocationSummary | null): void {
 	const container = qs('#location-summary');
 	if (!container) return;
@@ -223,6 +262,8 @@ function renderSummary(summary: LocationSummary | null): void {
 
 	const badge = qs('.location-priority-badge', container);
 	if (badge) badge.textContent = t(window.LOCALE, 'right_panel.prioritization.priority_score_badge', { "score": summary.priorityScore });
+
+	renderConfidence(container);
 
 	const areaType = qs('.location-area-type span', container);
 	if (areaType) areaType.textContent = areaLabel;

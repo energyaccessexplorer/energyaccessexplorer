@@ -121,7 +121,7 @@ So 2 years old rates 4.5, 5 years 3, 6 years 2.5, 8 years 1.5. There is no cliff
 - It doesn't count as breaking the five-year rule, and it takes priority over an update cycle.
 - Nothing else changes. A missing, malformed or future content date stays N/A.
 
-WRI didn't set an exact rating. 5 is the direct reading of "age doesn't lower the score", and a lower value can be set in the config. The CMS field does not exist yet, so nothing in the tool sets this today. WRI also wants the cautions to say that the data is the latest available, so users can see it.
+WRI didn't set an exact rating. 5 is the direct reading of "age doesn't lower the score", and a lower value can be set in the config. The tick box is `latest_available` in the metadata section of the CMS dataset form, next to `content_date`. WRI also wants the cautions to say that the data is the latest available, so users can see it; the hint on the tick box asks for that.
 
 **Publication date for every dataset.** WRI would like publication date to count more once data providers fill it in (Dec 21). `PUBLICATION_DATE_RULE` controls this. The default, `"when_needed"`, is the rule above. `"always"` counts publication date at 30% wherever there is one. Today 166 of the 1,328 public datasets have one. Switching to `"always"` would change 77 scores: 70 up and 7 down, by 1.8 points on average and 4.8 at most. It mostly raises scores because a release is usually newer than the data in it.
 
@@ -227,7 +227,9 @@ The QA/QC guidelines also list the source download link, but it is deliberately 
 
 Filter layers (key-delta, exclusion and inclusion buffers) carry no weight in the analysis, so they are listed with their own scores but don't enter the average. If every weight is 0, datasets count equally and the result says so.
 
-**How it plugs into the tool (not wired yet).** The analysis already knows its participating datasets and their weights (`datasets(index)` and `weights_for(index, list)` in `analysis.ts` / `area-scores.ts`), and each dataset object already carries its raw metadata (`ds.metadata`). On every add or remove, `reload_analysis` can pass those to `score_analysis()` and show the result next to the priority card. Dataset scores are cached per metadata object, so a recalculation only re-averages. Nothing is refetched.
+**How it plugs into the tool.** `analysis_confidence(index)` in `src/analysis.ts` takes the datasets of the current analysis and their weights from the same functions the analysis uses (`datasets()` and `weights_for()`), and each dataset's raw metadata (`ds.metadata`). It only reads them: the priority score, its colours and the ranking don't change. Nothing is refetched, and dataset scores are cached per metadata object.
+
+Users see the number and the band under the priority score of the location they opened (`renderConfidence()` in `src/right-panel-prioritization-tab.ts`), or "Not enough information" when the score is withheld. The score describes the analysis, so every location shows the same one. The badge is grey so it doesn't read as part of the priority scale; WRI hasn't chosen colours yet. The explanation is in the "About Energy Access Explorer prioritization" window. All texts are in `locales/translations.csv`, under `right_panel.prioritization.confidence` and `modal.eae_info.confidence`.
 
 ## 10. Sample results on real public datasets
 
@@ -280,7 +282,7 @@ The "changed band" counts in the sample file look larger than the point differen
 - **Links aren't opened.** A learn-more link is credited for existing and for looking like a document, not for what it contains.
 - **Little spread.** Most public datasets land in Medium-high (section 10).
 - **Accuracy is thin.** No public dataset quantifies validation in its cautions, so the top rating is rarely reachable. 41% of public datasets have no cautions at all.
-- **Exceptions need a structured field.** Until the CMS has one, census-style exceptions are a hand-kept list and nothing sets `latest_available`.
+- **Update cycles need a structured field.** Until the CMS has one, datasets with their own update cycle are a hand-kept list. The "latest available" tick box covers the simpler case.
 - **"Latest available" depends on the person ticking it.** It needs reviewing when newer data is published, or an old dataset keeps a 5 for freshness.
 - **Equal weights within the analysis.** The combined score uses the analysis weights. It doesn't consider how much each dataset's area actually contributes to a given cell.
 
@@ -295,15 +297,15 @@ The "changed band" counts in the sample file look larger than the point differen
    - 548 datasets without cautions
    - 33 cautions that hold license text instead of limitations
    - 49 legacy date ranges
-4. **Add structured CMS fields** for what text rules can only guess: an update cycle or "latest available" flag (census-style exceptions), a primary-data flag, and a place for quantified accuracy (for example overall accuracy, RMSE or Kappa, as the QA/QC guidelines ask).
+4. **Add structured CMS fields** for what text rules can only guess: an update cycle (census-style exceptions), a primary-data flag, and a place for quantified accuracy (for example overall accuracy, RMSE or Kappa, as the QA/QC guidelines ask).
 5. **Revisit the bands once metadata improves.** Today most datasets land in Medium-high, so the bands separate them only weakly.
-6. **Next engineering steps:** show `score_analysis()` next to the priority card, recalculating on every add or remove, showing only the number and the band to users, with the full breakdown in the CMS later (WRI, Dec 21). Weights chosen by the user stay out of the tool for now, because WRI was concerned about complicating the interface. The scorer already accepts them.
+6. **Next engineering step:** the full breakdown per dataset in the CMS (WRI, Dec 21). Users see only the number and the band. Weights chosen by the user stay out of the tool for now, because WRI was concerned about complicating the interface. The scorer already accepts them.
 7. **Compare with the single-field approach** on the same fixture and scale before choosing one (section 15).
 
 ### Open questions for WRI
 
 1. **60% coverage threshold.** Keep it, or change it?
-2. **Latest available.** WRI agreed to a tick box (Dec 21). What should the CMS field be called, who may set it, and is a freshness rating of 5 right?
+2. **Latest available.** WRI agreed to a tick box (Dec 21). The CMS field is called `latest_available` for now. Is that name fine, who may set it, and is a freshness rating of 5 right?
 3. **Bands.** Keep five equal bands, or calibrate them, for example on the spread of public datasets? Which colours, distinct from the priority bands?
 4. **Boilerplate-only citations** rate 2 in Provenance (confirmed for now). Should that stay once all citations are expected to name the provider?
 5. **Reuse or once.** Reuse is the default. Is WRI comfortable with that, given section 10?
@@ -353,12 +355,11 @@ Almost everything is a value in `src/confidence-config.ts`. After any change, ra
 | The words a rule looks for | `TERMS` |
 | Which empty fields are listed for the geography lead | `REQUIRED_FIELDS` |
 
-### Connecting the "latest available" tick box
+### The "latest available" tick box
 
-1. Add a true/false field to the dataset form in the CMS. Its name and place are still to be agreed.
-2. Where the tool builds the entries for `score_analysis()`, set `latest_available` to true when that field is ticked. To score one dataset, pass it in the options of `score_dataset()`.
-
-The scorer needs no further change.
+- The field is `latest_available` in `admin/src/datasets.js`, saved as true or false inside the dataset's `metadata`. No database change is needed. A dataset that doesn't have it yet counts as not ticked.
+- `analysis_entries()` in `src/confidence.ts` reads it. Only a real `true` counts.
+- To score one dataset by itself, pass `latest_available` in the options of `score_dataset()`.
 
 ### Adding a new metadata field
 

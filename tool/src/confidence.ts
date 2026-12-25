@@ -861,6 +861,37 @@ export interface AnalysisEntry {
 	readonly latest_available?: boolean;
 }
 
+/** What the scorer reads from one of the tool's dataset objects (ds.js). */
+export interface AnalysisLayer {
+	readonly id: string;
+	readonly dataset_id?: string | null;
+	readonly name?: string | null;
+	readonly category?: { readonly name?: string | null } | null;
+	/** The dataset's raw CMS metadata, or null when it has none. */
+	readonly metadata?: unknown;
+}
+
+/**
+ * The tool's analysis layers as score_analysis() takes them. The "latest
+ * available" tick box in the CMS is read here: only a real true counts.
+ */
+export function analysis_entries<T extends AnalysisLayer>(
+	layers: readonly T[],
+	weights: Readonly<Record<string, number>>,
+	is_filter: (layer: T) => boolean,
+): AnalysisEntry[] {
+	return layers.map(l => ({
+		"id":               l.id,
+		"dataset_id":       l.dataset_id ?? null,
+		"name":             l.name ?? null,
+		"category":         l.category?.name ?? null,
+		"metadata":         l.metadata ?? null,
+		"weight":           weights[l.id] || 0,
+		"role":             is_filter(l) ? 'filter' : 'scoring',
+		"latest_available": as_meta(l.metadata)['latest_available'] === true,
+	}));
+}
+
 export interface AnalysisDatasetLine {
 	readonly id: string;
 	readonly name: string | null;

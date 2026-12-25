@@ -11,6 +11,7 @@ import {
 } from '../src/confidence-config.ts';
 
 import {
+	analysis_entries,
 	classify_source,
 	find_freshness_exception,
 	freshness_rating,
@@ -615,6 +616,38 @@ describe('real public EAE metadata', () => {
 		const wind = fixture.datasets.filter(d => /global wind atlas uses two major modeling/i.test(String(d.metadata['cautions'] ?? '')));
 		assert.ok(wind.length > 0);
 		for (const d of wind) assert.equal(classify_source(d.metadata).simulated, 'confirmed', d.id);
+	});
+});
+
+describe('reading the tool\'s dataset objects', () => {
+	const OLD = { ...STRONG, "content_date": '2010' };
+	const layer = (id: string, metadata: unknown) => ({ id, "dataset_id": `uuid-${id}`, "name": id, "category": { "name": 'census' }, metadata });
+	const run = (metadata: unknown) => score_analysis(analysis_entries([layer('a', metadata)], { "a": 1 }, () => false), opts);
+
+	it('carries the ids, weight, role and metadata over', () => {
+		const [a, b] = analysis_entries([layer('a', OLD), layer('b', OLD)], { "a": 0.5, "b": NaN }, l => l.id === 'b');
+
+		assert.deepEqual(a, { "id": 'a', "dataset_id": 'uuid-a', "name": 'a', "category": 'census', "metadata": OLD, "weight": 0.5, "role": 'scoring', "latest_available": false });
+		assert.equal(b?.role, 'filter');
+		assert.equal(b?.weight, 0);
+	});
+
+	it('the CMS "latest available" tick stops age from lowering the score', () => {
+		const plain = run(OLD);
+		const ticked = run({ ...OLD, "latest_available": true });
+
+		assert.equal(ticked.datasets[0]?.result.criteria.freshness.rating, 5);
+		assert.ok((ticked.score as number) > (plain.score as number));
+	});
+
+	it('only a real true counts as ticked', () => {
+		const plain = run(OLD).score;
+		for (const v of [false, null, undefined, 'true', 'on', 1]) assert.equal(run({ ...OLD, "latest_available": v }).score, plain, String(v));
+	});
+
+	it('a dataset without metadata is taken as empty, not as an error', () => {
+		assert.equal(run(null).status, 'insufficient_metadata');
+		assert.equal(run(undefined).status, 'insufficient_metadata');
 	});
 });
 
