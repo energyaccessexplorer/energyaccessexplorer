@@ -337,3 +337,51 @@ describe('analysis.js producer: stabilisation regressions (stale cache, stale re
 		assert.deepEqual(scores_of(solarResult.areas), { "7": 1, "9": AREA_SCORE_FLOOR });
 	});
 });
+
+describe('analysis.js producer: analysis_confidence', () => {
+	const metadata = {
+		"content_date":       '2010',
+		"sources":            'Ministry of Energy, 2010 household survey',
+		"suggested_citation": 'Ministry of Energy. 2010. Household survey. Available from https://example.org/report.pdf',
+		"learn_more_url":     'https://example.org/report.pdf',
+		"description":        'Household energy use, collected through a field survey and aggregated by district.',
+		"cautions":           'Some districts have small samples.',
+	};
+
+	it('scores the datasets of the analysis, and follows the "latest available" tick', () => {
+		set_state([{ ...make_ds(), metadata }]);
+		const plain = analysis.analysis_confidence('solar');
+		assert.equal(plain.status, 'scored');
+		assert.equal(plain.datasets.length, 1);
+
+		set_state([{ ...make_ds(), "metadata": { ...metadata, "latest_available": true } }]);
+		assert.ok(analysis.analysis_confidence('solar').score > plain.score);
+	});
+
+	it('leaves filters out of the score', () => {
+		const filter = { ...make_ds(), "id": 'boundary', "analysis_scale": () => 'key-delta', "_domain": { "min": 1, "max": 5 }, "metadata": null };
+
+		set_state([{ ...make_ds(), metadata }]);
+		const alone = analysis.analysis_confidence('solar').score;
+
+		set_state([{ ...make_ds(), metadata }, filter]);
+		const both = analysis.analysis_confidence('solar');
+		assert.equal(both.score, alone);
+		assert.deepEqual(both.filters.map((f: { id: string }) => f.id), ['boundary']);
+	});
+
+	it('has nothing to score without datasets', () => {
+		set_state([]);
+		assert.equal(analysis.analysis_confidence('solar').status, 'no_scoring_inputs');
+	});
+
+	it('leaves the priority scores untouched', async () => {
+		set_state([{ ...make_ds(), metadata }]);
+		const before = scores_of((await analysis.analysis_scores('solar', 2)).areas);
+		analysis.analysis_confidence('solar');
+		assert.deepEqual(scores_of((await analysis.analysis_scores('solar', 2)).areas), before);
+
+		set_state([{ ...make_ds(), "metadata": { ...metadata, "latest_available": true } }]);
+		assert.deepEqual(scores_of((await analysis.analysis_scores('solar', 2)).areas), before);
+	});
+});
