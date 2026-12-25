@@ -7,8 +7,8 @@ Another site can show the analysis screen in an iframe:
 ```
 
 With `embed=1` the page has no navigation bar, cookie notice, analytics, Hotjar
-or Sentry, its panels start closed, and it runs at any width instead of asking
-for a larger screen.
+or Sentry, and its panels start closed. Like the page itself, it runs at any
+width.
 
 ## URL parameters
 

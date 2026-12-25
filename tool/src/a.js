@@ -249,8 +249,6 @@ export function init() {
 	window.LOCALE = resolveLocale();
 	translateNode(LOCALE, document);
 
-	if (window.innerWidth <= 768 && !EMBED) return;
-
 	sentry_setup_global_handlers(ENV[0]);
 
 	watchdog(RECOMPUTE_STALL, report_stall);
