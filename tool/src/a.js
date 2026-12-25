@@ -249,8 +249,6 @@ export function init() {
 	window.LOCALE = resolveLocale();
 	translateNode(LOCALE, document);
 
-	if (window.innerWidth <= 768 && !EMBED) return;
-
 	sentry_setup_global_handlers(ENV[0]);
 
 	watchdog(RECOMPUTE_STALL, report_stall);
@@ -351,7 +349,7 @@ async function init_1() {
 
 	mapbox_init();
 
-	if (MOBILE) mobile();
+	mobile();
 
 	document.body.append(ce('canvas', null, { "id": "output" }));
 
@@ -485,7 +483,7 @@ async function init_3() {
 };
 
 async function init_4() {
-	if (!EMBED) left_panel("cards");
+	if (!EMBED && window.innerWidth > 768) left_panel("cards");
 
 	output_widget_init();
 
@@ -759,7 +757,9 @@ function layout() {
 	const w = qs('#mobile-switcher');
 
 	function set_heights() {
-		p.style['height'] = window.innerHeight - n.clientHeight - (MOBILE ? w.clientHeight : 0) + "px";
+		const top = window.innerWidth <= 768 ? n.getBoundingClientRect().bottom : n.clientHeight;
+		p.style['height'] = window.innerHeight - top - w.clientHeight + "px";
+		mobile_sync();
 	};
 
 	if (GEOGRAPHY.timeline)
@@ -770,55 +770,81 @@ function layout() {
 	set_heights();
 };
 
+function mobile_activate(v) {
+	for (const e of qsa('#mobile-switcher [bind]')) {
+		const active = e.getAttribute('bind') === v;
+		e.classList.toggle('active', active);
+		e.setAttribute('aria-pressed', active);
+	}
+};
+
+function mobile_sync() {
+	if (window.innerWidth > 768) return;
+
+	if (!qs('#right-panel').hasAttribute('closed')) return mobile_activate('outputs');
+
+	const left = qs('#left-panel');
+	const shown = getComputedStyle(left).display !== 'none' &&
+		qsa('#left-panel > div', document, true).find(e => getComputedStyle(e).display !== 'none');
+
+	mobile_activate(shown?.id || 'map');
+};
+
+function mobile_switch(v) {
+	switch (v) {
+	case 'outputs': {
+		qs('#left-panel').style.display = 'none';
+		qs('#right-panel-show').click();
+		break;
+	}
+
+	case 'map': {
+		qs('#left-panel').style.display = 'none';
+		qs('#right-panel-hide').click();
+		break;
+	}
+
+	default: {
+		left_panel(v);
+	}
+	}
+};
+
 function mobile() {
 	const switcher = qs('#mobile-switcher');
+	const tabs = [
+		['map', 'map', 'mobile_switcher.map'],
+		['cards', 'list-task', 'left_panel.drawer.active_layers'],
+		['controls', 'plus-lg', 'left_panel.drawer.add_layers'],
+		['geographies', 'globe', 'left_panel.drawer.geographies'],
+		['outputs', 'pie-chart', 'right_panel.header.title'],
+	];
 
-	const map = ce('div', bi_icon('map'), { "bind": 'map', "ripple": "" });
-	const outputs = ce('div', bi_icon('pie-chart'), { "bind": 'outputs', "ripple": "" });
+	for (const [bind, icon, label] of tabs) {
+		const e = ce('button', bi_icon(icon), {
+			"bind":         bind,
+			"ripple":       "",
+			"type":         'button',
+			"title":        t(window.LOCALE, label),
+			"data-t-title": label,
+			"aria-pressed": 'false',
+		});
 
-	const tabs = [map, outputs];
-
-	function mobile_switch(v) {
-		switch (v) {
-		case 'controls':{
-			for (const e of ['#left-panel'])
-				qs(e).style.display = '';
-
-			for (const e of ['#right-panel'])
-				qs(e).style.display = 'none';
-
-			break;
-		}
-
-		case 'outputs': {
-			qs('#left-panel').style.display = 'none';
-			qs('#right-panel-show').click();
-
-			break;
-		}
-
-		case 'map':
-		default: {
-			qs('#right-panel-hide').click();
-			qs('#left-panel').style.display = '';
-
-			break;
-		}
-		}
-	};
-
-	for (const e of tabs) {
-		e.onclick = function() {
-			for (const t of tabs) t.classList.remove('active');
-
-			mobile_switch(this.getAttribute('bind'));
-			e.classList.add('active');
-		};
-
+		e.onclick = () => mobile_switch(bind);
 		switcher.append(e);
 	}
 
-	map.click();
+	qs('#right-panel-show').addEventListener('click', () => {
+		if (window.innerWidth > 768) return;
+		qs('#left-panel').style.display = 'none';
+		mobile_activate('outputs');
+	});
+
+	qs('#right-panel-hide').addEventListener('click', () => {
+		if (window.innerWidth <= 768) mobile_activate('map');
+	});
+
+	mobile_switch('map');
 };
 
 export function left_panel(t) {
@@ -839,13 +865,20 @@ export function left_panel(t) {
 		p.style.display = '';
 
 		const i = qs('.search-input', p);
-		if (i) i.focus();
+		// On a phone, focus opens the keyboard over the panel.
+		if (i && window.innerWidth > 768) i.focus();
 
 		p.dispatchEvent(new Event('activate'));
 	}
 
 	const l = qs('#left-panel');
-	l.style.display = '';
+	if (window.innerWidth <= 768) {
+		qs('#right-panel-hide').click();
+		l.style.display = t ? 'flex' : 'none';
+		mobile_activate(t || 'map');
+	}
+	else l.style.display = '';
+
 	if (t) l.setAttribute('open', '');
 	else l.removeAttribute('open');
 

@@ -6,6 +6,7 @@ left_panel.drawer.search_features,Search Features,Caractéristiques de la recher
 left_panel.drawer.search_pois,Search POI's,Rechercher points d'intérêts,搜索兴趣点
 left_panel.drawer.points_loading,Points Loading,Chargement des points,点加载中
 left_panel.drawer.disclaimer,Disclaimer,Clause de non-responsabilité,免责声明
+mobile_switcher.map,Map,Carte,地图
 left_panel.output.generate_analysis,Generate Analysis,Générer une analyse,生成分析
 left_panel.output.about_button,About,À propos,关于
 left_panel.output.analysis_area_label,Analysis Area,Zone d'analyse,分析区域
@@ -360,8 +361,6 @@ dataset_info.contact,Contact,Contact,联系方式
 left_panel.cards.card.settings_toggle_title,Hide/Show settings,Masquer/Afficher les paramètres,隐藏/显示设置
 left_panel.cards.card.remove_dataset_title,Remove dataset,Supprimer le jeu de données,删除数据集
 left_panel.output.tiff_download_title,Download TIFF image of the current analysis,Télécharger l'image TIFF de l'analyse actuelle,下载当前分析的 TIFF 图像
-nav.desktop_required.title,Desktop Required,Ordinateur de bureau requis,需要桌面设备
-nav.desktop_required.message,Energy Access Explorer is designed for larger screens. Please open this page on a desktop or laptop computer for the best experience.,Energy Access Explorer est conçu pour les grands écrans. Veuillez ouvrir cette page sur un ordinateur de bureau ou portable pour une expérience optimale.,Energy Access Explorer 专为大屏幕设计。为获得最佳体验，请在台式机或笔记本电脑上打开此页面。
 loading.message,Loading...,Chargement...,加载中...
 loading.cancel,Cancel,Annuler,取消
 toast.dataset_error.no_host,'{{id}}' claims to have host '{{host}}'. No such DS. This is not fatal but the dataset is now disabled.,« {{id}} » prétend avoir l'hôte « {{host}} ». Aucun jeu de données de ce type. Ce n'est pas fatal mais le jeu de données est maintenant désactivé.,'{{id}}' 声称拥有主机 '{{host}}'。无此数据集。这不是致命错误，但该数据集现已禁用。

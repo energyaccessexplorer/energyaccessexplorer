@@ -57,8 +57,7 @@ body {
   transition: transform 0.3s ease;
 }
 
-body.embed nav,
-body.embed #mobile-warning {
+body.embed nav {
   display: none;
 }
 
