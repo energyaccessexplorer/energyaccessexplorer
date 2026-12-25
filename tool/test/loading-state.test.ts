@@ -11,6 +11,7 @@ import {
 	subscribe,
 	waitingOn,
 	watchdog,
+	parse_once,
 } from '../src/loading-state.ts';
 
 import type {
@@ -345,5 +346,35 @@ describe('loading-state: watchdog', () => {
 
 		work.resolve();
 		await r;
+	});
+});
+
+describe('loading-state: parse_once', () => {
+	it('joins datasets that share a source while it parses', async () => {
+		let parses = 0;
+		const source = { "parse": async () => { parses += 1; await Promise.resolve(); } };
+
+		await Promise.all([parse_once(source), parse_once(source)]);
+		assert.equal(parses, 1);
+	});
+
+	it('parses each source on its own', async () => {
+		let parses = 0;
+		const source = () => ({ "parse": () => { parses += 1; } });
+
+		await Promise.all([parse_once(source()), parse_once(source())]);
+		assert.equal(parses, 2);
+	});
+
+	it('fails every caller that joined, and lets the next one retry', async () => {
+		let parses = 0;
+		const source = { "parse": () => { parses += 1; if (parses === 1) throw new Error('offline'); } };
+
+		const joined = [parse_once(source), parse_once(source)];
+		await assert.rejects(joined[0]!);
+		await assert.rejects(joined[1]!);
+
+		await parse_once(source);
+		assert.equal(parses, 2);
 	});
 });

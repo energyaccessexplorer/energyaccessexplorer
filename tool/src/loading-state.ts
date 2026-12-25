@@ -155,6 +155,23 @@ export function load(id: string, fn: () => Promise<unknown>, role: LoadRole = 'l
 	return promise;
 };
 
+const parsing = new WeakMap<object, Promise<unknown>>();
+
+/** One parse per source at a time. load() cannot see that two datasets share
+ * one: mutants load their hosts' files, indicators their division's raster. */
+export function parse_once(source: { parse(): unknown }): Promise<unknown> {
+	const running = parsing.get(source);
+	if (running) return running;
+
+	const promise = Promise.resolve()
+		.then(() => source.parse())
+		.finally(() => parsing.delete(source));
+
+	parsing.set(source, promise);
+
+	return promise;
+};
+
 /** Waits for the layer loads running now, failed ones included. */
 export async function loadsSettled(): Promise<void> {
 	const datasets = cell().state.datasets;

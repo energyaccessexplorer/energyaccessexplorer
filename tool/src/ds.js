@@ -44,6 +44,7 @@ import {
 
 import {
 	load as dataset_load,
+	parse_once,
 } from './loading-state.js';
 
 import {
@@ -815,7 +816,7 @@ export default class DS {
 		}
 
 		if (maybe(this, arg))
-			await this[arg].parse();
+			await parse_once(this[arg]);
 		else
 			throw new Error(`Loading Error: '${this.id}' tried to load '${arg}', but failed`);
 	};
