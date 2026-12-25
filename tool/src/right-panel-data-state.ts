@@ -43,6 +43,8 @@ export type {
  * view, which has no such counterpart.
  */
 export interface LayerEntry {
+	/** Dataset id. Absent on rows that belong to no layer (coordinates, divisions). */
+	readonly id?: string;
 	readonly label: string;
 	readonly value: string | number | null;
 	readonly rawValue: string | number | null;
@@ -50,6 +52,10 @@ export interface LayerEntry {
 	readonly unit?: string | null;
 	readonly aggregation?: string | null;
 	readonly subordinate?: boolean;
+	/** The category's presentation when it was applied to `value` (utils.js
+	 * apply_presentation), and the class range a 'class_scale' one reads on. */
+	readonly presentation?: string;
+	readonly scale?: string;
 }
 
 /**
@@ -59,8 +65,12 @@ export interface LayerEntry {
  * so its snake_case keys stay as-is; toLayerEntries converts to LayerEntry.
  * Rows also carry key/has_info_button/has_subordinates — the Data tab
  * ignores those, and map-info renders them from its own copy of the rows.
+ * The dataset id is `id` on build_detailed_data() rows and `dataset_id` on
+ * area_info() ones.
  */
 export interface DetailedDatum {
+	readonly id?: string;
+	readonly dataset_id?: string;
 	readonly label: string;
 	readonly value: string | number | null;
 	readonly raw_value: string | number | null;
@@ -68,11 +78,14 @@ export interface DetailedDatum {
 	readonly unit?: string | null;
 	readonly aggregation?: string | null;
 	readonly subordinate?: boolean;
+	readonly presentation?: string | null;
+	readonly scale?: string | null;
 }
 
 /** Converts legacy detailedData rows to the camelCase domain shape. */
 export function toLayerEntries(rows: readonly DetailedDatum[]): LayerEntry[] {
 	return rows.map(row => ({
+		...layerId(row),
 		"label":       row.label,
 		"value":       row.value,
 		"rawValue":    row.raw_value,
@@ -80,7 +93,14 @@ export function toLayerEntries(rows: readonly DetailedDatum[]): LayerEntry[] {
 		"aggregation": row.aggregation ?? null,
 		...(row.total === undefined ? {} : { "total": row.total }),
 		...(row.subordinate === undefined ? {} : { "subordinate": row.subordinate }),
+		...(row.presentation ? { "presentation": row.presentation } : {}),
+		...(row.scale ? { "scale": row.scale } : {}),
 	}));
+}
+
+function layerId(row: DetailedDatum): { readonly id?: string } {
+	const id = row.id ?? row.dataset_id;
+	return id === undefined ? {} : { id };
 }
 
 /** One dataset's aggregates, as returned by analysis.js aggregate_layer_values. */
@@ -255,18 +275,18 @@ export function resolveAdminInfo(
 };
 
 /**
- * Legacy by_label merge from update(): drop subordinate rows and entries
- * with no value ('Not aggregated' sentinel included), index by dataset name;
- * later duplicates win.
+ * Drops subordinate rows and entries with no value ('Not aggregated' sentinel
+ * included) and indexes the rest by dataset id: display names are not unique
+ * (Kenya has two "Cropland Extent" layers). Later duplicates win.
  */
 export function indexEntries(entries: readonly LayerEntry[]): ReadonlyMap<string, LayerEntry> {
-	const byLabel = new Map<string, LayerEntry>();
+	const byId = new Map<string, LayerEntry>();
 
 	for (const e of entries) {
-		if (e.subordinate) continue;
+		if (e.subordinate || e.id === undefined) continue;
 		if (e.rawValue == null || e.rawValue === 'Not aggregated') continue;
-		byLabel.set(e.label, e);
+		byId.set(e.id, e);
 	}
 
-	return byLabel;
+	return byId;
 };

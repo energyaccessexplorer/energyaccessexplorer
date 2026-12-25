@@ -2,6 +2,7 @@ import {
 	area_type,
 	resolve_raster_value,
 	format_value_unit,
+	apply_presentation,
 	coordinates_to_raster_pixel,
 	raster_pixel_to_coordinates,
 	raster_reverse_crosswalk,
@@ -340,8 +341,6 @@ function location_entry(fields, props) {
 }
 
 function format_detail(key, label, value, raw, subordinate, dataset_id) {
-	const unit = raw.units[key];
-	const display_unit = unit === 'count' ? '' : translateUnit(window.LOCALE, unit || '');
 	// attributes_map rows are keyed by their target, which raw.values never
 	// carries (it is keyed by dataset id) — those values come from the caller.
 	const raw_value = raw.values[key] ?? (value === '' ? undefined : value);
@@ -351,23 +350,30 @@ function format_detail(key, label, value, raw, subordinate, dataset_id) {
 			"label":       label || key,
 			"value":       '-',
 			"raw_value":   raw_value,
-			"unit":        unit,
+			"unit":        raw.units[key],
 			"aggregation": raw.aggregations?.[key],
 			"subordinate": subordinate,
 			"dataset_id":  dataset_id,
 		};
 	}
 
-	const num = Number(value);
-	const formatted = Number.isFinite(num) ? num.toLocaleString(window.LOCALE) : value;
+	const category = dataset_id ? DST.get(dataset_id)?.category : null;
+	const presented = apply_presentation(category?.controls?.presentation, value, raw.units[key], category?.domain);
+	const unit = presented.unit;
+	const display_unit = unit === 'count' ? '' : translateUnit(window.LOCALE, unit || '');
+
+	const num = Number(presented.value);
+	const formatted = Number.isFinite(num) ? num.toLocaleString(window.LOCALE) : presented.value;
 	return {
-		"label":       label || key,
-		"value":       format_value_unit(formatted, display_unit),
-		"raw_value":   raw_value,
-		"unit":        unit,
-		"aggregation": raw.aggregations?.[key],
-		"subordinate": subordinate,
-		"dataset_id":  dataset_id,
+		"label":        label || key,
+		"value":        format_value_unit(formatted, display_unit),
+		"raw_value":    raw_value,
+		"unit":         unit,
+		"aggregation":  raw.aggregations?.[key],
+		"subordinate":  subordinate,
+		"dataset_id":   dataset_id,
+		"presentation": presented.presentation,
+		"scale":        presented.scale,
 	};
 }
 
@@ -744,7 +750,8 @@ function build_admin_row(item, analysis_name) {
 		...Object.fromEntries(
 			detailedData.map(data => {
 				const id = data.key || data.label;
-				const header = dataset_header(id, data.unit, data.dataset_id);
+				// raw_value is in the layer's own unit; data.unit may be a presentation's.
+				const header = dataset_header(id, raw.units[data.dataset_id] ?? data.unit, data.dataset_id);
 				return [header, data.key === "Priority score" ? data.value : data.raw_value];
 			}),
 		),

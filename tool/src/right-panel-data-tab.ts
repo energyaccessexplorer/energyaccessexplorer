@@ -31,6 +31,7 @@ import {
 import {
 	svg_pie,
 	format_value_unit,
+	apply_presentation,
 } from './utils.js';
 
 import {
@@ -127,6 +128,18 @@ const RASTER_KEYS: Record<string, string> = {
 	'People per 100k population': 'right_panel.data.descriptions.raster.per100k',
 };
 
+// Keyed by a category's controls.presentation, which outranks its unit.
+const PRESENTATION_SPECS: Record<string, DescriptionSpec> = {
+	'coverage_fraction': { "key": 'right_panel.data.descriptions.raster.coverage_pct', "family": 'share' },
+	'class_scale':       { "key": 'right_panel.data.descriptions.raster.class_scale', "family": 'average' },
+};
+
+/** What a value needs beyond its unit to pick and fill its sentence. */
+export interface Presented {
+	readonly presentation?: string | null;
+	readonly scale?: string | null;
+}
+
 /**
  * Which kind of statistic a card sentence describes. It decides the wording
  * of the whole-geography clause appended to that sentence (EAE-514):
@@ -137,6 +150,11 @@ const RASTER_KEYS: Record<string, string> = {
  *               distance), so no clause is ever appended.
  */
 export type DescriptionFamily = 'total' | 'average' | 'share' | 'none';
+
+export interface DescriptionSpec {
+	readonly key: string;
+	readonly family: DescriptionFamily;
+}
 
 // Percentages and rates: the second figure is neither a total nor an average,
 // so the shared wording says neither.
@@ -153,7 +171,10 @@ const SHARE_KEYS = new Set([
  * derives its wording from the same family, so a unit added to one of the
  * tables below picks up both automatically.
  */
-export function describe_spec(datatype: string | undefined, unit: string | undefined, aggregation: string | null | undefined): { readonly key: string; readonly family: DescriptionFamily } {
+export function describe_spec(datatype: string | undefined, unit: string | undefined, aggregation: string | null | undefined, presentation: string | null | undefined = null): DescriptionSpec {
+	const presented = presentation ? PRESENTATION_SPECS[presentation] : undefined;
+	if (presented) return presented;
+
 	if (datatype === 'points') {
 		const key = (unit ? POINTS_KEYS[unit] : undefined) ?? 'right_panel.data.descriptions.points.count';
 
@@ -194,9 +215,10 @@ export function describe_spec(datatype: string | undefined, unit: string | undef
 // <strong>2,087,149 tons</strong> for Uganda as a whole." zh ends sentences
 // with '。' instead of '.', hence the two-way strip. Callers that pass no
 // total (the deck) get the sentence unchanged.
-export function describe(datatype: string | undefined, unit: string | undefined, name: string, value: string | number, aggregation: string | null | undefined, total: string | null = null): string {
-	const sentence = t(window.LOCALE, describe_spec(datatype, unit, aggregation).key, { "name": name.toLowerCase(), value });
-	const clause = total_clause(datatype, unit, aggregation, value, total);
+export function describe(datatype: string | undefined, unit: string | undefined, name: string, value: string | number, aggregation: string | null | undefined, total: string | null = null, { presentation, scale }: Presented = {}): string {
+	const { key, family } = describe_spec(datatype, unit, aggregation, presentation);
+	const sentence = t(window.LOCALE, key, { "name": name.toLowerCase(), value, "scale": scale ?? '' });
+	const clause = total_clause(family, value, total);
 
 	return clause ? sentence.replace(/[.。]\s*$/, '') + clause : sentence;
 }
@@ -223,11 +245,8 @@ const TOTAL_CLAUSE_KEYS: Record<Exclude<DescriptionFamily, 'none'>, string> = {
  * -0.23") rather than as the mean of the cells inside it, and a reader cannot
  * tell which scope produced it (EAE-514).
  */
-function total_clause(datatype: string | undefined, unit: string | undefined, aggregation: string | null | undefined, value: string | number | null, total: string | null | undefined): string {
-	if (total == null || value == null || total === value) return '';
-
-	const { family } = describe_spec(datatype, unit, aggregation);
-	if (family === 'none') return '';
+function total_clause(family: DescriptionFamily, value: string | number | null, total: string | null | undefined): string {
+	if (family === 'none' || total == null || value == null || total === value) return '';
 
 	return t(window.LOCALE, TOTAL_CLAUSE_KEYS[family], { total, "geography": GEOGRAPHY.name });
 }
@@ -406,6 +425,7 @@ function makeCard(ds: LegacyDataset, entry: LayerEntry, adminInfo: AdminRef | nu
 			entry.value,
 			entry.aggregation ?? ds.category?.analysis?.aggregation,
 			entry.total ?? null,
+			entry,
 		);
 	} else {
 		desc.innerHTML = t(window.LOCALE, 'right_panel.data.no_data', { "name": name });
@@ -458,13 +478,13 @@ function render(state: DataState): void {
 		: null;
 	const rasterIndex = view.kind === 'location' ? view.rasterIndex : null;
 
-	const byLabel = indexEntries(entries);
+	const byId = indexEntries(entries);
 
 	setBlankState(false);
 	container.innerHTML = '';
 	container.append(make_title(admin, rasterIndex));
 	for (const ds of cards) {
-		container.append(makeCard(ds, byLabel.get(ds.name) ?? { "label": ds.name, "value": null, "rawValue": null }, admin));
+		container.append(makeCard(ds, byId.get(ds.id) ?? { "label": ds.name, "value": null, "rawValue": null }, admin));
 	}
 }
 
@@ -484,6 +504,16 @@ interface DetailedRow {
 	readonly unit: string;
 	readonly datatype: string | undefined;
 	readonly aggregation: string | null;
+	readonly presentation: string | null;
+	readonly scale: string | null;
+}
+
+interface AggregateDisplay {
+	readonly value: number | string;
+	readonly unit: string;
+	readonly display: string;
+	readonly presentation: string | null;
+	readonly scale: string | null;
 }
 
 /**
@@ -492,7 +522,7 @@ interface DetailedRow {
  * its dataset. Shared by the analysed-area rows and their whole-geography
  * counterparts so both sides round and label identically.
  */
-function aggregate_display(layer: AggregatedLayer, id: string): { readonly value: number | string; readonly unit: string; readonly display: string } | null {
+function aggregate_display(layer: AggregatedLayer, id: string): AggregateDisplay | null {
 	const areaResult = layer.areas?.[0]?.result;
 	if (!areaResult) return null;
 
@@ -509,11 +539,14 @@ function aggregate_display(layer: AggregatedLayer, id: string): { readonly value
 		unit = resolve_unit(layer, DST.get(id), value);
 	}
 
-	const num = Number(value);
-	const formatted = Number.isFinite(num) ? num.toLocaleString(window.LOCALE) : String(value);
-	const displayUnit: string = unit === 'count' ? '' : translateUnit(window.LOCALE, unit);
+	const category = (DST.get(id) as LegacyDataset | undefined)?.category;
+	const presented = apply_presentation(category?.controls?.presentation, value, unit, category?.domain);
 
-	return { value, unit, "display": format_value_unit(formatted, displayUnit) };
+	const num = Number(presented.value);
+	const formatted = Number.isFinite(num) ? num.toLocaleString(window.LOCALE) : String(presented.value);
+	const displayUnit: string = presented.unit === 'count' ? '' : translateUnit(window.LOCALE, presented.unit);
+
+	return { ...presented, "display": format_value_unit(formatted, displayUnit) };
 }
 
 /**
@@ -537,13 +570,15 @@ export function build_detailed_data(layerData: AggregatedLayerData, totals: Aggr
 		const datatype = (DST.get(id) as { readonly category?: { readonly datatype?: string } } | undefined)?.category?.datatype;
 
 		rows.push({
-			"id":          id,
-			"label":       layer.name,
-			"value":       area.display,
-			"raw_value":   area.value,
-			"unit":        area.unit,
-			"datatype":    datatype,
-			"aggregation": layer.aggregation ?? null,
+			"id":           id,
+			"label":        layer.name,
+			"value":        area.display,
+			"raw_value":    area.value,
+			"unit":         area.unit,
+			"datatype":     datatype,
+			"aggregation":  layer.aggregation ?? null,
+			"presentation": area.presentation,
+			"scale":        area.scale,
 			...(whole ? { "total": whole.display } : {}),
 		});
 	}

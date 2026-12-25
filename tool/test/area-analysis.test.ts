@@ -26,6 +26,7 @@ g['window'] = {
 	} },
 };
 g['EAE'] = g['window'].EAE;
+g['reportError'] = () => {};
 g['OUTLINE'] = { "raster": { "width": 3 } };
 g['GEOGRAPHY'] = {
 	"envelope":   [0, -1, 1, 1],
@@ -33,6 +34,7 @@ g['GEOGRAPHY'] = {
 };
 
 const area_analysis: any = await import('../src/area-analysis.js');
+const { cell: analysis_cell, resultKey } = await import('../src/analysis-state.ts');
 
 describe('area analysis table rows', () => {
 	it('sorts lazily-created raster coordinates as numbers without building rows', async () => {
@@ -65,5 +67,33 @@ describe('area analysis table rows', () => {
 			"Province": 'Province A',
 			"District": 'District B',
 		});
+	});
+
+	it('labels an area row with the unit its raw value is in', () => {
+		const cropland = {
+			"id":       'cropland',
+			"name":     'Cropland Extent',
+			"on":       true,
+			"category": { "name": 'cropland', "unit": 'Cropland', "controls": { "presentation": 'coverage_fraction' } },
+		};
+
+		g['GEOGRAPHY'].divisions = [{ "name": 'Country' }, { "name": 'Province' }];
+		g['DST'] = new Map([['cropland', cropland]]);
+		g['STATE'] = { "index": 'eai', "variant": 1, "datasets": [cropland] };
+
+		analysis_cell().update((s: any) => ({
+			...s,
+			"results": {
+				[resultKey('eai', 1 as any, null)]: {
+					"key":    { "index": 'eai', "tier": 1, "subdiv": null },
+					"result": { "areas": { "7": { "values": { "cropland": { "type": 'raster', "value": 0.7 } } } } },
+				},
+			},
+		}));
+
+		const [row] = [...area_analysis.generate_rows([{ "id": 7, "name": 'Province A', "priority": NaN }], false, 'EAI')];
+
+		assert.equal(row['Cropland Extent - Cropland'], 0.7);
+		assert.equal('Cropland Extent - %' in row, false);
 	});
 });

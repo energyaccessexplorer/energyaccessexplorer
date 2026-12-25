@@ -197,6 +197,27 @@ describe('right-panel-data-state: toLayerEntries', () => {
 		assert.deepEqual(mapped, { "label": 'a', "value": 'A', "rawValue": 'x', "unit": null, "aggregation": null });
 	});
 
+	it('reads the dataset id from either producer', () => {
+		const [aggregate, clicked] = toLayerEntries([
+			{ "id": 'x', "label": 'a', "value": 'A', "raw_value": 1 },
+			{ "dataset_id": 'x', "label": 'a', "value": 'A', "raw_value": 1 },
+		]);
+
+		assert.equal(aggregate?.id, 'x');
+		assert.equal(clicked?.id, 'x');
+	});
+
+	it('carries the presentation and its scale only when one was applied', () => {
+		const [scaled, plain] = toLayerEntries([
+			{ "label": 'a', "value": '4', "raw_value": 4, "presentation": 'class_scale', "scale": '1–5' },
+			{ "label": 'b', "value": '4', "raw_value": 4, "presentation": null, "scale": null },
+		]);
+
+		assert.equal(scaled?.presentation, 'class_scale');
+		assert.equal(scaled?.scale, '1–5');
+		assert.equal('presentation' in (plain ?? {}), false);
+	});
+
 	it('carries the whole-geography total when the row has one', () => {
 		const [withTotal, withoutTotal] = toLayerEntries([
 			{ "label": 'a', "value": '729 tons', "raw_value": 729, "total": '2,087,149 tons' },
@@ -239,23 +260,34 @@ describe('right-panel-data-state: resolveAdminInfo', () => {
 });
 
 describe('right-panel-data-state: indexEntries', () => {
-	it('indexes value-bearing, non-subordinate entries by label', () => {
-		const byLabel = indexEntries([
-			entry({ "label": 'a' }),
-			entry({ "label": 'b', "subordinate": true }),
-			entry({ "label": 'c', "rawValue": null }),
-			entry({ "label": 'd', "rawValue": 'Not aggregated' }),
+	it('indexes value-bearing, non-subordinate entries by dataset id', () => {
+		const byId = indexEntries([
+			entry({ "id": 'a' }),
+			entry({ "id": 'b', "subordinate": true }),
+			entry({ "id": 'c', "rawValue": null }),
+			entry({ "id": 'd', "rawValue": 'Not aggregated' }),
+			entry(),
 		]);
 
-		assert.deepEqual([...byLabel.keys()], ['a']);
+		assert.deepEqual([...byId.keys()], ['a']);
 	});
 
-	it('keeps later duplicates (legacy Map behaviour)', () => {
-		const byLabel = indexEntries([
-			entry({ "label": 'a', "value": 'old' }),
-			entry({ "label": 'a', "value": 'new' }),
+	it('keeps layers that share a display name apart', () => {
+		const byId = indexEntries([
+			entry({ "id": 'croplandcover-extent', "label": 'Cropland Extent', "value": '70%' }),
+			entry({ "id": 'crops-water-use', "label": 'Cropland Extent', "value": '4' }),
 		]);
 
-		assert.equal(byLabel.get('a')?.value, 'new');
+		assert.equal(byId.get('croplandcover-extent')?.value, '70%');
+		assert.equal(byId.get('crops-water-use')?.value, '4');
+	});
+
+	it('keeps later duplicates', () => {
+		const byId = indexEntries([
+			entry({ "id": 'a', "value": 'old' }),
+			entry({ "id": 'a', "value": 'new' }),
+		]);
+
+		assert.equal(byId.get('a')?.value, 'new');
 	});
 });
