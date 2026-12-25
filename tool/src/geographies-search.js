@@ -53,12 +53,19 @@ function trigger(value) {
 	resultsinfo.innerText = l ? l + " results" : t(window.LOCALE, 'left_panel.geographies_search.default_info');
 };
 
-export async function load(x,y) {
-	const fs = maybe(GEOGRAPHY.divisions, x, 'vectors', 'data', 'features');
-	if (!fs) return;
+function find(x,y) {
+	return maybe(GEOGRAPHY.divisions, x, 'vectors', 'data', 'features')?.find(f => f['id'] === y);
+};
 
-	const geometry = fs.find(f => f['id'] === y);
-	if (geometry) mapbox_fit(geojsonExtent(geometry), true);
+export function exists(x,y) {
+	return Boolean(find(x, y));
+};
+
+export async function load(x, y, animate = true) {
+	if (!maybe(GEOGRAPHY.divisions, x, 'vectors', 'data', 'features')) return;
+
+	const geometry = find(x, y);
+	if (geometry) mapbox_fit(geojsonExtent(geometry), animate);
 
 	const d = GEOGRAPHY.divisions[x];
 	await d.load('vectors');

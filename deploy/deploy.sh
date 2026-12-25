@@ -924,6 +924,7 @@ do_tool() {
     printf 'MAPBOX_TOKEN = "%s"\n' "$(require .tool.mapbox_token)"
     printf 'MAPBOX_THEME = "%s"\n' "$(require .tool.mapbox_theme)"
     printf 'DEPLOYMENT = "%s"\n' "$(require .tool.deployment)"
+    printf 'EMBED_ORIGINS = "%s"\n' "$(jq -r '.tool.embed_origins // ""' "$ENV_FILE")"
   } >"$src/.env"
   deps_restore tool "$src/dist/lib"
   (cd "$src" && bmake deps reconfig build "env=${env_name}") || die "tool: build failed"

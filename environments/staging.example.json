@@ -41,6 +41,7 @@
     "world": "${EAE_TOOL_WORLD}",
     "mapbox_token": "${EAE_TOOL_MAPBOX_TOKEN}",
     "mapbox_theme": "${EAE_TOOL_MAPBOX_THEME}",
+    "embed_origins": "${EAE_TOOL_EMBED_ORIGINS:-}",
     "force_reload": "${EAE_TOOL_FORCE_RELOAD:-}"
   },
   "admin": {

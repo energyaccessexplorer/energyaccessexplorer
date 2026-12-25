@@ -37,6 +37,10 @@ STORAGE_URL ?= "${SUPABASE_URL:S/"//g}/storage/v1/object/public/paver-outputs/En
 # from the hostname.
 DEPLOYMENT ?= ""
 
+# The sites that may drive an embedded tool, comma separated
+# (docs/embed-mode.md); empty lets none.
+EMBED_ORIGINS ?= ""
+
 DIST = ./dist
 SRC = ./src
 BIN = ./bin
@@ -237,6 +241,8 @@ build-a:
 		${JS}/translate.js \
 		${JS}/toast.js \
 		${JS}/filtered.js \
+		${JS}/state-values.js \
+		${JS}/embed.js \
 		${JS}/a.js \
 		${DIST}/a/
 
@@ -388,6 +394,7 @@ reconfig:
 		| jq '.storage = ${STORAGE_URL}' \
 		| jq '.mapbox_token = ${MAPBOX_TOKEN}' \
 		| jq '.mapbox_theme = ${MAPBOX_THEME}' \
+		| jq '.embed_origins = ${EMBED_ORIGINS}' \
 		| jq 'if ${DEPLOYMENT} == "" then . else .deployment = ${DEPLOYMENT} end' \
 		>> "$$tmp" && \
 	printf ';\n' >> "$$tmp" && \

@@ -169,6 +169,7 @@ let
     EAE_TOOL_WORLD = "{supabase_url}/rest/v1";
     EAE_TOOL_MAPBOX_TOKEN = "dummy";
     EAE_TOOL_MAPBOX_THEME = "dummy";
+    EAE_TOOL_EMBED_ORIGINS = "";
     EAE_TOOL_FORCE_RELOAD = "";
     EAE_ADMIN_UPLOAD = "dummy";
     EAE_ADMIN_UPLOAD_BUCKET = "dummy";

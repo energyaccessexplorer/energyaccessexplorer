@@ -424,11 +424,17 @@ function renderFiltersToggle(state: TimelineState): void {
 	}
 
 	checkbox.checked = state.filters.enabled;
-	checkbox.onchange = () => {
-		actions.setFilterEnabled(cell(), checkbox.checked);
-		renderFiltered(cell().state);
-		COMMIT();
-	};
+	checkbox.onchange = () => set_criteria_mask(checkbox.checked);
+};
+
+/** "Show only the areas that meet all the criteria", as its checkbox does. */
+export function set_criteria_mask(enabled: boolean): void {
+	actions.setFilterEnabled(cell(), enabled);
+
+	const state = cell().state;
+	renderFiltersToggle(state);
+	renderFiltered(state);
+	COMMIT();
 };
 
 // STATE.timeline <-> cell.year bridge: the legacy per-geography selected

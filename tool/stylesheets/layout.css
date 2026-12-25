@@ -57,6 +57,15 @@ body {
   transition: transform 0.3s ease;
 }
 
+body.embed nav,
+body.embed #mobile-warning {
+  display: none;
+}
+
+body.embed #right-panel {
+  height: 100%;
+}
+
 #right-panel-header,
 #right-panel-footer {
   flex-shrink: 0;
