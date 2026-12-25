@@ -3,40 +3,74 @@
 }
 
 @media (max-width: 768px) {
+  #playground {
+    overflow: hidden;
+  }
+
   #drawer {
     display: none;
   }
 
   #left-panel {
-    min-width: unset;
+    position: absolute;
+    inset: 0;
+    min-width: 0;
     width: 100%;
-    z-index: 1;
+    height: 100%;
+    z-index: 4;
     display: none;
   }
 
   #left-panel[open] {
     max-width: 100%;
-    min-width: unset;
+    min-width: 0;
   }
 
   .search-panel {
-    min-width: unset;
-    max-width: unset;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 0;
   }
 
   .search-input {
-    display: none;
+    display: block;
+    width: 100%;
+    flex-shrink: 0;
+  }
+
+  .search-results {
+    box-sizing: border-box;
+    min-height: 0;
   }
 
   #right-panel {
     width: 100%;
     position: absolute;
-    overflow-y: scroll;
-    height: inherit;
+    height: 100%;
+    z-index: 5;
+  }
+
+  #right-panel[closed] {
+    visibility: hidden;
+  }
+
+  #controls .search-results {
+    flex-flow: column nowrap;
   }
 
   #controls-tabs {
-    display: none;
+    display: flex;
+    flex-shrink: 0;
+    overflow-x: auto;
+  }
+
+  .controls-branch-tab {
+    flex-shrink: 0;
+  }
+
+  #controls-contents {
+    min-height: 0;
+    overflow-y: auto;
   }
 
   #mobile-switcher {
@@ -45,14 +79,20 @@
     justify-content: space-evenly;
   }
 
-  #mobile-switcher > div {
+  #mobile-switcher > button {
     flex: 1;
+    min-width: 0;
+    min-height: 44px;
     text-align: center;
-    padding: 12px;
+    padding: 12px 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--the-color);
     fill: var(--the-color);
   }
 
-  #mobile-switcher > div.active {
+  #mobile-switcher > button.active {
     background-color: #dedede;
   }
 
@@ -72,5 +112,11 @@
     margin: 1em 0 !important;
     width: 100% !important;
     max-width: unset;
+  }
+
+  dialog.modal content {
+    box-sizing: border-box;
+    width: 100% !important;
+    max-width: 100%;
   }
 }
