@@ -2008,7 +2008,7 @@ smoke() {
 
     for path in "/" "/login/" "/tool/s/" "/admin/"; do
       tries=0
-      until code=$(curl -sS -o /dev/null -w '%{http_code}' -m 10 \
+      until code=$(curl -sSL -o /dev/null -w '%{http_code}' -m 10 \
         "${ORIGIN}${path}?verify=$(date +%s)" 2>/dev/null) && [ "$code" = 200 ]; do
         tries=$((tries + 1))
         [ "$tries" -lt 18 ] || break
