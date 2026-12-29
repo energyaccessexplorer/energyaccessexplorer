@@ -423,6 +423,11 @@ export const model = {
 					"hint":     "Date of the dataset content. Timeline uses this.",
 				},
 
+				"latest_available": {
+					"type": "boolean",
+					"hint": "Tick this if no newer data exists for this topic, even if the dataset is old. Its age then does not lower the confidence score. Please also say so in the cautions.",
+				},
+
 				"publication_date": {
 					"type":     "string",
 					"pattern":  "^[0-9]{4}$",
@@ -576,8 +581,12 @@ export const model = {
 						let metadata;
 						if (!r[0] || !(metadata = r[0]['metadata'])) return;
 
-						for (const k in metadata)
-							metadatadetails.querySelector(`[name=${k}]`).value = metadata[k];
+						for (const k in metadata) {
+							const field = metadatadetails.querySelector(`[name=${k}]`);
+
+							if (field.type === 'checkbox') field.checked = metadata[k] === true;
+							else field.value = metadata[k];
+						}
 					});
 			};
 

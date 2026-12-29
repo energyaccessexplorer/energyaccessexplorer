@@ -184,6 +184,8 @@ build-a:
 		${JS}/analysis-state.js \
 		${JS}/area-scores.js \
 		${JS}/cards.js \
+		${JS}/confidence.js \
+		${JS}/confidence-config.js \
 		${JS}/config.js \
 		${JS}/controls.js \
 		${JS}/search.js \

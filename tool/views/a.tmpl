@@ -245,6 +245,14 @@
             <span class="location-coordinates"></span>
             <span class="location-priority-badge"></span>
           </div>
+          <div class="location-confidence" style="display: none;">
+            <span class="location-confidence-name" data-t="right_panel.prioritization.confidence.title">Confidence score</span>
+            <button class="button-icon button-info button-about">
+              <span data-t="left_panel.cards.card.about_button">About</span>
+              <i class="bi bi-info-circle"></i>
+            </button>
+            <span class="location-confidence-badge"></span>
+          </div>
           <div class="location-area-type">
             <i class="bi bi-record-circle"></i>
             <span></span>
@@ -605,6 +613,19 @@
     <br>
     <h4 bind="ani.name"></h4>
     <p bind="ani.explain"></p>
+
+    <br><div style="border-bottom: 1px solid lightgray;"></div><br><br>
+
+    <h3 data-t="modal.eae_info.confidence.title">Confidence score</h3>
+    <p data-t="modal.eae_info.confidence.body"></p>
+
+    <br>
+    <h4 data-t="modal.eae_info.confidence.considers.title">What it considers</h4>
+    <p data-t="modal.eae_info.confidence.considers.body"></p>
+
+    <br>
+    <h4 data-t="modal.eae_info.confidence.reading.title">How to read it</h4>
+    <p data-t="modal.eae_info.confidence.reading.body"></p>
 
     <br><div style="border-bottom: 1px solid lightgray;"></div><br><br>
 

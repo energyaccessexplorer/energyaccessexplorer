@@ -1,0 +1,213 @@
+geography,dataset,id,variant,freshness,source,methodology,accuracy,provenance,coverage,status,score,band,source_type,simulated,completeness_flags
+Uganda,crops-irrigated (03cad78f),03cad78f-ffce-4c10-9d15-6ca6a3597c96,reuse,2.5,3.4,4,3,4.4,1,scored,69.2,Medium-high,secondary,confirmed,
+Uganda,crops-irrigated (03cad78f),03cad78f-ffce-4c10-9d15-6ca6a3597c96,once,2.5,3,4,3,5,1,scored,70,Medium-high,secondary,confirmed,
+Uganda,lc-class-forest (0bca76c9),0bca76c9-8c25-473f-82d5-a3ba77836d3d,reuse,3.5,4.1,4,3,4.4,1,scored,76,Medium-high,secondary,possible,publication_date:publication_before_content
+Uganda,lc-class-forest (0bca76c9),0bca76c9-8c25-473f-82d5-a3ba77836d3d,once,3.5,4,4,3,5,1,scored,78,Medium-high,secondary,possible,publication_date:publication_before_content
+Uganda,crops (0be350f6),0be350f6-37ba-4801-a85d-dcf5aded89ab,reuse,2.5,3.4,4,3,4.4,1,scored,69.2,Medium-high,secondary,confirmed,
+Uganda,crops (0be350f6),0be350f6-37ba-4801-a85d-dcf5aded89ab,once,2.5,3,4,3,5,1,scored,70,Medium-high,secondary,confirmed,
+Uganda,population-density (2d03d527),2d03d527-6679-4f80-9f31-ca241e3b0dc5,reuse,3.5,3.4,4,3,4.4,1,scored,73.2,Medium-high,secondary,confirmed,
+Uganda,population-density (2d03d527),2d03d527-6679-4f80-9f31-ca241e3b0dc5,once,3.5,3,4,3,5,1,scored,74,Medium-high,secondary,confirmed,
+Uganda,outline (33918aef),33918aef-e90e-4279-a6a7-7e21a455e5a1,reuse,4.5,4.1,4,3,4.4,1,scored,80,Medium-high,secondary,none,
+Uganda,outline (33918aef),33918aef-e90e-4279-a6a7-7e21a455e5a1,once,4.5,4,4,3,5,1,scored,82,Medium-high,secondary,none,
+Uganda,lc-class-urban (36417615),36417615-0fde-4fa2-9d8e-6b4c89708d18,reuse,3.5,4.1,4,3,4.4,1,scored,76,Medium-high,secondary,possible,publication_date:publication_before_content
+Uganda,lc-class-urban (36417615),36417615-0fde-4fa2-9d8e-6b4c89708d18,once,3.5,4,4,3,5,1,scored,78,Medium-high,secondary,possible,publication_date:publication_before_content
+Uganda,relative-wealth-index (45ada3b1),45ada3b1-dba0-4a2b-86fc-3cb99458a235,reuse,3,4.1,4.3,3.3,4.4,1,scored,76.4,Medium-high,secondary,possible,
+Uganda,relative-wealth-index (45ada3b1),45ada3b1-dba0-4a2b-86fc-3cb99458a235,once,3,4,4.3,3,5,1,scored,77.2,Medium-high,secondary,possible,
+Uganda,lc-class-crops (630e489b),630e489b-013c-4c9a-984d-5dc82dd77d29,reuse,3.5,4.1,4,3,4.4,1,scored,76,Medium-high,secondary,possible,publication_date:publication_before_content
+Uganda,lc-class-crops (630e489b),630e489b-013c-4c9a-984d-5dc82dd77d29,once,3.5,4,4,3,5,1,scored,78,Medium-high,secondary,possible,publication_date:publication_before_content
+Uganda,health (6adb67b1),6adb67b1-b116-4be6-aad5-c6cc6708a7cf,reuse,4,4.1,4,,4.4,0.8,scored,82.5,Medium-high,secondary,possible,cautions:license_text_in_cautions
+Uganda,health (6adb67b1),6adb67b1-b116-4be6-aad5-c6cc6708a7cf,once,4,4,4,,5,0.8,scored,85,High,secondary,possible,cautions:license_text_in_cautions
+Uganda,nighttime-lights (7e10f105),7e10f105-5c26-48aa-b601-4f8c738b3118,reuse,5,4,4,,5,0.8,scored,90,High,secondary,none,cautions:missing
+Uganda,nighttime-lights (7e10f105),7e10f105-5c26-48aa-b601-4f8c738b3118,once,5,4,4,,5,0.8,scored,90,High,secondary,none,cautions:missing
+Uganda,powerplants (9cb9d5f9),9cb9d5f9-62b9-4695-8e5b-6c5e6ed4fe1e,reuse,5,4.1,4,3,4.4,1,scored,82,Medium-high,secondary,none,
+Uganda,powerplants (9cb9d5f9),9cb9d5f9-62b9-4695-8e5b-6c5e6ed4fe1e,once,5,4,4,3,5,1,scored,84,High,secondary,none,
+Uganda,lc-class-wetlands (a005993b),a005993b-a59e-4e5e-a85d-c0cc89af1f5e,reuse,3.5,4.1,4,,4.4,0.8,scored,80,Medium-high,secondary,possible,cautions:missing publication_date:publication_before_content
+Uganda,lc-class-wetlands (a005993b),a005993b-a59e-4e5e-a85d-c0cc89af1f5e,once,3.5,4,4,,5,0.8,scored,82.5,Medium-high,secondary,possible,cautions:missing publication_date:publication_before_content
+Uganda,crops-rainfed (a286e244),a286e244-aafb-4d5d-8e33-72f4ab734c59,reuse,2.5,3.4,4,3,4.4,1,scored,69.2,Medium-high,secondary,confirmed,
+Uganda,crops-rainfed (a286e244),a286e244-aafb-4d5d-8e33-72f4ab734c59,once,2.5,3,4,3,5,1,scored,70,Medium-high,secondary,confirmed,
+Uganda,protected-areas (a5e8d274),a5e8d274-1290-49a3-9568-2ecbcab58bdc,reuse,5,4,4,3,5,1,scored,84,High,secondary,none,license:missing
+Uganda,protected-areas (a5e8d274),a5e8d274-1290-49a3-9568-2ecbcab58bdc,once,5,4,4,3,5,1,scored,84,High,secondary,none,license:missing
+Uganda,distribution-substations (b17c73c2),b17c73c2-5786-4e75-a3a6-bdbd3507c39a,reuse,4.5,4.1,4,3,4.4,1,scored,80,Medium-high,secondary,none,
+Uganda,distribution-substations (b17c73c2),b17c73c2-5786-4e75-a3a6-bdbd3507c39a,once,4.5,4,4,3,5,1,scored,82,Medium-high,secondary,none,
+Uganda,ghi (bab58981),bab58981-6a6f-4f6f-855d-4c4ae42bddf8,reuse,4.5,4.1,4,3,4.4,1,scored,80,Medium-high,secondary,none,
+Uganda,ghi (bab58981),bab58981-6a6f-4f6f-855d-4c4ae42bddf8,once,4.5,4,4,3,5,1,scored,82,Medium-high,secondary,none,
+Uganda,minigrids (c84393d0),c84393d0-d246-4c66-a53b-32f3b190e647,reuse,4.5,4.1,4,3,5,1,scored,82.4,Medium-high,secondary,none,
+Uganda,minigrids (c84393d0),c84393d0-d246-4c66-a53b-32f3b190e647,once,4.5,4,4,3,5,1,scored,82,Medium-high,secondary,none,
+Uganda,admin-tiers (cedbfde9),cedbfde9-5d72-435a-87bf-6a240bfc16dc,reuse,3.5,,,,,0.2,insufficient_metadata,,,unknown,none,license:missing learn_more_url:missing cautions:missing sources:missing suggested_citation:missing description:missing
+Uganda,admin-tiers (cedbfde9),cedbfde9-5d72-435a-87bf-6a240bfc16dc,once,3.5,,,,,0.2,insufficient_metadata,,,unknown,none,license:missing learn_more_url:missing cautions:missing sources:missing suggested_citation:missing description:missing
+Uganda,lc-cover-shrub (da81abcd),da81abcd-7947-48b0-acf1-5c270adbb5b3,reuse,3.5,4.1,4,,4.4,0.8,scored,80,Medium-high,secondary,possible,cautions:missing publication_date:publication_before_content
+Uganda,lc-cover-shrub (da81abcd),da81abcd-7947-48b0-acf1-5c270adbb5b3,once,3.5,4,4,,5,0.8,scored,82.5,Medium-high,secondary,possible,cautions:missing publication_date:publication_before_content
+Uganda,lc-class-water (e15d134f),e15d134f-cec4-4f69-8606-24e66a7c74ee,reuse,3.5,4.1,4,,4.4,0.8,scored,80,Medium-high,secondary,possible,cautions:missing publication_date:publication_before_content
+Uganda,lc-class-water (e15d134f),e15d134f-cec4-4f69-8606-24e66a7c74ee,once,3.5,4,4,,5,0.8,scored,82.5,Medium-high,secondary,possible,cautions:missing publication_date:publication_before_content
+Uganda,county,65dcf4e6-aea0-43b8-98f9-f7f86c310ad1,reuse,4.5,4.13,,3,4.4,0.8,scored,80.1,Medium-high,secondary,none,learn_more_url:missing
+Uganda,county,65dcf4e6-aea0-43b8-98f9-f7f86c310ad1,once,4.5,4,,3,5,0.8,scored,82.5,Medium-high,secondary,none,learn_more_url:missing
+Uganda,distribution-lines,e3ed524b-d372-43a5-9086-55ec0aa86208,reuse,4.5,4.1,4,3,4.4,1,scored,80,Medium-high,secondary,none,
+Uganda,distribution-lines,e3ed524b-d372-43a5-9086-55ec0aa86208,once,4.5,4,4,3,5,1,scored,82,Medium-high,secondary,none,
+Uganda,distribution-planned,47b311b4-540b-40f5-883a-b69a4f4c7d48,reuse,4.5,4.1,4,3,4.4,1,scored,80,Medium-high,secondary,none,
+Uganda,distribution-planned,47b311b4-540b-40f5-883a-b69a4f4c7d48,once,4.5,4,4,3,5,1,scored,82,Medium-high,secondary,none,
+Uganda,district,d461659b-af30-4b71-84ed-24c8e5bbffa9,reuse,4.5,4.13,,3,4.4,0.8,scored,80.1,Medium-high,secondary,none,learn_more_url:missing
+Uganda,district,d461659b-af30-4b71-84ed-24c8e5bbffa9,once,4.5,4,,3,5,0.8,scored,82.5,Medium-high,secondary,none,learn_more_url:missing
+Uganda,district-lighting-electricity-grid,c90af00e-dfe0-407e-b522-f8f6910ad1ca,reuse,4.5,4.1,4.3,3,4.4,1,scored,81.2,Medium-high,secondary,none,
+Uganda,district-lighting-electricity-grid,c90af00e-dfe0-407e-b522-f8f6910ad1ca,once,4.5,4,4.3,3,5,1,scored,83.2,Medium-high,secondary,none,
+Uganda,district-lighting-electricity-solar,b193d3bc-197b-4c8d-b2af-4e78d0ad9cf4,reuse,4.5,4.1,4.3,3,4.4,1,scored,81.2,Medium-high,secondary,none,
+Uganda,district-lighting-electricity-solar,b193d3bc-197b-4c8d-b2af-4e78d0ad9cf4,once,4.5,4,4.3,3,5,1,scored,83.2,Medium-high,secondary,none,
+Uganda,education-facilities,9f54d484-535c-4443-a2b5-ae3c2b401861,reuse,5,3.4,4,2,4.4,1,scored,75.2,Medium-high,crowd_sourced,none,
+Uganda,education-facilities,9f54d484-535c-4443-a2b5-ae3c2b401861,once,5,3,4,2,5,1,scored,76,Medium-high,crowd_sourced,none,
+Uganda,finance-services,23a7f6fe-cbb1-4e09-90ab-6e97a2886cee,reuse,5,3.4,4,2,4.4,1,scored,75.2,Medium-high,crowd_sourced,none,
+Uganda,finance-services,23a7f6fe-cbb1-4e09-90ab-6e97a2886cee,once,5,3,4,2,5,1,scored,76,Medium-high,crowd_sourced,none,
+Uganda,investment-prospectus-projects-uganda,2bdfbef0-5465-4fc4-a34e-e5416e95ff1a,reuse,5,4.8,4.3,3,4.4,1,scored,86,High,primary,none,
+Uganda,investment-prospectus-projects-uganda,2bdfbef0-5465-4fc4-a34e-e5416e95ff1a,once,5,5,4.3,3,5,1,scored,89.2,High,primary,none,
+Uganda,landforms,ad364211-7aea-4dda-871f-d2d08e637ca6,reuse,4,3.3,4.3,3,4.4,1,scored,76,Medium-high,secondary,confirmed,license:missing
+Uganda,landforms,ad364211-7aea-4dda-871f-d2d08e637ca6,once,4,3,4.3,3,5,1,scored,77.2,Medium-high,secondary,confirmed,license:missing
+Uganda,region,2c6f2c4b-a832-4592-9548-0f06d2432615,reuse,4.5,4.13,,3,4.4,0.8,scored,80.1,Medium-high,secondary,none,learn_more_url:missing
+Uganda,region,2c6f2c4b-a832-4592-9548-0f06d2432615,once,4.5,4,,3,5,0.8,scored,82.5,Medium-high,secondary,none,learn_more_url:missing
+Uganda,subcounty,62a21eff-f58c-4783-85bd-62dd73df5dd1,reuse,4.5,4.13,,3,4.4,0.8,scored,80.1,Medium-high,secondary,none,learn_more_url:missing
+Uganda,subcounty,62a21eff-f58c-4783-85bd-62dd73df5dd1,once,4.5,4,,3,5,0.8,scored,82.5,Medium-high,secondary,none,learn_more_url:missing
+Uganda,subregion,894f2be2-9010-44bc-8ce0-33ed5740a710,reuse,4.5,4.13,,3,4.4,0.8,scored,80.1,Medium-high,secondary,none,learn_more_url:missing
+Uganda,subregion,894f2be2-9010-44bc-8ce0-33ed5740a710,once,4.5,4,,3,5,0.8,scored,82.5,Medium-high,secondary,none,learn_more_url:missing
+Uganda,transmission-lines-operating,12a3d8ba-c2d9-4b5f-b1f4-6d9d4c77740b,reuse,5,4.1,4,3,4.4,1,scored,82,Medium-high,secondary,none,
+Uganda,transmission-lines-operating,12a3d8ba-c2d9-4b5f-b1f4-6d9d4c77740b,once,5,4,4,3,5,1,scored,84,High,secondary,none,
+Uganda,transmission-lines-planned,8d102e32-c3f3-45f4-83d7-f8c85e292d5a,reuse,5,4.1,4,3,4.4,1,scored,82,Medium-high,secondary,none,
+Uganda,transmission-lines-planned,8d102e32-c3f3-45f4-83d7-f8c85e292d5a,once,5,4,4,3,5,1,scored,84,High,secondary,none,
+Uganda,windspeed-10,b28d4d96-46ca-4310-80f2-475e82e9b551,reuse,5,3.4,4,3,4.4,1,scored,79.2,Medium-high,secondary,confirmed,
+Uganda,windspeed-10,b28d4d96-46ca-4310-80f2-475e82e9b551,once,5,3,4,3,5,1,scored,80,Medium-high,secondary,confirmed,
+Uganda,windspeed-100,683ef833-8e53-403c-a18e-19fa40f6e763,reuse,5,3.4,4,3,4.4,1,scored,79.2,Medium-high,secondary,confirmed,
+Uganda,windspeed-100,683ef833-8e53-403c-a18e-19fa40f6e763,once,5,3,4,3,5,1,scored,80,Medium-high,secondary,confirmed,
+Uganda,windspeed-150,bfe410d3-3cae-4826-8400-fd1837963a3a,reuse,5,3.4,4,3,4.4,1,scored,79.2,Medium-high,secondary,confirmed,
+Uganda,windspeed-150,bfe410d3-3cae-4826-8400-fd1837963a3a,once,5,3,4,3,5,1,scored,80,Medium-high,secondary,confirmed,
+Uganda,windspeed-200,4a023f6b-bffa-4b97-92fb-3737f326847e,reuse,5,3.4,4,3,4.4,1,scored,79.2,Medium-high,secondary,confirmed,
+Uganda,windspeed-200,4a023f6b-bffa-4b97-92fb-3737f326847e,once,5,3,4,3,5,1,scored,80,Medium-high,secondary,confirmed,
+Uganda,windspeed-50,b4746c89-1a9e-4092-ab82-c0061a456a24,reuse,5,3.4,4,3,4.4,1,scored,79.2,Medium-high,secondary,confirmed,
+Uganda,windspeed-50,b4746c89-1a9e-4092-ab82-c0061a456a24,once,5,3,4,3,5,1,scored,80,Medium-high,secondary,confirmed,
+DR Congo,energy-consumption-tier (23e0f139),23e0f139-f9f9-49bc-a902-0530e5bc125e,reuse,3,3.4,4,3,5,1,scored,73.6,Medium-high,secondary,confirmed,
+DR Congo,energy-consumption-tier (23e0f139),23e0f139-f9f9-49bc-a902-0530e5bc125e,once,3,3,4,3,5,1,scored,72,Medium-high,secondary,confirmed,
+DR Congo,water-bodies (26e2a8bd),26e2a8bd-947b-4ba5-8210-5dce32986cc5,reuse,3,3.4,4,3,5,1,scored,73.6,Medium-high,crowd_sourced,none,
+DR Congo,water-bodies (26e2a8bd),26e2a8bd-947b-4ba5-8210-5dce32986cc5,once,3,3,4,3,5,1,scored,72,Medium-high,crowd_sourced,none,
+DR Congo,health (33d04afa),33d04afa-60dd-481a-8240-8f8a22c56189,reuse,5,4,5,3,4.4,1,scored,85.6,High,secondary,none,
+DR Congo,health (33d04afa),33d04afa-60dd-481a-8240-8f8a22c56189,once,5,4,5,3,5,1,scored,88,High,secondary,none,
+DR Congo,outline (3871c631),3871c631-8262-4fe7-8c60-23a75d77dc3c,reuse,1,4.1,4,3,4,1,scored,64.4,Medium,secondary,none,
+DR Congo,outline (3871c631),3871c631-8262-4fe7-8c60-23a75d77dc3c,once,1,4,4,3,4,1,scored,64,Medium,secondary,none,
+DR Congo,finance (3ab4b079),3ab4b079-7f3c-43d1-9699-a848f190281c,reuse,3,3.4,4,3,5,1,scored,73.6,Medium-high,crowd_sourced,none,
+DR Congo,finance (3ab4b079),3ab4b079-7f3c-43d1-9699-a848f190281c,once,3,3,4,3,5,1,scored,72,Medium-high,crowd_sourced,none,
+DR Congo,mines-permits (3ab7c5ae),3ab7c5ae-68da-49cd-a080-f86de8170597,reuse,5,4.1,4,3,4.4,1,scored,82,Medium-high,secondary,none,
+DR Congo,mines-permits (3ab7c5ae),3ab7c5ae-68da-49cd-a080-f86de8170597,once,5,4,4,3,5,1,scored,84,High,secondary,none,
+DR Congo,windspeed (3fd9905c),3fd9905c-4c26-4dad-a578-94c98c2b11e4,reuse,5,3.4,4,3,4.4,1,scored,79.2,Medium-high,secondary,confirmed,
+DR Congo,windspeed (3fd9905c),3fd9905c-4c26-4dad-a578-94c98c2b11e4,once,5,3,4,3,5,1,scored,80,Medium-high,secondary,confirmed,
+DR Congo,admin-tiers (5ad23d93),5ad23d93-4053-4fde-b17f-ccb5b51d2e56,reuse,5,4.1,4,3,4.4,1,scored,82,Medium-high,secondary,none,
+DR Congo,admin-tiers (5ad23d93),5ad23d93-4053-4fde-b17f-ccb5b51d2e56,once,5,4,4,3,5,1,scored,84,High,secondary,none,
+DR Congo,population-density (6c0af572),6c0af572-2571-4be1-bbf6-b39560b51986,reuse,5,4.1,4,3,4.4,1,scored,82,Medium-high,secondary,possible,
+DR Congo,population-density (6c0af572),6c0af572-2571-4be1-bbf6-b39560b51986,once,5,4,4,3,5,1,scored,84,High,secondary,possible,
+DR Congo,schools (a1eacf4b),a1eacf4b-c7f8-4116-9c6c-74972a25db49,reuse,5,3.4,4,3,4.6,1,scored,80,Medium-high,crowd_sourced,none,
+DR Congo,schools (a1eacf4b),a1eacf4b-c7f8-4116-9c6c-74972a25db49,once,5,3,4,3,4,1,scored,76,Medium-high,crowd_sourced,none,
+DR Congo,distribution (b482cb71),b482cb71-43bf-4200-a167-743cf7834785,reuse,5,3.4,4,3,5,1,scored,81.6,Medium-high,secondary,confirmed,
+DR Congo,distribution (b482cb71),b482cb71-43bf-4200-a167-743cf7834785,once,5,3,4,3,5,1,scored,80,Medium-high,secondary,confirmed,
+DR Congo,mines-permits (b5a83d6c),b5a83d6c-84ee-43c5-be31-ba68673adccd,reuse,5,4.1,4,3,4.4,1,scored,82,Medium-high,secondary,none,
+DR Congo,mines-permits (b5a83d6c),b5a83d6c-84ee-43c5-be31-ba68673adccd,once,5,4,4,3,5,1,scored,84,High,secondary,none,
+DR Congo,mines-permits (c42c3be0),c42c3be0-3750-49f0-a644-5136344a2d1c,reuse,5,4.1,4,3,4.4,1,scored,82,Medium-high,secondary,none,
+DR Congo,mines-permits (c42c3be0),c42c3be0-3750-49f0-a644-5136344a2d1c,once,5,4,4,3,5,1,scored,84,High,secondary,none,
+DR Congo,mines-permits (e6726102),e6726102-54d1-4704-9976-998912ef15ad,reuse,5,4.1,4,3,4.4,1,scored,82,Medium-high,secondary,none,
+DR Congo,mines-permits (e6726102),e6726102-54d1-4704-9976-998912ef15ad,once,5,4,4,3,5,1,scored,84,High,secondary,none,
+DR Congo,telecom-towers (fc8fbe2a),fc8fbe2a-c1ce-48d3-b36e-ebfeffcc8b09,reuse,5,3.4,4,3,4.4,1,scored,79.2,Medium-high,crowd_sourced,possible,
+DR Congo,telecom-towers (fc8fbe2a),fc8fbe2a-c1ce-48d3-b36e-ebfeffcc8b09,once,5,3,4,3,5,1,scored,80,Medium-high,crowd_sourced,possible,
+DR Congo,accessibility,07633745-2b92-446a-9881-a0600b48116d,reuse,5,3.4,4,3,4.4,1,scored,79.2,Medium-high,secondary,confirmed,
+DR Congo,accessibility,07633745-2b92-446a-9881-a0600b48116d,once,5,3,4,3,5,1,scored,80,Medium-high,secondary,confirmed,
+DR Congo,crop,82a68f20-4dea-49a1-a9ca-38bcf2568078,reuse,4,4,4,3,4,1,scored,76,Medium-high,secondary,none,
+DR Congo,crop,82a68f20-4dea-49a1-a9ca-38bcf2568078,once,4,4,4,3,4,1,scored,76,Medium-high,secondary,none,
+DR Congo,distribution-substation,a0c4ea2d-a96e-43e1-a05e-ada93d0e6bd1,reuse,5,3.3,4,3,5,1,scored,81.2,Medium-high,crowd_sourced,none,
+DR Congo,distribution-substation,a0c4ea2d-a96e-43e1-a05e-ada93d0e6bd1,once,5,3,4,3,5,1,scored,80,Medium-high,crowd_sourced,none,
+DR Congo,existing-hydro-sites-with-infrastructure,64c82bec-3a02-43aa-8d21-dcb5ce7e78b7,reuse,5,4.1,4,3,4.4,1,scored,82,Medium-high,secondary,none,
+DR Congo,existing-hydro-sites-with-infrastructure,64c82bec-3a02-43aa-8d21-dcb5ce7e78b7,once,5,4,4,3,5,1,scored,84,High,secondary,none,
+DR Congo,existing-transmission-line-hv,c043c14d-03b9-4d71-8703-6d071fd1aa9b,reuse,5,4.1,4,3,4.4,1,scored,82,Medium-high,secondary,none,
+DR Congo,existing-transmission-line-hv,c043c14d-03b9-4d71-8703-6d071fd1aa9b,once,5,4,4,3,5,1,scored,84,High,secondary,none,
+DR Congo,global-horizontal-irradiation,8fe426c6-3ab0-4218-b299-2ecf90bb17f5,reuse,4.5,4.1,4,3,4.4,1,scored,80,Medium-high,secondary,none,
+DR Congo,global-horizontal-irradiation,8fe426c6-3ab0-4218-b299-2ecf90bb17f5,once,4.5,4,4,3,5,1,scored,82,Medium-high,secondary,none,
+DR Congo,logging-concessions,7f3c165d-a39b-4f8a-b1a6-d25b30e83d50,reuse,4,4.1,4,3,4,1,scored,76.4,Medium-high,secondary,none,
+DR Congo,logging-concessions,7f3c165d-a39b-4f8a-b1a6-d25b30e83d50,once,4,4,4,3,4,1,scored,76,Medium-high,secondary,none,
+DR Congo,nationalroadnetwork,e5890ab2-d100-4eeb-b5ed-69f974e7cc70,reuse,3.5,4.1,4,3,4,1,scored,74.4,Medium-high,secondary,none,
+DR Congo,nationalroadnetwork,e5890ab2-d100-4eeb-b5ed-69f974e7cc70,once,3.5,4,4,3,4,1,scored,74,Medium-high,secondary,none,
+DR Congo,nighttime-light,3c8d58ab-60a9-4ac9-bf88-d3b1c36871ea,reuse,4.5,4.1,4,3,5,1,scored,82.4,Medium-high,secondary,none,
+DR Congo,nighttime-light,3c8d58ab-60a9-4ac9-bf88-d3b1c36871ea,once,4.5,4,4,3,5,1,scored,82,Medium-high,secondary,none,
+DR Congo,planned-transmission-line,bb01f92e-a332-4349-8997-16b557e99b89,reuse,5,4.1,4,3,4.4,1,scored,82,Medium-high,secondary,none,
+DR Congo,planned-transmission-line,bb01f92e-a332-4349-8997-16b557e99b89,once,5,4,4,3,5,1,scored,84,High,secondary,none,
+DR Congo,protectedareasdrc,e3dfec8a-26ee-4729-ba42-e2d01f29779a,reuse,3.5,4.1,4,3,4,1,scored,74.4,Medium-high,secondary,none,
+DR Congo,protectedareasdrc,e3dfec8a-26ee-4729-ba42-e2d01f29779a,once,3.5,4,4,3,4,1,scored,74,Medium-high,secondary,none,
+DR Congo,province,90577c47-7597-4695-bc20-7b3abafd5623,reuse,5,4.1,4,3,4.4,1,scored,82,Medium-high,secondary,none,
+DR Congo,province,90577c47-7597-4695-bc20-7b3abafd5623,once,5,4,4,3,5,1,scored,84,High,secondary,none,
+DR Congo,railway,f0bc3c46-0486-46ae-8060-25c710e2effc,reuse,3.5,4.1,4,3,4,1,scored,74.4,Medium-high,secondary,none,
+DR Congo,railway,f0bc3c46-0486-46ae-8060-25c710e2effc,once,3.5,4,4,3,4,1,scored,74,Medium-high,secondary,none,
+DR Congo,relative-wealth-index,cda923bd-0945-42b9-8738-1b4617ccc467,reuse,3,4.1,4.3,3.3,4.4,1,scored,76.4,Medium-high,secondary,possible,
+DR Congo,relative-wealth-index,cda923bd-0945-42b9-8738-1b4617ccc467,once,3,4,4.3,3,5,1,scored,77.2,Medium-high,secondary,possible,
+DR Congo,school,c1b3632d-e22b-4d74-9186-8b6e6ba391c0,reuse,4,4.1,5,3,4.4,1,scored,82,Medium-high,secondary,none,
+DR Congo,school,c1b3632d-e22b-4d74-9186-8b6e6ba391c0,once,4,4,5,3,5,1,scored,84,High,secondary,none,
+DR Congo,solar-powerplants,103810d1-c61f-444f-a9dc-1cb6aa5c46fd,reuse,5,3.4,4,3,5,1,scored,81.6,Medium-high,crowd_sourced,none,
+DR Congo,solar-powerplants,103810d1-c61f-444f-a9dc-1cb6aa5c46fd,once,5,3,4,3,5,1,scored,80,Medium-high,crowd_sourced,none,
+DR Congo,ville-ou-territoire,7fe59b49-fd0d-4ce5-b645-8f540c82c6c7,reuse,5,4.1,4,3,4.4,1,scored,82,Medium-high,secondary,none,
+DR Congo,ville-ou-territoire,7fe59b49-fd0d-4ce5-b645-8f540c82c6c7,once,5,4,4,3,5,1,scored,84,High,secondary,none,
+Kenya,admin-tiers (04910481),04910481-d829-48ba-8329-14d2378ba323,reuse,,,,,,0,insufficient_metadata,,,unknown,none,license:missing learn_more_url:missing cautions:missing content_date:missing sources:missing suggested_citation:missing description:missing
+Kenya,admin-tiers (04910481),04910481-d829-48ba-8329-14d2378ba323,once,,,,,,0,insufficient_metadata,,,unknown,none,license:missing learn_more_url:missing cautions:missing content_date:missing sources:missing suggested_citation:missing description:missing
+Kenya,transmission-stations (0c15f595),0c15f595-b721-4221-8307-29f4a3236d2b,reuse,3,4.1,4,3,4.4,1,scored,74,Medium-high,secondary,none,
+Kenya,transmission-stations (0c15f595),0c15f595-b721-4221-8307-29f4a3236d2b,once,3,4,4,3,5,1,scored,76,Medium-high,secondary,none,
+Kenya,lc-class-urban (27ed4267),27ed4267-05bb-414b-863c-a2dd342a8de5,reuse,3.5,4,4,3,4.4,1,scored,75.6,Medium-high,secondary,possible,
+Kenya,lc-class-urban (27ed4267),27ed4267-05bb-414b-863c-a2dd342a8de5,once,3.5,4,4,3,5,1,scored,78,Medium-high,secondary,possible,
+Kenya,nighttime-lights (2a5fffad),2a5fffad-d874-4d6d-ac3e-5e56309414b1,reuse,3.5,4,4,,5,0.8,scored,82.5,Medium-high,secondary,none,cautions:missing
+Kenya,nighttime-lights (2a5fffad),2a5fffad-d874-4d6d-ac3e-5e56309414b1,once,3.5,4,4,,5,0.8,scored,82.5,Medium-high,secondary,none,cautions:missing
+Kenya,lc-class-forest (3212faec),3212faec-2739-4667-97c1-d5862eef84bb,reuse,3,4,4,3,4.4,1,scored,73.6,Medium-high,secondary,possible,
+Kenya,lc-class-forest (3212faec),3212faec-2739-4667-97c1-d5862eef84bb,once,3,4,4,3,5,1,scored,76,Medium-high,secondary,possible,
+Kenya,transmission-substations (3378a411),3378a411-6c83-4695-adee-5c76bbe19786,reuse,4.5,4.1,4,3,4.4,1,scored,80,Medium-high,secondary,none,
+Kenya,transmission-substations (3378a411),3378a411-6c83-4695-adee-5c76bbe19786,once,4.5,4,4,3,5,1,scored,82,Medium-high,secondary,none,
+Kenya,lc-cover-shrub (42c9d396),42c9d396-4cdf-4b67-8693-28142fc86ba3,reuse,3.5,4,4,3,4.4,1,scored,75.6,Medium-high,secondary,possible,
+Kenya,lc-cover-shrub (42c9d396),42c9d396-4cdf-4b67-8693-28142fc86ba3,once,3.5,4,4,3,5,1,scored,78,Medium-high,secondary,possible,
+Kenya,relative-wealth-index (6016966c),6016966c-b031-430d-88a9-58513848e7aa,reuse,3,4.1,4.3,3.3,4.4,1,scored,76.4,Medium-high,secondary,possible,
+Kenya,relative-wealth-index (6016966c),6016966c-b031-430d-88a9-58513848e7aa,once,3,4,4.3,3,5,1,scored,77.2,Medium-high,secondary,possible,
+Kenya,protected-areas (64af357a),64af357a-7fbb-4641-b809-24bbdbd478d4,reuse,5,4.1,4,3,5,1,scored,84.4,High,secondary,none,
+Kenya,protected-areas (64af357a),64af357a-7fbb-4641-b809-24bbdbd478d4,once,5,4,4,3,5,1,scored,84,High,secondary,none,
+Kenya,outline (674bf6e3),674bf6e3-008f-482c-8c0f-cc46b01c2568,reuse,,,,,,0,insufficient_metadata,,,unknown,none,license:missing learn_more_url:missing cautions:missing content_date:missing sources:missing suggested_citation:missing description:missing
+Kenya,outline (674bf6e3),674bf6e3-008f-482c-8c0f-cc46b01c2568,once,,,,,,0,insufficient_metadata,,,unknown,none,license:missing learn_more_url:missing cautions:missing content_date:missing sources:missing suggested_citation:missing description:missing
+Kenya,finance (74723c46),74723c46-cc36-4fc2-b584-b95d00043676,reuse,5,3.4,4,3,4.4,1,scored,79.2,Medium-high,crowd_sourced,none,
+Kenya,finance (74723c46),74723c46-cc36-4fc2-b584-b95d00043676,once,5,3,4,3,5,1,scored,80,Medium-high,crowd_sourced,none,
+Kenya,lc-class-wetlands (78aa046d),78aa046d-474d-46de-96d7-97bb59a3353c,reuse,3.5,4,4,3,4.4,1,scored,75.6,Medium-high,secondary,possible,
+Kenya,lc-class-wetlands (78aa046d),78aa046d-474d-46de-96d7-97bb59a3353c,once,3.5,4,4,3,5,1,scored,78,Medium-high,secondary,possible,
+Kenya,aridity-index (7ec5ac31),7ec5ac31-12ff-43d6-a12f-23fccdc63726,reuse,1,4,4,3,4.4,1,scored,65.6,Medium,secondary,possible,content_date:legacy_date_range
+Kenya,aridity-index (7ec5ac31),7ec5ac31-12ff-43d6-a12f-23fccdc63726,once,1,4,4,3,5,1,scored,68,Medium-high,secondary,possible,content_date:legacy_date_range
+Kenya,lc-class-crops (8da50c2e),8da50c2e-24c9-4e14-80cd-5e7c043a911f,reuse,3.5,4,4,3,4.4,1,scored,75.6,Medium-high,secondary,possible,
+Kenya,lc-class-crops (8da50c2e),8da50c2e-24c9-4e14-80cd-5e7c043a911f,once,3.5,4,4,3,5,1,scored,78,Medium-high,secondary,possible,
+Kenya,windspeed (9d0f643b),9d0f643b-31da-4aa6-9863-8692dc879d7e,reuse,5,3.4,4,3,4.4,1,scored,79.2,Medium-high,secondary,confirmed,
+Kenya,windspeed (9d0f643b),9d0f643b-31da-4aa6-9863-8692dc879d7e,once,5,3,4,3,5,1,scored,80,Medium-high,secondary,confirmed,
+Kenya,lc-class-water (a8a15f65),a8a15f65-eac4-4260-86b7-35b19dc3c329,reuse,3.5,4,4,3,4.4,1,scored,75.6,Medium-high,secondary,possible,
+Kenya,lc-class-water (a8a15f65),a8a15f65-eac4-4260-86b7-35b19dc3c329,once,3.5,4,4,3,5,1,scored,78,Medium-high,secondary,possible,
+Kenya,distribution-substations (abff121c),abff121c-915b-4656-a762-9d580cd318d5,reuse,4,4.1,4,,4.4,0.8,scored,82.5,Medium-high,secondary,none,license:missing cautions:missing
+Kenya,distribution-substations (abff121c),abff121c-915b-4656-a762-9d580cd318d5,once,4,4,4,,5,0.8,scored,85,High,secondary,none,license:missing cautions:missing
+Kenya,population-density (ef824c83),ef824c83-18bd-4a9b-9671-5d619a999da6,reuse,5,4.1,4,3,4.4,1,scored,82,Medium-high,secondary,possible,
+Kenya,population-density (ef824c83),ef824c83-18bd-4a9b-9671-5d619a999da6,once,5,4,4,3,5,1,scored,84,High,secondary,possible,
+Kenya,landforms (f7746d85),f7746d85-0f94-4d7d-b427-639e4536a993,reuse,4,4,4.3,,4.4,0.8,scored,83.5,Medium-high,secondary,none,cautions:license_text_in_cautions
+Kenya,landforms (f7746d85),f7746d85-0f94-4d7d-b427-639e4536a993,once,4,4,4.3,,5,0.8,scored,86.5,High,secondary,none,cautions:license_text_in_cautions
+Kenya,counties,a2dbbf2d-c4de-4557-ac95-aad72525d3c7,reuse,2,4.1,4.3,3.3,4.4,1,scored,72.4,Medium-high,secondary,none,
+Kenya,counties,a2dbbf2d-c4de-4557-ac95-aad72525d3c7,once,2,4,4.3,3,5,1,scored,73.2,Medium-high,secondary,none,
+Kenya,county-assets-computer,8e2f6190-e6fa-47dd-85c5-29544adf84e3,reuse,2,4.1,4.3,3.3,4.4,1,scored,72.4,Medium-high,secondary,none,
+Kenya,county-assets-computer,8e2f6190-e6fa-47dd-85c5-29544adf84e3,once,2,4,4.3,3,5,1,scored,73.2,Medium-high,secondary,none,
+Kenya,cropland-extent-ke,903f2199-57f9-4f26-ad4c-c41f0d2fe3bc,reuse,3.5,4.1,4,3,4.4,1,scored,76,Medium-high,secondary,none,
+Kenya,cropland-extent-ke,903f2199-57f9-4f26-ad4c-c41f0d2fe3bc,once,3.5,4,4,3,5,1,scored,78,Medium-high,secondary,none,
+Kenya,distribution-lines-ke,991801be-8f53-4d73-90ce-ce5fa9d10f23,reuse,3,4.1,4,3,4.4,1,scored,74,Medium-high,secondary,none,
+Kenya,distribution-lines-ke,991801be-8f53-4d73-90ce-ce5fa9d10f23,once,3,4,4,3,5,1,scored,76,Medium-high,secondary,none,
+Kenya,energy-demand-for-irrigated-cassava-crops,079ab414-4ef6-4afc-9e5e-7e7a79cf83e5,reuse,4.5,4,4,,5,0.8,scored,87.5,High,secondary,possible,cautions:license_text_in_cautions
+Kenya,energy-demand-for-irrigated-cassava-crops,079ab414-4ef6-4afc-9e5e-7e7a79cf83e5,once,4.5,4,4,,5,0.8,scored,87.5,High,secondary,possible,cautions:license_text_in_cautions
+Kenya,ghi-ke,00d8f9b6-43b4-4a2f-ac89-3f630e8c2348,reuse,4.5,4.1,4,3,4.4,1,scored,80,Medium-high,secondary,none,
+Kenya,ghi-ke,00d8f9b6-43b4-4a2f-ac89-3f630e8c2348,once,4.5,4,4,3,5,1,scored,82,Medium-high,secondary,none,
+Kenya,health-facilities-ke,5d27facc-eddd-4a43-9bd2-2ca6c1ff91c0,reuse,4,4.1,4,2,4.4,1,scored,74,Medium-high,secondary,none,
+Kenya,health-facilities-ke,5d27facc-eddd-4a43-9bd2-2ca6c1ff91c0,once,4,4,4,2,5,1,scored,76,Medium-high,secondary,none,
+Kenya,ip-all-projects-ke,dd252ae4-dcd8-4213-b037-47688f0b12c6,reuse,5,4.8,4.3,3,4.4,1,scored,86,High,primary,none,
+Kenya,ip-all-projects-ke,dd252ae4-dcd8-4213-b037-47688f0b12c6,once,5,5,4.3,3,5,1,scored,89.2,High,primary,none,
+Kenya,livestock-allspecies-ke,1ce48294-ec48-45fd-81c2-c51f9e11fdb2,reuse,2.5,3.4,4.3,3,4.4,1,scored,70.4,Medium-high,secondary,confirmed,
+Kenya,livestock-allspecies-ke,1ce48294-ec48-45fd-81c2-c51f9e11fdb2,once,2.5,3,4.3,3,5,1,scored,71.2,Medium-high,secondary,confirmed,
+Kenya,livestock-categories-ke,6a6ffdfe-ab2f-4815-8e5e-4ce6a8a01079,reuse,2.5,4.1,5,3,4.4,1,scored,76,Medium-high,secondary,none,
+Kenya,livestock-categories-ke,6a6ffdfe-ab2f-4815-8e5e-4ce6a8a01079,once,2.5,4,5,3,5,1,scored,78,Medium-high,secondary,none,
+Kenya,livestock-cattle-ke,2bad6c47-e550-4f4a-8ac1-a247e04df5ac,reuse,2.5,3.4,4.3,3,4.4,1,scored,70.4,Medium-high,secondary,confirmed,
+Kenya,livestock-cattle-ke,2bad6c47-e550-4f4a-8ac1-a247e04df5ac,once,2.5,3,4.3,3,5,1,scored,71.2,Medium-high,secondary,confirmed,
+"Assam (India, adm1)",average-day-land-surface-temperature-2014,02224d63-e41b-4085-ab42-18db3c43ae70,reuse,1,4,4.3,3,5,1,scored,69.2,Medium-high,secondary,none,license:missing
+"Assam (India, adm1)",average-day-land-surface-temperature-2014,02224d63-e41b-4085-ab42-18db3c43ae70,once,1,4,4.3,3,5,1,scored,69.2,Medium-high,secondary,none,license:missing
+"Mizoram (India, adm1)",nrega-families-employed,c5ca314a-cf29-4172-92a8-b9eb60bb6f45,reuse,3.5,4,,,3.2,0.6,scored,71.3,Medium-high,secondary,none,license:missing learn_more_url:missing cautions:missing suggested_citation:boilerplate_citation_only
+"Mizoram (India, adm1)",nrega-families-employed,c5ca314a-cf29-4172-92a8-b9eb60bb6f45,once,3.5,4,,,2,0.6,scored,63.3,Medium,secondary,none,license:missing learn_more_url:missing cautions:missing suggested_citation:boilerplate_citation_only
+"Nagaland (India, adm1)",phc-standby-generator-availability-yes,04e9548a-1057-40de-b745-822eb15bc39b,reuse,4,4,4,4,3.2,1,scored,76.8,Medium-high,secondary,none,license:missing cautions:missing content_date:legacy_date_range suggested_citation:boilerplate_citation_only
+"Nagaland (India, adm1)",phc-standby-generator-availability-yes,04e9548a-1057-40de-b745-822eb15bc39b,once,4,4,4,,2,0.8,scored,70,Medium-high,secondary,none,license:missing cautions:missing content_date:legacy_date_range suggested_citation:boilerplate_citation_only
+"Jharkhand (India, adm1)",solar-survey,802b33c2-dc17-40c8-988d-8da2dab226a5,reuse,3.5,5,4,3,3.2,1,scored,74.8,Medium-high,primary,none,license:missing learn_more_url:missing suggested_citation:boilerplate_citation_only
+"Jharkhand (India, adm1)",solar-survey,802b33c2-dc17-40c8-988d-8da2dab226a5,once,3.5,5,4,3,2,1,scored,70,Medium-high,primary,none,license:missing learn_more_url:missing suggested_citation:boilerplate_citation_only

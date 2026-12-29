@@ -22,6 +22,12 @@ import {
 } from './area-scores.ts';
 
 import {
+	analysis_entries,
+	score_analysis,
+	type AnalysisConfidence,
+} from './confidence.ts';
+
+import {
 	createAnalysisService,
 	foldNational,
 	foldValues,
@@ -51,6 +57,8 @@ const inclusion_filters = ["key-delta", "inclusion-buffer"];
 // reads; the boundary cast lives in datasets()/valid_layer_datasets().
 interface AnalysisDataset {
 	readonly id: string;
+	readonly dataset_id?: string;
+	readonly metadata?: unknown;
 	readonly name?: string;
 	readonly index?: string | null;
 	readonly type?: string;
@@ -612,6 +620,19 @@ function score_layers(index: string): ScoreLayer[] {
 		"weight": weights[d.id] || 0,
 		"invert": !!d.analysis?.indexes?.find(i => i.index === index)?.invert,
 	}));
+}
+
+/**
+ * How reliable the data behind an index's analysis is, from the metadata of the
+ * datasets run() combines and with the same weights. It describes the analysis
+ * as a whole, so every location reads the same value, and it never feeds the
+ * priority score.
+ */
+export function analysis_confidence(index: string): AnalysisConfidence {
+	const list = datasets(index);
+	const { weights } = weights_for(index, list);
+
+	return score_analysis(analysis_entries(list, weights, d => filter_types.includes(d.analysis_scale(index))));
 }
 
 // The aggregates the scores were derived from, stashed against the phase-1

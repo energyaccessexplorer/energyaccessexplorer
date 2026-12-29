@@ -1311,6 +1311,47 @@ dialog .saved-analysis-last-viewed {
   white-space: nowrap;
 }
 
+.location-confidence {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.location-confidence-name {
+  font-size: 14px;
+  color: #5C5959;
+  white-space: nowrap;
+}
+
+/* The row is too narrow for the button's text: icon only, the text stays for
+   screen readers. */
+.location-confidence .button-about {
+  flex-shrink: 0;
+  padding: 6px;
+  position: relative;
+}
+
+.location-confidence .button-about span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* Neutral on purpose: it must not read as part of the priority scale. */
+.location-confidence-badge {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 600;
+  color: #3D3B3B;
+  background: #F6F6F6;
+  border: 1px solid #C9C9C9;
+  border-radius: 100px;
+  padding: 2px 10px;
+  white-space: nowrap;
+}
+
 .location-area-type,
 .location-name {
   font-size: 14px;
