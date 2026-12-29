@@ -3,25 +3,19 @@
 #
 #   supabase-params
 #
-# Every dataset that publishes paver outputs is listed (paver/params.sql) with
-# the routine admin would pave it with, and `paver infer` reruns that routine
-# for each candidate set of parameters the dialog could have sent, comparing
-# what it produces with the published file until one reproduces it
-# (paver/infer.go). The manifest MIGRATE_DIR/params.jsonl holds the answer per
-# dataset; one transaction then writes them. Inferred parameters are written
-# only when they rebuilt the published outputs (reproduced or equivalent) or, for
-# a crop raster, agree with it on its own grid (matched); a dataset whose
-# inferred parameters were checked again and no longer do loses them. One that
-# could not be checked (failed, which may pass, or unusable, which will not)
-# keeps what it has, unless the grid check's criteria have changed since it was
-# matched. One whose
-# parameters an admin recorded keeps them -- only its check is updated.
-# `session_replication_role = replica` keeps `updated` as it was: this is not
-# an edit.
-#
-# The manifest is read to resume: a job whose inputs still have a validated
-# entry is not run again, so a rerun after a database reload only writes the
-# column back; everything else is checked again on every run.
+# Every dataset that publishes paver outputs and has no paver_params is listed
+# (paver/params.sql) with the routine admin would pave it with, and `paver
+# infer` reruns that routine for each candidate set of parameters the dialog
+# could have sent, comparing what it produces with the published file until one
+# reproduces it (paver/infer.go). The manifest MIGRATE_DIR/params.jsonl holds
+# the answer per dataset; one transaction then writes the listed datasets'.
+# Parameters are written only when they rebuilt the published outputs
+# (reproduced or equivalent) or, for a crop raster, agree with it on its own
+# grid (matched); any other dataset stays null and is tried again on the next
+# run. Recorded parameters are never revisited: the db step clears inferred ones
+# when legacy replaces a dataset's files, and setting the column to null has
+# them inferred again. `session_replication_role = replica` keeps `updated` as
+# it was: this is not an edit.
 #
 #   TARGET_DB_URL, TARGET_DB_PASSWORD, TARGET_URL, TARGET_SECRET_KEY
 #                          as for supabase-load
@@ -80,14 +74,15 @@ fi
 # Repave leaves the kept buckets' files as they are: nothing to rebuild there.
 KEPT=$(jq -nc --arg s "${REPAVE_KEEP_PREFIXES:-}" '$s | split(",") | map(select(. != ""))')
 
-step "Listing datasets with paver outputs on $TARGET_URL..."
+step "Listing datasets with paver outputs and no parameters on $TARGET_URL..."
 target -At -f "$REPO/paver/params.sql" |
 	jq -c --arg only "$ONLY" --argjson kept "$KEPT" '
-		select($only == "" or .root == $only or .geography == $only)
+		select(.existing == null)
+		| select($only == "" or .root == $only or .geography == $only)
 		| select([.outputs[]] | all(. as $u | $kept | any(. as $p | $u | startswith($p))) | not)' \
 		>"$DIR/params-jobs.jsonl"
 total=$(lines "$DIR/params-jobs.jsonl")
-step "$total datasets to infer, $JOBS at a time (a resumed run reruns only what changed)."
+step "$total datasets to infer, $JOBS at a time."
 
 if [ -s "$DIR/params-jobs.jsonl" ]; then
 	if [ "$RUNNER" = fly ]; then
@@ -113,9 +108,11 @@ if [ -s "$DIR/params-jobs.jsonl" ]; then
 			  print; fflush() }'
 fi
 
-# The last entry per dataset: what this run settled on, and what earlier runs
-# settled for the datasets it did not reach.
-jq -sc 'group_by(.dataset) | map(last) | .[]' "$DIR/params.jsonl" >"$WORK/entries"
+# The last entry of each listed dataset.
+jq -sc --slurpfile jobs "$DIR/params-jobs.jsonl" '
+	($jobs | map({key: .dataset, value: true}) | from_entries) as $listed
+	| map(select($listed[.dataset])) | group_by(.dataset) | map(last) | .[]' \
+	"$DIR/params.jsonl" >"$WORK/entries"
 jq -r '[.dataset, .origin, .routine, (.params // {} | tojson), (.check | tojson), .at] | @tsv' \
 	"$WORK/entries" >"$WORK/entries.tsv"
 
@@ -149,23 +146,8 @@ update public.datasets d set paver_params = jsonb_build_object(
 		'at', i.at)
 from inferred i
 where d.id = i.dataset
-	and i.origin <> 'admin'
 	and i.verdict->>'status' in ('reproduced', 'equivalent', 'matched')
-	and (d.paver_params is null or d.paver_params->>'origin' <> 'admin');
-
-update public.datasets d set paver_params = null
-from inferred i
-where d.id = i.dataset
-	and d.paver_params->>'origin' = 'inferred'
-	and (i.verdict->>'status' = 'differs'
-		or (i.verdict->>'status' in ('failed', 'unusable')
-			and (d.paver_params->'check'->>'rules') is distinct from (i.verdict->>'rules')));
-
-update public.datasets d set paver_params = jsonb_set(d.paver_params, '{check}',
-		i.verdict || jsonb_strip_nulls(jsonb_build_object('paver', d.paver_params->'check'->'paver')))
-from inferred i
-where d.id = i.dataset
-	and d.paver_params->>'origin' = 'admin';
+	and d.paver_params is null;
 
 select count(*) from public.datasets d join inferred i on i.dataset = d.id
 	where d.paver_params->'check' = i.verdict and i.verdict->>'status' in ('reproduced', 'equivalent', 'matched');

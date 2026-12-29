@@ -18,7 +18,8 @@
 # datasets.paver_params is merged, not synced: legacy records an admin's
 # parameters when it paves, and the target adds inferred ones and its own
 # checks. A legacy admin record replaces the target's when they differ in more
-# than the check; otherwise the target keeps its own.
+# than the check; otherwise the target keeps its own, except that inferred ones
+# are cleared when legacy replaces the files they were inferred from.
 #
 # private.legacy_sync_rows records the raw legacy hash of every synced row.
 # Target edit detection reverses active dataset repoints on a scratch target
@@ -272,6 +273,13 @@ SQL
 			left join sync_preserved_users p on p.row_key = tr.row_key and tr.table_name = 'users'
 			where tr.table_name = '$t' and sr.row_key is null and p.row_key is null);"
 	done
+
+	# Compared after repoint replay: files moved into Storage are not replaced ones.
+	cat <<'SQL'
+update public.datasets t set paver_params = null from legacy_sync.datasets s
+where s.id = t.id and t.paver_params->>'origin' = 'inferred'
+	and (t.source_files, t.processed_files) is distinct from (s.source_files, s.processed_files);
+SQL
 
 	for t in "${TABLES[@]}"; do
 		table=$(target_table "$t")
