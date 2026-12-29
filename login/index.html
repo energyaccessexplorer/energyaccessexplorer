@@ -30,7 +30,33 @@
   p:last-child {
     padding: 0 0 4em;
   }
+
+  main {
+    padding-top: 3em;
+  }
+
+  #migration-notice {
+    width: calc(100% - 2em);
+    max-width: 32em;
+  }
+
+  #migration-notice a {
+    color: inherit;
+    font-weight: bold;
+    text-decoration: underline;
+  }
+
+  form {
+    padding-top: 2em;
+  }
 </style>
+
+<p id="migration-notice" class="warn">
+  <strong>We have moved to a new platform.</strong>
+  Your account is still here, but passwords could not be carried over.
+  If you haven't reset your password yet, please
+  <a href="/login/password-reset/">reset it</a> before logging in.
+</p>
 
 <script type="module">
   import flash from "/common/assets/lib/flash.js";
