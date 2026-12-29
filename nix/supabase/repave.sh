@@ -20,7 +20,12 @@
 #                              file the datasets name in Storage, for a key
 #                              with an extension and a type the CDN compresses
 #                              where it can; and what is still outside the
-#                              buckets
+#                              buckets. Fails on any of the first two, except a
+#                              published raster copied as it was because its
+#                              rebuild differed, and a key with no extension.
+#                              Headers already read are kept in
+#                              MIGRATE_DIR/headers-*.tsv: a file named by its
+#                              checksum never changes
 #
 # A copy is made once per country, under the highest geography naming the file
 # there, as <sha256>.<ext>; every dataset in the country then shares it. A
@@ -221,7 +226,6 @@ if [ "$MODE" = check ]; then
 	[ "$(lines "$WORK/listed")" = "$(lines "$WORK/rasters")" ] ||
 		step "$(($(lines "$WORK/listed") - $(lines "$WORK/rasters"))) raster references are in kept buckets, left as they are."
 	jq -r '.endpoint' "$WORK/rasters" | sort -u >"$WORK/endpoints"
-	step "Reading the headers of $(lines "$WORK/endpoints") rasters, $((JOBS * 4)) at a time..."
 
 	# endpoint, then what is wrong with it, comma-separated; nothing when all is well.
 	# Storage answers a burst of reads with 429 and the odd 500: GDAL retries them.
@@ -238,11 +242,25 @@ if [ "$MODE" = check ]; then
 		] | "\($u)\t\(join(","))"' <<<"$info"
 	}
 	export -f inspect
+	# Named by what inspect reports, so a change to it reads every header again.
+	known=$DIR/headers-$(declare -f inspect | sha256sum | cut -c1-8).tsv
+	touch "$known"
+	awk -F'\t' 'NR == FNR { seen[$1] = 1; next } !($1 in seen)' "$known" "$WORK/endpoints" >"$WORK/unread"
+	[ -s "$known" ] || cp "$WORK/endpoints" "$WORK/unread"
+	step "Reading the headers of $(lines "$WORK/unread") rasters, $((JOBS * 4)) at a time ($(($(lines "$WORK/endpoints") - $(lines "$WORK/unread"))) read before)..."
 	# shellcheck disable=SC2016 # $1 is the child shell's
-	tr '\n' '\0' <"$WORK/endpoints" | xargs -0 -P $((JOBS * 4)) -I{} bash -c 'inspect "$1"' _ {} >"$WORK/headers"
+	tr '\n' '\0' <"$WORK/unread" | xargs -0 -P $((JOBS * 4)) -I{} bash -c 'inspect "$1"' _ {} >"$WORK/read"
+	cat "$known" "$WORK/read" >"$WORK/headers"
+	awk -F'\t' '$1 ~ /\/[0-9a-f]{64}\.[[:alnum:]]+$/ && $2 != "unreadable"' "$WORK/read" >>"$known"
 
 	report=$DIR/check-$(date -u +%Y%m%dT%H%M%SZ).tsv
-	jq -rn --argjson homes "$HOMES" --rawfile headers "$WORK/headers" '
+	# Copies of the rasters whose rebuild was refused, as they were published.
+	jq -n --slurpfile rebuilt "$DIR/manifest.jsonl" --slurpfile copied "$DIR/copies.jsonl" '
+		($rebuilt | map({key: (.old + " " + (.geography // "")), value: .}) | from_entries
+			| map(select(.status == "mismatch") | {key: .old, value: true}) | from_entries) as $refused
+		| $copied | map(select(.status == "done" and $refused[.old]) | {key: .new, value: true}) | from_entries' \
+		>"$WORK/refused.json"
+	jq -rn --argjson homes "$HOMES" --rawfile headers "$WORK/headers" --slurpfile refused "$WORK/refused.json" '
 		($headers | split("\n") | map(select(. != "") | split("\t") | {key: .[0], value: (.[1] | split(","))}) | from_entries) as $h
 		| inputs
 		| . as $j
@@ -252,7 +270,10 @@ if [ "$MODE" = check ]; then
 			($found[] | select(startswith("bands=") | not)),
 			(if $j.routine == "crop-raster" and ($found | index("bands=3") | not) then "\($found | map(select(startswith("bands="))) | .[0] // "bands=?"), want 3" else empty end)
 		] as $wrong
-		| [$j.dataset, $j.geography, $j.root, ($j.routine // "re-encode"), $j.endpoint, ($wrong | join(", "))] | @tsv' \
+		| ($refused[0][$j.endpoint] == true and ($wrong | any(. == "unreadable" or . == "outside the buckets") | not)) as $accepted
+		| [$j.dataset, $j.geography, $j.root, ($j.routine // "re-encode"), $j.endpoint,
+			(if $accepted then "" else ($wrong | join(", ")) end),
+			(if $accepted then ($wrong | join(", ")) else "" end)] | @tsv' \
 		"$WORK/rasters" >"$report"
 
 	bad=$(awk -F'\t' '$6 != ""' "$report" | wc -l | tr -d ' ')
@@ -260,6 +281,8 @@ if [ "$MODE" = check ]; then
 	awk -F'\t' '$6 != "" { print $6 }' "$report" | tr ',' '\n' | sed 's/^ *//; s/bands=[0-9?]*, want 3/wrong band count for crop-raster/' |
 		sort | uniq -c | sort -rn | sed 's/^/         /'
 	awk -F'\t' '$6 != "" && shown++ < 20 { printf "         %s  %s  (%s)\n", $1, $5, $6 }' "$report"
+	accepted=$(awk -F'\t' '$7 != ""' "$report" | wc -l | tr -d ' ')
+	[ "$accepted" = 0 ] || step "$accepted kept as published: the rebuild gave other values, so the file was copied as it was."
 
 	# What paver's object_types would not have written: a bare key, no type,
 	# or a CSV the CDN does not compress.
@@ -279,9 +302,10 @@ cross join lateral pg_temp.storage_path(:'public', f->>'endpoint') p
 left join storage.objects o on o.bucket_id = p.bucket and o.name = p.name
 where starts_with(f->>'endpoint', :'public' || '/')
 SQL
-	wrong=$(awk -F'\t' '$4 != ""' "$types" | wc -l | tr -d ' ')
-	step "$(lines "$types") file references in Storage, $wrong with the wrong key or type (all of them in $types)."
-	awk -F'\t' '$4 != "" { print $4 }' "$types" | sort | uniq -c | sort -rn | sed 's/^/         /'
+	wrong=$(awk -F'\t' '$4 != "" && $4 != "no extension"' "$types" | wc -l | tr -d ' ')
+	step "$(lines "$types") file references in Storage, $wrong missing or with the wrong type (all of them in $types)."
+	awk -F'\t' '$4 != "" { print $4 ($4 == "no extension" ? " (accepted: the original had none)" : "") }' "$types" |
+		sort | uniq -c | sort -rn | sed 's/^/         /'
 
 	{
 		echo "select distinct f->>'endpoint' from public.datasets d,"
@@ -293,7 +317,11 @@ SQL
 	step "$(lines "$DIR/outside.txt") files the datasets name are still outside the buckets (in $DIR/outside.txt)."
 	sed 's|^\(https*://[^/]*\)/.*|\1|' "$DIR/outside.txt" | sort | uniq -c | sort -rn | sed 's/^/         /'
 
-	[ "$bad" = 0 ] && [ "$wrong" = 0 ]
+	if [ "$bad" != 0 ] || [ "$wrong" != 0 ]; then
+		step "Check failed: $bad rasters and $wrong files to fix."
+		exit 1
+	fi
+	step "Check passed."
 	exit
 fi
 

@@ -23,7 +23,8 @@
 #   check      read only: every published raster's header against the layout
 #              repave writes, listing the datasets still to repave; the stored
 #              type of every file the datasets name; what is still outside the
-#              buckets
+#              buckets. Rasters kept as published because their rebuild differed
+#              and files stored without an extension are reported and pass
 #   refresh    db, repave, originals and check: bring the project's database
 #              and files up to date with legacy and verify them. Parameters
 #              are not inferred (params does that); the ones already recorded
