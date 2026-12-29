@@ -907,6 +907,7 @@ admin.dt.keyboard_shortcuts,Keyboard Shortcuts,Raccourcis clavier,键盘快捷�
 admin.dt.log_in,Log in,Se connecter,登录
 admin.dt.logged_in,Logged in,Connecté,已登录
 admin.dt.may_be_a_bug,This may be a bug.,Ceci est peut-être un bogue.,这可能是一个程序错误。
+admin.dt.migration_notice,"<strong>We have moved to a new platform.</strong> Your account is still here, but passwords could not be carried over. If you haven't reset your password yet, please <a href=""{{url}}"">reset it</a> before logging in.","<strong>Nous avons migré vers une nouvelle plateforme.</strong> Votre compte a été conservé, mais les mots de passe n'ont pas pu être transférés. Si vous n'avez pas encore réinitialisé le vôtre, veuillez <a href=""{{url}}"">le réinitialiser</a> avant de vous connecter.","<strong>我们已迁移至新平台。</strong>您的账户已保留，但密码无法迁移。如果您尚未重置密码，请先<a href=""{{url}}"">重置密码</a>再登录。"
 admin.dt.mismatch_schema_message,BUG. Check the logs and submit a bug report.,BUG. Consultez les journaux et soumettez un rapport de bug.,BUG。请检查日志并提交错误报告。
 admin.dt.mismatch_schema_title,Mismatching data/schema,Schéma et données non concordants,数据与架构不匹配
 admin.dt.model_changed_confirm,Model changed. Click 'Cancel' to discard changes.,Le modèle a changé. Cliquez sur « Annuler » pour abandonner les modifications.,模型已更改。点击“取消”以放弃更改。

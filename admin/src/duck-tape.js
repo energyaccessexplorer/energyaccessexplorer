@@ -1050,6 +1050,13 @@ function login(config) {
 		});
 		lf.id = "login";
 
+		// The popup renews an expired session: whoever sees it has a password.
+		if (new URL(location).searchParams.get('popup') !== 'true') {
+			const notice = ce('p', null, { "id": "migration-notice" });
+			notice.innerHTML = t('admin.dt.migration_notice', { url: config.email_reset });
+			d.append(notice);
+		}
+
 		d.append(lf);
 
 		return true;
