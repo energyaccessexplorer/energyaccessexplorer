@@ -13,8 +13,6 @@ In a server block, `include snippets/eae-proxy.conf;` replaces the root and the
 locations that served the old site. What stays in each block:
 
 - Everything about `listen`, `server_name`, certificates and basic auth.
-- `/.well-known/acme-challenge/` from the old root, or certificates stop
-  renewing.
 - `www`: its permanent redirect of `/admin/` to `admin.`. Browsers remember it,
   so redirecting `admin.` back to `www` would loop.
 - `test`: the ticket builds and their fallback to the server's own trunk.
