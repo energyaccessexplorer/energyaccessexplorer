@@ -478,6 +478,19 @@ grep -q '^flyctl apps create ' "$work/success2.events" &&
   fail 'fly reuse: the existing repave app was created again'
 grep -q '^flyctl machine run ' "$work/success2.events" || fail 'fly reuse: no machine was run'
 
+# Lines only the local log holds survive the download, once, and are uploaded.
+stored="$FIXTURE_STORAGE/objects/repave/manifests/repoints.jsonl"
+local_only='{"dataset":"local-only","from":"a","to":"b","status":"applied"}'
+grep -q . "$stored" || fail 'fly merge: no repoints were uploaded to start from'
+printf '%s\n' "$local_only" >>"$work/migrate-dir/repoints.jsonl"
+run_migrate fixture repave "$work/targets.json" "$work/merge.log" || {
+  cat "$work/merge.log" >&2
+  fail 'fly merge: repave failed'
+}
+for log in "$stored" "$work/migrate-dir/repoints.jsonl"; do
+  [ "$(grep -cF "$local_only" "$log")" = 1 ] || fail "fly merge: ${log##*/} does not hold the local line once"
+done
+
 # A failing machine stops before repointing.
 repoints_before=$(grep -c '^psql repoint$' "$FIXTURE_LOG")
 start=$(($(wc -l <"$FIXTURE_LOG") + 1))

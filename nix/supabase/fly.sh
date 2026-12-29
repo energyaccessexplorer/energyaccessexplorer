@@ -155,8 +155,16 @@ pull_manifests() {
 	ensure_private_bucket
 	while read -r file; do
 		status=0
-		storage_get "manifests/$file" "$DIR/$file" || status=$?
+		storage_get "manifests/$file" "$WORK/pulled" || status=$?
 		[ "$status" = 3 ] || [ "$status" = 0 ] || exit "$status"
+		[ "$status" = 0 ] || continue
+		# Append-only logs: a run that stopped before its push left lines only here.
+		if [ -s "$DIR/$file" ]; then
+			awk '!seen[$0]++' "$WORK/pulled" "$DIR/$file" >"$WORK/merged"
+			mv "$WORK/merged" "$DIR/$file"
+		else
+			mv "$WORK/pulled" "$DIR/$file"
+		fi
 	done < <(manifest_files "$step")
 }
 
