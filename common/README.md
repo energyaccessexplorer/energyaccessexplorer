@@ -67,7 +67,8 @@ directly with `node --test common/worker.test.mjs`.
 ## Runtime expectations
 
 `assets/javascripts/nav.js` and `locale-picker.js` are classic scripts written
-for a page that defines `window.BASE` (the site root). The locale picker also
+for a page that defines `window.BASE` (the site root); `data-base` on the
+`nav.js` script names the root when `window.BASE` is something else. The locale picker also
 imports `<BASE>/javascripts/supabase.js` lazily, so a signed-in visitor's locale
 choice reaches their account; `supabase.js` and `window.BASE` belong to the
 consuming app, not to this tree.

@@ -25,5 +25,9 @@ and stores the session in the localStorage keys the tool and admin read. The
 pages take their look, the locale picker and the sign-up form's country picker
 from `/common/`.
 
+The menu and footer are the website's (`templates/nav.mustache`,
+`templates/footer.mustache`), copied into each page.
+
 `checks.login` parses every module and fails when a page names a `/login/` or
-`/common/assets/` path that does not exist.
+`/common/assets/` path that does not exist, or when the pages' menus or footers
+differ.

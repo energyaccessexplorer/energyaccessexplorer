@@ -29,6 +29,13 @@
     done < "$refs"
     [ "$missing" -eq 0 ]
 
+    for page in */index.html; do
+      for part in nav footer; do
+        diff <(sed -n "/<$part>/,/<\/$part>/p" index.html) <(sed -n "/<$part>/,/<\/$part>/p" "$page") ||
+          { echo "$page: its $part differs from index.html's"; exit 1; }
+      done
+    done
+
     touch $out
   '';
 }

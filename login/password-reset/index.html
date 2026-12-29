@@ -11,6 +11,7 @@
     <link href="/common/assets/stylesheets/style.css" rel="stylesheet">
     <link href="/common/assets/stylesheets/nav.css" rel="stylesheet">
     <link href="/login/stylesheets/login.css" rel="stylesheet">
+    <link href="/login/stylesheets/footer.css" rel="stylesheet">
     <link href="/login/stylesheets/password-form.css" rel="stylesheet">
 
     <title>Reset your password · Energy Access Explorer</title>
@@ -20,10 +21,29 @@
 
   <body>
     <nav>
+      <input id="toggle" class="no-desktop" type="checkbox">
+
+      <label for="toggle" class="no-desktop">
+        <svg style="width:24px;height:24px" viewBox="0 0 24 14">
+          <path d="M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z" />
+        </svg>
+      </label>
+
       <a id="energy-access-link" href="/">
         <img src="/common/assets/images/EAE Logo_Horizontal White.svg">
       </a>
+
+      <div id="navigation-links">
+        <a href="/tool/s" class="toggleable">Tool</a>
+        <a href="/about" class="toggleable">About</a>
+        <a href="/get-involved" class="toggleable">Get Involved</a>
+        <a href="/user-stories" class="toggleable">User Stories</a>
+        <a href="/partners" class="toggleable">Partners</a>
+      </div>
     </nav>
+
+    <script src="/common/assets/javascripts/nav.js" data-base=""></script>
+    <script src="/common/assets/javascripts/locale-picker.js"></script>
 
     <main>
 <style>
@@ -91,6 +111,24 @@
 <script src="/login/javascripts/password-reset.js" type="module"></script>
     </main>
 
-    <script src="/common/assets/javascripts/locale-picker.js"></script>
+    <footer>
+      <div>
+        <img id="footer-wri-logo" src="/login/images/wri-energy-white.png" alt="World Resources Institute">
+
+        <div>
+          <p>
+            <strong>World Resources Institute</strong>
+            <br><br>
+            10 G St NE, Suite 800, Washington, DC 20002, USA
+            <br><br>
+            Phone: +1 (202) 729-7600 | Fax: +1 (202) 720-7610
+            <br><br>
+            <a href="mailto:energyaccessexplorer@wri.org">energyaccessexplorer@wri.org</a>
+            <br><br><br>
+            <a href="/privacy-policy">Privacy Policy</a>
+          </p>
+        </div>
+      </div>
+    </footer>
   </body>
 </html>

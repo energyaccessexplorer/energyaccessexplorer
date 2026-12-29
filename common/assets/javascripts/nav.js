@@ -1,3 +1,6 @@
+// The site root, for a page whose window.BASE is not it.
+const NAV_BASE = document.currentScript.dataset.base ?? window.BASE;
+
 const c = document.querySelector('nav #navigation-links');
 const m = document.createElement('a');
 
@@ -12,7 +15,7 @@ function render() {
 	m.removeAttribute('href');
 
 	if (localStorage['token']) {
-		m.href = window.BASE + '/tool/m';
+		m.href = NAV_BASE + '/tool/m';
 
 		const s = document.createElement('span');
 		s.innerText = 'My EAE';
@@ -23,19 +26,19 @@ function render() {
 		d.id = 'my-eae-dropdown';
 
 		const dashboard = document.createElement('a');
-		dashboard.href = window.BASE + '/tool/m';
+		dashboard.href = NAV_BASE + '/tool/m';
 		dashboard.innerText = 'Dashboard';
 		dashboard.dataset.t = 'nav.dashboard';
 
 		const logout = document.createElement('a');
 		logout.innerText = "Log Out";
-		logout.href = window.BASE + '/login/';
+		logout.href = NAV_BASE + '/login/';
 		logout.dataset.t = 'nav.logout';
 
 		d.append(dashboard, logout);
 		m.append(d);
 	} else {
-		m.href = window.BASE + '/login/';
+		m.href = NAV_BASE + '/login/';
 		m.innerText = 'Login';
 		m.dataset.t = 'nav.login';
 	}
