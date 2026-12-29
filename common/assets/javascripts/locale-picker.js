@@ -199,6 +199,7 @@
 		function applyLocale(code) {
 			const normalized = normalizeLocale(code) || 'en';
 			window.LOCALE = normalized;
+			document.documentElement.dataset.locale = normalized;
 			localStorage.setItem(STORAGE_KEY, normalized);
 			updatePicker(normalized);
 
