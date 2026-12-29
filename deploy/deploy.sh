@@ -872,15 +872,16 @@ do_common() {
   deploy common
 }
 do_login() {
-  local world
+  local world analytics
   project
   world=$(require .login.world)
+  analytics=$(jq -c '.login.analytics // false' "$ENV_FILE")
   extract login
   mkdir -p "$STAGE/login"
   cp -R "$WORK/src/login/." "$STAGE/login/"
   rm -rf "$STAGE/login/nix" "$STAGE/login/README.md"
-  jq -rn --arg url "$SUPABASE_URL" --arg key "$SUPABASE_ANON_KEY" --arg world "$world" \
-    '"window.SUPABASE = \({$url, $key, $world} | tojson);\nwindow.BASE = \"/login\";"' \
+  jq -rn --arg url "$SUPABASE_URL" --arg key "$SUPABASE_ANON_KEY" --arg world "$world" --argjson analytics "$analytics" \
+    '"window.SUPABASE = \({$url, $key, $world, analytics: $analytics} | tojson);\nwindow.BASE = \"/login\";"' \
     >"$STAGE/login/config.js"
   staged login
   assets_config login "$(prefixed_root login)"

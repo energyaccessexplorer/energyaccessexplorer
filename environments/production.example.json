@@ -31,7 +31,8 @@
     "rate_limit_email_sent": ${EAE_AUTH_RATE_LIMIT_EMAIL_SENT}
   },
   "login": {
-    "world": "${EAE_LOGIN_WORLD}"
+    "world": "${EAE_LOGIN_WORLD}",
+    "analytics": true
   },
   "tool": {
     "env": "${EAE_TOOL_ENV}",
