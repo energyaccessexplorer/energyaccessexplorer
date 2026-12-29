@@ -223,9 +223,13 @@ sed -e 's/public\./legacy_sync./g' -e 's/auth\./legacy_sync_auth./g' \
 
 : >"$WORK/repoints"
 if [ -n "${MIGRATE_DIR:-}" ] && [ -s "$MIGRATE_DIR/repoints.jsonl" ]; then
-	jq -sr 'group_by([.dataset, (.column // "processed_files"), .from]) | map(last) | .[]
-		| select(.status == "applied")
-		| [.dataset, (.column // "processed_files"), .from, .to] | @tsv' \
+	# A reference moved twice maps straight to where it ended.
+	jq -sr 'group_by([.dataset, (.column // "processed_files"), .from]) | map(last | select(.status == "applied"))
+		| group_by([.dataset, (.column // "processed_files")]) | .[]
+		| (map({key: .from, value: .to}) | from_entries) as $to
+		| (map({key: .to, value: true}) | from_entries) as $moved
+		| .[] | [.dataset, (.column // "processed_files"), .from,
+			last(limit(8; .to | recurse($to[.] // empty))), .at, ($moved[.from] // false)] | @tsv' \
 		"$MIGRATE_DIR/repoints.jsonl" >"$WORK/repoints"
 fi
 # Without the log every repaved dataset reads as a target edit.
@@ -415,11 +419,13 @@ create temp table sync_stats (
 );
 SQL
 	printf '%s\n' "\\i $WORK/dedupe-users.sql"
+	echo "create temp table sync_legacy_datasets as select * from legacy_sync.datasets;"
 	echo "insert into sync_legacy_dataset_rows select row(id)::text, md5(row(${SYNCED[datasets]})::text) from legacy_sync.datasets;"
 	cat <<'SQL'
-create temp table sync_repoints (dataset uuid, col text, old text, new text);
+create temp table sync_repoints (dataset uuid, col text, old text, new text, at text, midway boolean);
 SQL
 	printf '%s\n' "\\copy sync_repoints from '$WORK/repoints'"
+	echo "create index on sync_repoints (dataset, col, new);"
 	cat <<'SQL'
 create function pg_temp.url_pattern(u text) returns text language sql immutable as
 	$f$ select regexp_replace(u, '([.^$*+?()\[\]{}|\\])', '\\\1', 'g') || '(?![[:alnum:]/_%~-]|\.[[:alnum:]])' $f$;
@@ -427,12 +433,12 @@ update legacy_sync.datasets d set processed_files = (
 	select jsonb_agg(case when r.new is null then x.f else jsonb_set(x.f, '{endpoint}', to_jsonb(r.new)) end order by x.i)
 	from jsonb_array_elements(d.processed_files) with ordinality x(f, i)
 	left join sync_repoints r on r.dataset = d.id and r.col = 'processed_files' and r.old = x.f->>'endpoint')
-where d.id in (select dataset from sync_repoints where col = 'processed_files');
+where d.id in (select dataset from sync_repoints where col = 'processed_files') and d.processed_files <> '[]';
 update legacy_sync.datasets d set source_files = (
 	select jsonb_agg(case when r.new is null then x.f else jsonb_set(x.f, '{endpoint}', to_jsonb(r.new)) end order by x.i)
 	from jsonb_array_elements(d.source_files) with ordinality x(f, i)
 	left join sync_repoints r on r.dataset = d.id and r.col = 'source_files' and r.old = x.f->>'endpoint')
-where d.id in (select dataset from sync_repoints where col = 'source_files');
+where d.id in (select dataset from sync_repoints where col = 'source_files') and d.source_files <> '[]';
 do $do$
 declare r record;
 begin
@@ -442,21 +448,39 @@ begin
 	end loop;
 end $do$;
 
+-- Files with the same content share one Storage copy, so a copy can stand for
+-- several legacy files: the one legacy names in that place, else one legacy
+-- replaced, the last moved first. A midway endpoint was never legacy's own.
+create function pg_temp.before_move(dataset_id uuid, column_name text, endpoint text, files jsonb, i bigint)
+returns text language sql stable as $f$
+	select r.old from sync_repoints r
+	where r.dataset = dataset_id and r.col = column_name and r.new = endpoint
+	order by coalesce(r.old = files->(i::int - 1)->>'endpoint', false) desc,
+		r.midway,
+		coalesce(files @> jsonb_build_array(jsonb_build_object('endpoint', r.old)), false),
+		r.at desc, r.old
+	limit 1
+$f$;
 create table legacy_sync.target_datasets as select * from public.datasets;
 update legacy_sync.target_datasets d set processed_files = (
-	select jsonb_agg(case when r.old is null then x.f else jsonb_set(x.f, '{endpoint}', to_jsonb(r.old)) end order by x.i)
+	select jsonb_agg(case when b.old is null then x.f else jsonb_set(x.f, '{endpoint}', to_jsonb(b.old)) end order by x.i)
 	from jsonb_array_elements(d.processed_files) with ordinality x(f, i)
-	left join sync_repoints r on r.dataset = d.id and r.col = 'processed_files' and r.new = x.f->>'endpoint')
-where d.id in (select dataset from sync_repoints where col = 'processed_files');
+	left join sync_legacy_datasets l on l.id = d.id
+	cross join lateral (select pg_temp.before_move(d.id, 'processed_files', x.f->>'endpoint', l.processed_files, x.i) as old) b)
+where d.id in (select dataset from sync_repoints where col = 'processed_files') and d.processed_files <> '[]';
 update legacy_sync.target_datasets d set source_files = (
-	select jsonb_agg(case when r.old is null then x.f else jsonb_set(x.f, '{endpoint}', to_jsonb(r.old)) end order by x.i)
+	select jsonb_agg(case when b.old is null then x.f else jsonb_set(x.f, '{endpoint}', to_jsonb(b.old)) end order by x.i)
 	from jsonb_array_elements(d.source_files) with ordinality x(f, i)
-	left join sync_repoints r on r.dataset = d.id and r.col = 'source_files' and r.new = x.f->>'endpoint')
-where d.id in (select dataset from sync_repoints where col = 'source_files');
+	left join sync_legacy_datasets l on l.id = d.id
+	cross join lateral (select pg_temp.before_move(d.id, 'source_files', x.f->>'endpoint', l.source_files, x.i) as old) b)
+where d.id in (select dataset from sync_repoints where col = 'source_files') and d.source_files <> '[]';
 do $do$
 declare r record;
 begin
-	for r in select * from sync_repoints where col not in ('processed_files', 'source_files') loop
+	for r in select p.* from sync_repoints p left join sync_legacy_datasets l on l.id = p.dataset
+		where p.col not in ('processed_files', 'source_files')
+		order by coalesce(strpos(to_jsonb(l)->>p.col, p.old) > 0, false) desc, p.midway, p.at desc, p.old
+	loop
 		execute format('update legacy_sync.target_datasets set %I = regexp_replace(%I::text, %L, %L, ''g'')::jsonb where id = %L',
 			r.col, r.col, pg_temp.url_pattern(r.new), r.old, r.dataset);
 	end loop;
@@ -512,7 +536,11 @@ insert into sync_conflicts
 select pr.table_name, pr.row_key, 'edited'
 from sync_protection_rows pr
 join private.legacy_sync_rows h using (table_name, row_key)
-where pr.row_hash <> h.row_hash;
+where pr.row_hash <> h.row_hash
+	-- Already what legacy holds now: there is no edit to lose.
+	and not exists (
+		select from sync_source_rows sr join sync_target_rows tr using (table_name, row_key, row_hash)
+		where sr.table_name = pr.table_name and sr.row_key = pr.row_key);
 
 insert into sync_conflicts
 select h.table_name, h.row_key, 'deleted'
